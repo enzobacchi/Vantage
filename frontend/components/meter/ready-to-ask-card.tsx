@@ -18,7 +18,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 
 const COLLAPSED_ROWS = 6
 
@@ -63,7 +62,8 @@ export function ReadyToAskCard() {
     }
   }, [])
 
-  if (result && !result.enabled) return null
+  // Nothing until we know the feature is on, so an organisation without it never sees a flash of the card.
+  if (!result || !result.enabled) return null
 
   const peopleById = new Map(people.map((p) => [p.user_id, p.name]))
   const rows = result?.enabled && result.ok ? result.rows : []
@@ -103,14 +103,6 @@ export function ReadyToAskCard() {
         </Select>
       </CardHeader>
       <CardContent>
-        {!result && (
-          <div className="space-y-3">
-            <Skeleton className="h-5 w-full" />
-            <Skeleton className="h-5 w-5/6" />
-            <Skeleton className="h-5 w-2/3" />
-          </div>
-        )}
-
         {result?.enabled && !result.ok && (
           <div className="flex items-center justify-between gap-3 text-sm text-muted-foreground">
             <span>{result.error}</span>

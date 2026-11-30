@@ -8,6 +8,7 @@ import { TopDonorsWidget } from "@/components/top-donors-widget"
 import { SectionCards } from "@/components/section-cards"
 import { DailyInsights } from "@/components/daily-insights"
 import { ReadyToAskCard } from "@/components/meter/ready-to-ask-card"
+import { GivingPacingCard } from "@/components/pacing/giving-pacing-card"
 import { OnboardingChecklist } from "@/components/onboarding-checklist"
 import { DashboardCustomize } from "@/components/dashboard-customize"
 import type { DashboardPreferences } from "@/app/actions/dashboard-preferences"
@@ -40,6 +41,11 @@ export function DashboardView() {
         {/* Who to ask next (touchpoint meter; renders nothing when the feature is off) */}
         <section className="px-4 empty:hidden lg:px-6">
           <ReadyToAskCard />
+        </section>
+
+        {/* Giving pacing against earlier years (renders nothing when the feature is off) */}
+        <section className="px-4 empty:hidden lg:px-6">
+          <GivingPacingCard />
         </section>
 
         {/* Row 1: Metric cards */}

@@ -30,6 +30,9 @@ import { Spinner } from "@/components/ui/spinner"
 
 const DEBOUNCE_MS = 200
 
+/** A donor row's entry value: the id, since two donors can share a name. */
+const donorValue = (id: string) => `donor:${id}`
+
 function useDebouncedValue<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = React.useState(value)
   React.useEffect(() => {
@@ -81,37 +84,45 @@ export function CommandMenu() {
   const { open: chatOpen } = useChatOverlay()
   const quickLog = useQuickLog()
   const { open, setOpen } = useCommandMenu()
+  // `search` is what was typed. `highlighted` is the entry the arrow keys are on (the
+  // dialog's own `value`): the two are different things and were once wired as one.
   const [search, setSearch] = React.useState("")
-  const [donors, setDonors] = React.useState<SearchDonorResult[]>([])
-  const [donorsLoading, setDonorsLoading] = React.useState(false)
+  const [highlighted, setHighlighted] = React.useState("")
+  const [results, setResults] = React.useState<{ query: string; donors: SearchDonorResult[] } | null>(null)
   const debouncedSearch = useDebouncedValue(search, DEBOUNCE_MS)
 
   React.useEffect(() => {
-    if (!debouncedSearch.trim()) {
-      setDonors([])
+    const query = debouncedSearch.trim()
+    if (!query) {
+      setResults(null)
       return
     }
     let cancelled = false
-    setDonorsLoading(true)
-    searchDonors(debouncedSearch)
-      .then((result) => {
-        if (!cancelled) setDonors(result)
-      })
-      .finally(() => {
-        if (!cancelled) setDonorsLoading(false)
-      })
+    searchDonors(query).then((found) => {
+      if (!cancelled) setResults({ query, donors: found })
+    })
     return () => {
       cancelled = true
     }
   }, [debouncedSearch])
 
-  const handleOpenChange = React.useCallback(
-    (next: boolean) => {
-      setOpen(next)
-      if (!next) setSearch("")
-    },
-    [setOpen]
-  )
+  const typed = search.trim()
+  // Null while the lookup for the current text is still on its way.
+  const donors = typed && results?.query === typed ? results.donors : null
+  const firstDonorId = donors?.[0]?.id
+
+  // Results arrive at the top of the list with the first one highlighted, so Enter opens it.
+  React.useEffect(() => {
+    if (firstDonorId) setHighlighted(donorValue(firstDonorId))
+  }, [firstDonorId, typed])
+
+  // However the box was closed (an entry, Escape, Cmd+K), it opens empty next time.
+  React.useEffect(() => {
+    if (!open) {
+      setSearch("")
+      setHighlighted("")
+    }
+  }, [open])
 
   const run = React.useCallback(
     (fn: () => void) => {
@@ -131,16 +142,62 @@ export function CommandMenu() {
   return (
     <CommandDialog
       open={open}
-      onOpenChange={handleOpenChange}
+      onOpenChange={setOpen}
       title="Command Center"
       description="Navigate, search donors, or run quick actions"
-      value={search}
-      onValueChange={setSearch}
+      value={highlighted}
+      onValueChange={setHighlighted}
       filter={() => 1}
     >
-      <CommandInput placeholder="Type a command or search donors..." />
+      <CommandInput
+        placeholder="Type a command or search donors..."
+        value={search}
+        onValueChange={setSearch}
+        onKeyDown={(e) => {
+          // Until the lookup answers, the highlight is still on a menu entry: hold Enter
+          // rather than jump to "Dashboard" for someone who typed a name.
+          if (e.key === "Enter" && typed && donors === null) e.preventDefault()
+        }}
+      />
       <CommandList className="max-h-[320px]">
         <CommandEmpty>No results found.</CommandEmpty>
+        {typed && (
+          <>
+            <CommandGroup heading="Donors">
+              {donors === null ? (
+                <CommandItem disabled>
+                  <Spinner className="mr-2 size-4" />
+                  Searching…
+                </CommandItem>
+              ) : donors.length === 0 ? (
+                <CommandItem disabled>
+                  No donors found
+                </CommandItem>
+              ) : (
+                donors.map((d) => (
+                  <CommandItem
+                    key={d.id}
+                    value={donorValue(d.id)}
+                    onSelect={() => goToDonor(d.id)}
+                  >
+                    <Users className="mr-2 size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">
+                      {d.display_name ?? "Unknown"}
+                    </span>
+                    {d.total_lifetime_value != null && (
+                      <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                        {typeof d.total_lifetime_value === "number"
+                          ? `$${d.total_lifetime_value.toLocaleString()}`
+                          : `$${Number(d.total_lifetime_value).toLocaleString()}`}
+                      </span>
+                    )}
+                  </CommandItem>
+                ))
+              )}
+            </CommandGroup>
+            <CommandSeparator />
+          </>
+        )}
         <CommandGroup heading="Navigation">
           <CommandItem
             onSelect={() => run(() => setActiveView("dashboard"))}
@@ -200,42 +257,6 @@ export function CommandMenu() {
             Chat with AI
           </CommandItem>
         </CommandGroup>
-        {search.trim() && (
-          <>
-            <CommandSeparator />
-            <CommandGroup heading="Donors">
-              {donorsLoading ? (
-                <CommandItem disabled>
-                  <Spinner className="mr-2 size-4" />
-                  Searching…
-                </CommandItem>
-              ) : donors.length === 0 ? (
-                <CommandItem disabled>
-                  No donors found
-                </CommandItem>
-              ) : (
-                donors.map((d) => (
-                  <CommandItem
-                    key={d.id}
-                    onSelect={() => goToDonor(d.id)}
-                  >
-                    <Users className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate">
-                      {d.display_name ?? "Unknown"}
-                    </span>
-                    {d.total_lifetime_value != null && (
-                      <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-                        {typeof d.total_lifetime_value === "number"
-                          ? `$${d.total_lifetime_value.toLocaleString()}`
-                          : `$${Number(d.total_lifetime_value).toLocaleString()}`}
-                      </span>
-                    )}
-                  </CommandItem>
-                ))
-              )}
-            </CommandGroup>
-          </>
-        )}
       </CommandList>
     </CommandDialog>
   )

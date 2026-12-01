@@ -3,6 +3,7 @@
 import React from "react"
 
 import { AppHeader } from "@/components/app-header"
+import { AppShellProvider } from "@/components/app-shell"
 import { QuickLogProvider } from "@/components/touchpoints/quick-log"
 import { AppSidebar } from "@/components/app-sidebar"
 import { ChatBar } from "@/components/chat/chat-bar"
@@ -55,6 +56,7 @@ export default function DashboardShell({
       <StripeCheckoutLinker />
       <TosAcceptanceDialog open={!tosAccepted} />
       <NavProvider>
+        <AppShellProvider>
         <SidebarProvider
           defaultOpen={true}
           style={
@@ -87,6 +89,7 @@ export default function DashboardShell({
         </QuickLogProvider>
         </CommandMenuProvider>
       </SidebarProvider>
+        </AppShellProvider>
     </NavProvider>
     </>
   )

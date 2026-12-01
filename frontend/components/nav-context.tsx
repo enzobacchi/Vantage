@@ -3,12 +3,14 @@
 import * as React from "react"
 import { useRouter, useSearchParams, usePathname } from "next/navigation"
 
-const NAV_VIEWS = ["dashboard", "donor-crm", "donor-map", "donations", "saved-reports", "settings", "tasks"] as const
-type NavView = (typeof NAV_VIEWS)[number]
-
-function isValidNavView(v: string | null): v is NavView {
-  return v != null && NAV_VIEWS.includes(v as NavView)
-}
+import {
+  DASHBOARD_PATH,
+  isNavView,
+  navigationToDonor,
+  navigationToView,
+  type Navigation,
+  type NavView,
+} from "@/lib/app-shell"
 
 interface NavContextType {
   activeView: NavView
@@ -27,27 +29,33 @@ export function NavProvider({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams()
   const [activeView, setActiveViewState] = React.useState<NavView>("dashboard")
 
-  const setActiveView = React.useCallback(
-    (view: NavView) => {
-      setActiveViewState(view)
-      if (pathname === "/dashboard") {
-        if (view === "dashboard") {
-          router.replace("/dashboard", { scroll: false })
-        } else {
-          const params = new URLSearchParams(searchParams.toString())
-          params.set("view", view)
-          router.replace(`/dashboard?${params.toString()}`, { scroll: false })
-        }
+  const go = React.useCallback(
+    (navigation: Navigation) => {
+      if (navigation.method === "replace") {
+        router.replace(navigation.href, { scroll: false })
+      } else {
+        router.push(navigation.href)
       }
     },
-    [pathname, searchParams, router]
+    [router]
+  )
+
+  // Works from every page: on the dashboard the view is swapped in place, from
+  // anywhere else it is a navigation to that view (see lib/app-shell.ts).
+  const setActiveView = React.useCallback(
+    (view: NavView) => {
+      // "settings" is a page of its own now, so the dashboard keeps showing what it shows.
+      if (view !== "settings") setActiveViewState(view)
+      go(navigationToView(view, pathname, searchParams.toString()))
+    },
+    [pathname, searchParams, go]
   )
 
   // Sync activeView from URL: /dashboard with no view param (or invalid) = dashboard; otherwise use view param.
   React.useEffect(() => {
-    if (pathname !== "/dashboard") return
+    if (pathname !== DASHBOARD_PATH) return
     const viewParam = searchParams.get("view")
-    if (isValidNavView(viewParam)) {
+    if (isNavView(viewParam)) {
       setActiveViewState(viewParam)
     } else {
       setActiveViewState("dashboard")
@@ -62,15 +70,17 @@ export function NavProvider({ children }: { children: React.ReactNode }) {
 
   const [selectedDonorId, setSelectedDonorId] = React.useState<string | null>(null)
 
+  // Opens a donor's side panel in the donor list, from every page. On the dashboard
+  // the donor list takes the donor from here; from anywhere else it reads it from
+  // the address, so it also survives the move from Settings (a separate shell).
   const openDonor = React.useCallback(
     (donorId: string) => {
-      setSelectedDonorId(donorId)
+      if (pathname === DASHBOARD_PATH) setSelectedDonorId(donorId)
+      // Set before navigating, so a dashboard page arriving from elsewhere mounts the donor list first.
       setActiveViewState("donor-crm")
-      if (pathname === "/dashboard") {
-        router.replace("/dashboard?view=donor-crm", { scroll: false })
-      }
+      go(navigationToDonor(donorId, pathname))
     },
-    [pathname, router]
+    [pathname, go]
   )
 
   const clearSelectedDonor = React.useCallback(() => {

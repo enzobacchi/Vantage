@@ -1,0 +1,251 @@
+"use client"
+
+import * as React from "react"
+import { useRouter } from "next/navigation"
+import { Bell, CircleUser, LogOut, MessageCircle } from "lucide-react"
+import { toast } from "sonner"
+
+import { getOrganization } from "@/app/actions/settings"
+import { FeedbackDialog } from "@/components/feedback-dialog"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@/components/ui/dropdown-menu"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { useAuthUser, type AuthUserDisplay } from "@/hooks/use-auth-user"
+import { getInitials, LOGIN_PATH, NOTIFICATION_SETTINGS_PATH } from "@/lib/app-shell"
+import { createBrowserSupabaseClient } from "@/lib/supabase/client"
+
+/**
+ * What every menu around the app needs, held once: who is signed in, their
+ * organisation, and the account actions (My Profile, Notifications,
+ * Help & Feedback, Log out) with the two windows they open.
+ *
+ * `AppShellProvider` is mounted once in `DashboardShell`. A menu (the sidebar,
+ * the header, any future one) reads `useAppShell()` and renders
+ * `AccountMenuContent` inside its own dropdown trigger; it never looks up the
+ * user or organisation itself and never mounts its own profile or feedback window.
+ */
+
+type ShellOrganization = { name: string | null; logo_url: string | null }
+
+type AppShellContextValue = {
+  /** The signed-in user; a placeholder named "User" until the lookup returns. */
+  user: AuthUserDisplay
+  userLoading: boolean
+  initials: string
+  /** Null until loaded. */
+  org: ShellOrganization | null
+  openProfile: () => void
+  openFeedback: () => void
+  openNotifications: () => void
+  logOut: () => Promise<void>
+}
+
+const PLACEHOLDER_USER: AuthUserDisplay = { name: "User", email: "", avatar: "" }
+
+const AppShellContext = React.createContext<AppShellContextValue | undefined>(undefined)
+
+export function useAppShell(): AppShellContextValue {
+  const context = React.useContext(AppShellContext)
+  if (context === undefined) {
+    throw new Error("useAppShell must be used within an AppShellProvider")
+  }
+  return context
+}
+
+export function AppShellProvider({ children }: { children: React.ReactNode }) {
+  const router = useRouter()
+  const { user: authUser, loading: userLoading } = useAuthUser()
+  const user = authUser ?? PLACEHOLDER_USER
+  const [org, setOrg] = React.useState<ShellOrganization | null>(null)
+  const [profileOpen, setProfileOpen] = React.useState(false)
+  const [feedbackOpen, setFeedbackOpen] = React.useState(false)
+
+  React.useEffect(() => {
+    getOrganization()
+      .then((data) => {
+        if (data) setOrg({ name: data.name, logo_url: data.logo_url })
+      })
+      .catch(() => {})
+  }, [])
+
+  const openProfile = React.useCallback(() => setProfileOpen(true), [])
+  const openFeedback = React.useCallback(() => setFeedbackOpen(true), [])
+  const openNotifications = React.useCallback(() => router.push(NOTIFICATION_SETTINGS_PATH), [router])
+  const logOut = React.useCallback(async () => {
+    const supabase = createBrowserSupabaseClient()
+    await supabase.auth.signOut()
+    router.push(LOGIN_PATH)
+    router.refresh()
+  }, [router])
+
+  const value = React.useMemo<AppShellContextValue>(
+    () => ({
+      user,
+      userLoading,
+      initials: getInitials(user.name, user.email),
+      org,
+      openProfile,
+      openFeedback,
+      openNotifications,
+      logOut,
+    }),
+    [user, userLoading, org, openProfile, openFeedback, openNotifications, logOut]
+  )
+
+  return (
+    <AppShellContext.Provider value={value}>
+      {children}
+      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} user={user} />
+      <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
+    </AppShellContext.Provider>
+  )
+}
+
+/**
+ * The body of the account menu. Wrap it in a `DropdownMenu` with the caller's
+ * own trigger; placement and width come from the caller's props. The header
+ * shows an icon beside each item (`icons`), the sidebar does not.
+ */
+export function AccountMenuContent({
+  icons = false,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuContent> & { icons?: boolean }) {
+  const { user, initials, openProfile, openNotifications, openFeedback, logOut } = useAppShell()
+  return (
+    <DropdownMenuContent {...props}>
+      <DropdownMenuLabel className="p-0 font-normal">
+        <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
+          <Avatar className="h-8 w-8 rounded-lg">
+            <AvatarImage src={user.avatar || "/placeholder.svg"} alt={user.name} />
+            <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
+          </Avatar>
+          <div className="grid flex-1 text-left text-sm leading-tight">
+            <span className="truncate font-medium">{user.name}</span>
+            <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+          </div>
+        </div>
+      </DropdownMenuLabel>
+      <DropdownMenuSeparator />
+      <DropdownMenuGroup>
+        <DropdownMenuItem onClick={openProfile}>
+          {icons && <CircleUser />}
+          My Profile
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={openNotifications}>
+          {icons && <Bell />}
+          Notifications
+        </DropdownMenuItem>
+        <DropdownMenuItem onClick={openFeedback}>
+          {icons && <MessageCircle />}
+          Help & Feedback
+        </DropdownMenuItem>
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={logOut}>
+        {icons && <LogOut />}
+        Log out
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  )
+}
+
+function ProfileDialog({
+  open,
+  onOpenChange,
+  user,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  user: AuthUserDisplay
+}) {
+  const [name, setName] = React.useState(user.name)
+  const [saving, setSaving] = React.useState(false)
+
+  React.useEffect(() => {
+    setName(user.name)
+  }, [user.name])
+
+  const handleSave = async () => {
+    const trimmedName = name.trim()
+    if (!trimmedName) {
+      toast.error("Name required", {
+        description: "Please enter your full name.",
+      })
+      return
+    }
+    setSaving(true)
+    try {
+      const supabase = createBrowserSupabaseClient()
+      const { error } = await supabase.auth.updateUser({
+        data: { full_name: trimmedName },
+      })
+      if (error) {
+        toast.error("Could not save profile", {
+          description: error.message,
+        })
+        return
+      }
+      toast.success("Profile updated")
+      onOpenChange(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Profile Settings</DialogTitle>
+          <DialogDescription>Manage your account information</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-4 py-4">
+          <div className="grid gap-2">
+            <Label htmlFor="profile-name">Full Name</Label>
+            <Input id="profile-name" value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="profile-email">Email</Label>
+            <Input id="profile-email" type="email" value={user.email} disabled className="bg-muted" />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="profile-role">Role</Label>
+            <Input id="profile-role" value="Admin" disabled className="bg-muted" />
+            <p className="text-xs text-muted-foreground">
+              Role cannot be changed. Contact your administrator.
+            </p>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={() => onOpenChange(false)}
+            className="bg-transparent"
+            disabled={saving}
+          >
+            Cancel
+          </Button>
+          <Button onClick={handleSave} disabled={saving}>
+            {saving ? "Saving…" : "Save Changes"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

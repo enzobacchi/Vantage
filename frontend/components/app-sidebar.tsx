@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname, useSearchParams, useRouter } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import {
   Banknote,
   Building2,
@@ -17,44 +17,21 @@ import {
   Target,
   Users,
 } from "lucide-react"
-import { toast } from "sonner"
 
-import { getOrganization } from "@/app/actions/settings"
-import { FeedbackDialog } from "@/components/feedback-dialog"
-import { useAuthUser } from "@/hooks/use-auth-user"
+import { AccountMenuContent, useAppShell } from "@/components/app-shell"
 import { useChatOverlay } from "@/components/chat/chat-provider"
 import { useNav } from "@/components/nav-context"
-import { createBrowserSupabaseClient } from "@/lib/supabase/client"
 import {
   Avatar,
   AvatarFallback,
   AvatarImage,
 } from "@/components/ui/avatar"
-import { Button } from "@/components/ui/button"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
   Sidebar,
   SidebarContent,
@@ -72,6 +49,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { viewHref } from "@/lib/app-shell"
 
 function SidebarLogo({ logoUrl, alt }: { logoUrl: string | null | undefined; alt: string }) {
   const [useFallback, setUseFallback] = React.useState(false)
@@ -94,39 +72,13 @@ function SidebarLogo({ logoUrl, alt }: { logoUrl: string | null | undefined; alt
   )
 }
 
-function getInitials(name: string, email: string): string {
-  const trimmed = name.trim()
-  if (trimmed.length === 0) {
-    if (email) return email.slice(0, 2).toUpperCase()
-    return "?"
-  }
-  const parts = trimmed.split(/\s+/).filter(Boolean)
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
-  }
-  return trimmed.slice(0, 2).toUpperCase()
-}
-
 export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
-  const { user: authUser } = useAuthUser()
-  const user = authUser ?? { name: "User", email: "", avatar: "" }
-  const router = useRouter()
+  const { user, initials, org } = useAppShell()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const { setActiveView, setActiveViewOnly } = useNav()
+  const { setActiveViewOnly } = useNav()
   const { open: openChat } = useChatOverlay()
   const { isMobile, state: sidebarState } = useSidebar()
-
-  const [org, setOrg] = React.useState<{ name: string | null; logo_url: string | null } | null>(null)
-  const [profileOpen, setProfileOpen] = React.useState(false)
-  const [feedbackOpen, setFeedbackOpen] = React.useState(false)
-  const [saving, setSaving] = React.useState(false)
-  const [profileData, setProfileData] = React.useState({
-    name: user.name,
-    email: user.email,
-    role: "Admin",
-  })
-  const initials = getInitials(user.name, user.email)
 
   const isDonorCRMActive =
     (pathname === "/dashboard" && searchParams.get("view") === "donor-crm") ||
@@ -146,60 +98,6 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
     setCrmOpen(isDonorCRMActive)
     setDonationsOpen(isDonationsActive)
   }, [isDonorCRMActive, isDonationsActive])
-
-  React.useEffect(() => {
-    setProfileData((prev) => ({
-      ...prev,
-      name: user.name,
-      email: user.email,
-    }))
-  }, [user.name, user.email])
-
-  React.useEffect(() => {
-    getOrganization()
-      .then((data) => {
-        if (data) setOrg({ name: data.name, logo_url: data.logo_url })
-      })
-      .catch(() => {})
-  }, [])
-
-  const handleSaveProfile = async () => {
-    const trimmedName = profileData.name.trim()
-    if (!trimmedName) {
-      toast.error("Name required", {
-        description: "Please enter your full name.",
-      })
-      return
-    }
-    setSaving(true)
-    try {
-      const supabase = createBrowserSupabaseClient()
-      const { error } = await supabase.auth.updateUser({
-        data: { full_name: trimmedName },
-      })
-      if (error) {
-        toast.error("Could not save profile", {
-          description: error.message,
-        })
-        return
-      }
-      toast.success("Profile updated")
-      setProfileOpen(false)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const handleLogout = async () => {
-    const supabase = createBrowserSupabaseClient()
-    await supabase.auth.signOut()
-    router.push("/login")
-    router.refresh()
-  }
-
-  const handleNotificationsClick = () => {
-    router.push("/settings?tab=notifications")
-  }
 
   const isActive = (view: string | null, url?: string) => {
     if (url) {
@@ -246,7 +144,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                     asChild
                   >
                     <Link
-                      href="/dashboard"
+                      href={viewHref("dashboard")}
                       onClick={() => setActiveViewOnly("dashboard")}
                     >
                       <LayoutDashboard />
@@ -276,7 +174,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                             isActive={isActive("donor-crm")}
                           >
                             <Link
-                              href="/dashboard?view=donor-crm"
+                              href={viewHref("donor-crm")}
                               onClick={() => setActiveViewOnly("donor-crm")}
                             >
                               <Users />
@@ -290,7 +188,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                             isActive={isActive("tasks")}
                           >
                             <Link
-                              href="/dashboard?view=tasks"
+                              href={viewHref("tasks")}
                               onClick={() => setActiveViewOnly("tasks")}
                             >
                               <CheckSquare />
@@ -310,7 +208,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                     asChild
                   >
                     <Link
-                      href="/dashboard?view=donor-map"
+                      href={viewHref("donor-map")}
                       onClick={() => setActiveViewOnly("donor-map")}
                     >
                       <Map />
@@ -340,7 +238,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                             isActive={isActive("donations")}
                           >
                             <Link
-                              href="/dashboard?view=donations"
+                              href={viewHref("donations")}
                               onClick={() => setActiveViewOnly("donations")}
                             >
                               <Banknote />
@@ -382,7 +280,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                     asChild
                   >
                     <Link
-                      href="/dashboard?view=saved-reports"
+                      href={viewHref("saved-reports")}
                       onClick={() => setActiveViewOnly("saved-reports")}
                     >
                       <FileText />
@@ -410,7 +308,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton tooltip="Settings" asChild>
-                    <Link href="/settings">
+                    <Link href={viewHref("settings")}>
                       <Settings />
                       <span>Settings</span>
                     </Link>
@@ -447,48 +345,12 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                     </div>
                   </SidebarMenuButton>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent
+                <AccountMenuContent
                   className="w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg"
                   side={isMobile ? "bottom" : "right"}
                   align="end"
                   sideOffset={4}
-                >
-                  <DropdownMenuLabel className="p-0 font-normal">
-                    <div className="flex items-center gap-2 px-1 py-1.5 text-left text-sm">
-                      <Avatar className="h-8 w-8 rounded-lg">
-                        <AvatarImage
-                          src={user.avatar || "/placeholder.svg"}
-                          alt={user.name}
-                        />
-                        <AvatarFallback className="rounded-lg">
-                          {initials}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div className="grid flex-1 text-left text-sm leading-tight">
-                        <span className="truncate font-medium">{user.name}</span>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {user.email}
-                        </span>
-                      </div>
-                    </div>
-                  </DropdownMenuLabel>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuGroup>
-                    <DropdownMenuItem onClick={() => setProfileOpen(true)}>
-                      My Profile
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleNotificationsClick}>
-                      Notifications
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setFeedbackOpen(true)}>
-                      Help & Feedback
-                    </DropdownMenuItem>
-                  </DropdownMenuGroup>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={handleLogout}>
-                    Log out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
+                />
               </DropdownMenu>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -496,69 +358,6 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
 
         <SidebarRail />
       </Sidebar>
-
-      <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Profile Settings</DialogTitle>
-            <DialogDescription>
-              Manage your account information
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="profile-name">Full Name</Label>
-              <Input
-                id="profile-name"
-                value={profileData.name}
-                onChange={(e) =>
-                  setProfileData({ ...profileData, name: e.target.value })
-                }
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="profile-email">Email</Label>
-              <Input
-                id="profile-email"
-                type="email"
-                value={profileData.email}
-                disabled
-                className="bg-muted"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="profile-role">Role</Label>
-              <Input
-                id="profile-role"
-                value={profileData.role}
-                disabled
-                className="bg-muted"
-              />
-              <p className="text-xs text-muted-foreground">
-                Role cannot be changed. Contact your administrator.
-              </p>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setProfileOpen(false)}
-              className="bg-transparent"
-              disabled={saving}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={handleSaveProfile}
-              disabled={saving}
-            >
-              {saving ? "Saving…" : "Save Changes"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
     </>
   )
 }

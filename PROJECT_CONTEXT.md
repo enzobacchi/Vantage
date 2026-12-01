@@ -147,7 +147,7 @@ Verified absent from the codebase. Not current stack — do not describe these a
 **Experience v2** (direction approved 2026-11-30; see `PRODUCT.md`, `design-system/vantage/MASTER.md`, and `CLAUDE.md` → Experience v2). Each item is one release behind the planned per-org switch `experience_v2`, with its own plan and owner go-ahead. Only ticked items are built:
 
 - [x] Move hard-coded colours (the gradient, status palette classes) to named tokens, with no visible change (gradient, map and chart colours live since PR 24; status role scales and the lint guard in the follow-up release — see `CLAUDE.md` → UI Conventions for the names and the kept list)
-- [ ] Share the menu, account and feedback code that is duplicated between sidebar and header
+- [x] Share the menu, account and feedback code that is duplicated between sidebar and header (`frontend/components/app-shell.tsx`; see `CLAUDE.md` → Architecture → App shell. Also made Notifications, the search box and Pipeline donor names navigate from every page, and made the search box find donors by typed name)
 - [ ] v2 tokens, fonts, menu and capture bar behind the switch
 - [ ] v2 Home, donor profile, donors list
 - [ ] Giving inbox: review and approve arrived gifts with suggested tags and duplicate checks (needs a schema change)

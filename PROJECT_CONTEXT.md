@@ -144,9 +144,9 @@ Verified absent from the codebase. Not current stack — do not describe these a
 - [ ] Additional accounting integrations: Xero, FreshBooks, Sage
 - [x] Design reference written: `design-system/vantage/MASTER.md` (replaces the planned `impeccable` `DESIGN.md` pass)
 
-**Experience v2** (direction approved 2026-11-30; see `PRODUCT.md`, `design-system/vantage/MASTER.md`, and `CLAUDE.md` → Experience v2). Each item is one release behind the planned per-org switch `experience_v2`, with its own plan and owner go-ahead. None of it is built:
+**Experience v2** (direction approved 2026-11-30; see `PRODUCT.md`, `design-system/vantage/MASTER.md`, and `CLAUDE.md` → Experience v2). Each item is one release behind the planned per-org switch `experience_v2`, with its own plan and owner go-ahead. Only ticked items are built:
 
-- [ ] Move hard-coded colours (the gradient, status palette classes) to named tokens, with no visible change
+- [x] Move hard-coded colours (the gradient, status palette classes) to named tokens, with no visible change (gradient, map and chart colours live since PR 24; status role scales and the lint guard in the follow-up release — see `CLAUDE.md` → UI Conventions for the names and the kept list)
 - [ ] Share the menu, account and feedback code that is duplicated between sidebar and header
 - [ ] v2 tokens, fonts, menu and capture bar behind the switch
 - [ ] v2 Home, donor profile, donors list

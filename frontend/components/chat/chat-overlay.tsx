@@ -68,7 +68,7 @@ function RichText({ text, onDonorClick, isStreaming }: { text: string; onDonorCl
         <button
           key={`donor-${match.index}`}
           onClick={() => onDonorClick(donorId)}
-          className="font-medium text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+          className="font-medium text-ai-600 dark:text-ai-400 hover:underline cursor-pointer"
         >
           {donorName}
         </button>
@@ -137,9 +137,9 @@ function ToolPart({ part }: { part: { type: string; state?: string; toolCallId?:
         onClick={() => isDone && setExpanded((e) => !e)}
       >
         {!isDone ? (
-          <Loader2 className="size-3 animate-spin shrink-0 text-teal-500" />
+          <Loader2 className="size-3 animate-spin shrink-0 text-ai-500" />
         ) : (
-          <Icon className="size-3 shrink-0 text-teal-500" strokeWidth={1.5} />
+          <Icon className="size-3 shrink-0 text-ai-500" strokeWidth={1.5} />
         )}
         <span>{label}{!isDone && "..."}</span>
         {isDone && (

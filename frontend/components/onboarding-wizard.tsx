@@ -205,7 +205,7 @@ function buildSteps(planSummary?: PlanSummary): OnboardingStep[] {
 
           <div className="rounded-lg border border-border bg-muted/30 p-3">
             <div className="flex items-center gap-2 text-sm font-medium">
-              <Lock className="size-4 text-emerald-600 dark:text-emerald-400" strokeWidth={1.5} />
+              <Lock className="size-4 text-success-600 dark:text-success-400" strokeWidth={1.5} />
               Your data stays yours
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground leading-relaxed">

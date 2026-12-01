@@ -231,17 +231,17 @@ export function SettingsBilling() {
 
       {/* Locked state — the app is gated to this page until they subscribe */}
       {isLocked && (
-        <Card className="max-w-2xl border-amber-500/40 bg-amber-500/5 dark:border-amber-400/30 dark:bg-amber-400/10">
+        <Card className="max-w-2xl border-warning-500/40 bg-warning-500/5 dark:border-warning-400/30 dark:bg-warning-400/10">
           <CardContent className="flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-warning-500/15 text-warning-600 dark:text-warning-400">
                 <AlertTriangle className="size-5" strokeWidth={1.5} />
               </div>
               <div>
-                <h4 className="text-base font-semibold text-amber-800 dark:text-amber-200">
+                <h4 className="text-base font-semibold text-warning-800 dark:text-warning-200">
                   {isTrialExpired ? "Your free trial has ended" : "Your subscription is inactive"}
                 </h4>
-                <p className="mt-0.5 text-sm text-amber-700/90 dark:text-amber-300/90">
+                <p className="mt-0.5 text-sm text-warning-700/90 dark:text-warning-300/90">
                   Choose a plan below to restore access to your donors, reports, and AI
                   features. Your data is safe and waiting.
                 </p>
@@ -327,7 +327,7 @@ export function SettingsBilling() {
               className={`flex items-start gap-2 rounded-lg border px-3 py-2.5 text-sm ${
                 alert.type === "critical"
                   ? "border-destructive/30 bg-destructive/5 text-destructive dark:border-destructive/40 dark:bg-destructive/10"
-                  : "border-amber-500/30 bg-amber-500/5 text-amber-700 dark:border-amber-400/30 dark:bg-amber-500/10 dark:text-amber-400"
+                  : "border-warning-500/30 bg-warning-500/5 text-warning-700 dark:border-warning-400/30 dark:bg-warning-500/10 dark:text-warning-400"
               }`}
             >
               {alert.type === "critical" ? (
@@ -402,7 +402,7 @@ export function SettingsBilling() {
                 key={planKey}
                 className={`flex flex-col ${
                   planKey === "growth"
-                    ? "border-emerald-500/50 dark:border-emerald-400/30"
+                    ? "border-success-500/50 dark:border-success-400/30"
                     : ""
                 }`}
               >
@@ -430,7 +430,7 @@ export function SettingsBilling() {
                   {/* Plan limits — the key differentiators */}
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-sm font-medium">
-                      <Database className="size-4 shrink-0 text-emerald-500" strokeWidth={1.5} />
+                      <Database className="size-4 shrink-0 text-success-500" strokeWidth={1.5} />
                       <span>
                         {plan.maxDonors === 0
                           ? ENTERPRISE_DONOR_LABEL
@@ -438,7 +438,7 @@ export function SettingsBilling() {
                       </span>
                     </div>
                     <div className="flex items-center gap-2 text-sm font-medium">
-                      <Sparkles className="size-4 shrink-0 text-emerald-500" strokeWidth={1.5} />
+                      <Sparkles className="size-4 shrink-0 text-success-500" strokeWidth={1.5} />
                       <span>
                         {plan.maxAiInsightsPerMonth === 0
                           ? "Unlimited AI insights"
@@ -559,7 +559,7 @@ function UsageMeter({
             isAtLimit
               ? "[&>div]:bg-destructive"
               : isNearLimit
-                ? "[&>div]:bg-amber-500"
+                ? "[&>div]:bg-warning-500"
                 : ""
           }`}
         />

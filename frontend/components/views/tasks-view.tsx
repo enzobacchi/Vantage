@@ -168,7 +168,7 @@ export function TasksView() {
                     className="mt-0.5 shrink-0 text-muted-foreground hover:text-foreground transition-colors"
                   >
                     {task.status === "completed" ? (
-                      <CheckCircle2 className="size-5 text-emerald-500" strokeWidth={1.5} />
+                      <CheckCircle2 className="size-5 text-success-500" strokeWidth={1.5} />
                     ) : (
                       <Circle className="size-5" strokeWidth={1.5} />
                     )}

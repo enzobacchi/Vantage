@@ -55,7 +55,7 @@ export function ChatAtRiskCard({
   if (!isDone || !output) {
     return (
       <div className="my-2 inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-muted/30 px-2.5 py-1 text-[11px] text-muted-foreground">
-        <Loader2 className="size-3 animate-spin shrink-0 text-teal-500" />
+        <Loader2 className="size-3 animate-spin shrink-0 text-ai-500" />
         <span>Finding at-risk donors…</span>
       </div>
     )
@@ -84,8 +84,8 @@ export function ChatAtRiskCard({
   return (
     <div className="my-2 rounded-xl border border-border/60 bg-card">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-border/50">
-        <div className="flex size-6 items-center justify-center rounded-md bg-amber-500/10">
-          <AlertTriangle className="size-3.5 text-amber-600 dark:text-amber-400" strokeWidth={1.5} />
+        <div className="flex size-6 items-center justify-center rounded-md bg-warning-500/10">
+          <AlertTriangle className="size-3.5 text-warning-600 dark:text-warning-400" strokeWidth={1.5} />
         </div>
         <div className="flex-1 text-xs font-medium">At-risk donors</div>
         <div className="text-[11px] text-muted-foreground tabular-nums">

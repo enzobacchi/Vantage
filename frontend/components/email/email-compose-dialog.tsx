@@ -258,7 +258,7 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
                   <div className="mt-1 flex flex-wrap gap-1.5">
                     <Badge variant="secondary">{withEmail.length} with email</Badge>
                     {withoutEmail > 0 && (
-                      <Badge variant="outline" className="text-amber-600 dark:text-amber-400">
+                      <Badge variant="outline" className="text-warning-600 dark:text-warning-400">
                         {withoutEmail} without email (will be skipped)
                       </Badge>
                     )}
@@ -269,7 +269,7 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
                     {props.recipient.donorEmail ? (
                       <span className="text-muted-foreground">({props.recipient.donorEmail})</span>
                     ) : (
-                      <span className="text-amber-600 dark:text-amber-400">(no email address)</span>
+                      <span className="text-warning-600 dark:text-warning-400">(no email address)</span>
                     )}
                   </p>
                 )}

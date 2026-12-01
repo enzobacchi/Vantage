@@ -94,8 +94,8 @@ export function DonorBriefingCard({
       <div className="rounded-[11px] bg-card p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-start gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-teal-500/10">
-              <Sparkles className="size-4 text-teal-600 dark:text-teal-400" strokeWidth={1.5} />
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-ai-500/10">
+              <Sparkles className="size-4 text-ai-600 dark:text-ai-400" strokeWidth={1.5} />
             </div>
             <div>
               <h3 className="text-base font-semibold leading-tight text-foreground">
@@ -144,7 +144,7 @@ export function DonorBriefingCard({
                   <ol className="space-y-1.5">
                     {briefing.talkingPoints.map((point, i) => (
                       <li key={i} className="flex gap-2.5">
-                        <span className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-teal-500/10 text-[11px] font-semibold tabular-nums text-teal-700 dark:text-teal-300">
+                        <span className="mt-px flex size-5 shrink-0 items-center justify-center rounded-full bg-ai-500/10 text-[11px] font-semibold tabular-nums text-ai-700 dark:text-ai-300">
                           {i + 1}
                         </span>
                         <span>{point}</span>

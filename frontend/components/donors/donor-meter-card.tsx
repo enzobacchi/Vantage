@@ -45,7 +45,7 @@ function MeterBar({
   const carried = fill - meter.touchpoints.reduce((sum, t) => sum + t.points, 0)
   const scale = Math.max(capacity, fill)
   const width = (points: number) => `${(points / scale) * 100}%`
-  const tone = ready ? "bg-emerald-500 dark:bg-emerald-400" : "bg-primary"
+  const tone = ready ? "bg-ready-500 dark:bg-ready-400" : "bg-primary"
 
   return (
     <TooltipProvider delayDuration={100}>
@@ -211,7 +211,7 @@ export function DonorMeterCard({
           Touchpoint meter
         </CardTitle>
         {state.status === "ready" && state.meter.status.ready && (
-          <Badge className="gap-1 bg-emerald-600 text-white hover:bg-emerald-600 dark:bg-emerald-500 dark:text-emerald-950">
+          <Badge className="gap-1 bg-ready-600 text-white hover:bg-ready-600 dark:bg-ready-500 dark:text-ready-950">
             <CheckCircle2 className="size-3" /> Ready to ask
           </Badge>
         )}

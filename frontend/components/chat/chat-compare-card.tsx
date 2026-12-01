@@ -66,7 +66,7 @@ export function ChatCompareCard({ part }: { part: ToolPart }) {
   if (!isDone || !output) {
     return (
       <div className="my-2 inline-flex items-center gap-1.5 rounded-full border border-border/50 bg-muted/30 px-2.5 py-1 text-[11px] text-muted-foreground">
-        <Loader2 className="size-3 animate-spin shrink-0 text-teal-500" />
+        <Loader2 className="size-3 animate-spin shrink-0 text-ai-500" />
         <span>Comparing periods…</span>
       </div>
     )
@@ -75,9 +75,9 @@ export function ChatCompareCard({ part }: { part: ToolPart }) {
   return (
     <div className="my-2 rounded-xl border border-border/60 bg-card">
       <div className="flex items-center gap-2 px-3 py-2 border-b border-border/50">
-        <div className="flex size-6 items-center justify-center rounded-md bg-teal-500/10">
+        <div className="flex size-6 items-center justify-center rounded-md bg-ai-500/10">
           <GitCompareArrows
-            className="size-3.5 text-teal-600 dark:text-teal-400"
+            className="size-3.5 text-ai-600 dark:text-ai-400"
             strokeWidth={1.5}
           />
         </div>
@@ -243,7 +243,7 @@ function DeltaPill({
   const color = flat
     ? "text-muted-foreground"
     : up
-      ? "text-emerald-600 dark:text-emerald-400"
+      ? "text-success-600 dark:text-success-400"
       : "text-rose-600 dark:text-rose-400"
   const sign = up ? "+" : ""
   return (

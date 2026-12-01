@@ -748,7 +748,7 @@ function ImportResults({
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <CheckCircle2 className="size-5 text-emerald-500" strokeWidth={1.5} />
+            <CheckCircle2 className="size-5 text-success-500" strokeWidth={1.5} />
             Import Complete
           </CardTitle>
         </CardHeader>
@@ -795,7 +795,7 @@ function ImportResults({
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <CheckCircle2 className="size-5 text-emerald-500" strokeWidth={1.5} />
+          <CheckCircle2 className="size-5 text-success-500" strokeWidth={1.5} />
           Import Complete
         </CardTitle>
       </CardHeader>
@@ -878,7 +878,7 @@ function StepIndicator({
       <span
         className={`flex size-6 items-center justify-center rounded-full text-xs font-medium ${
           done
-            ? "bg-emerald-500 text-white"
+            ? "bg-success-500 text-white"
             : active
               ? "bg-foreground text-background"
               : "bg-muted text-muted-foreground"

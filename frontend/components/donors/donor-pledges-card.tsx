@@ -44,9 +44,9 @@ import { cn } from "@/lib/utils"
 
 function statusColor(status: PledgeStatus) {
   switch (status) {
-    case "active": return "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-400"
-    case "fulfilled": return "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400"
-    case "overdue": return "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400"
+    case "active": return "bg-info-100 text-info-700 dark:bg-info-950 dark:text-info-400"
+    case "fulfilled": return "bg-success-100 text-success-700 dark:bg-success-950 dark:text-success-400"
+    case "overdue": return "bg-danger-100 text-danger-700 dark:bg-danger-950 dark:text-danger-400"
     case "cancelled": return "bg-zinc-100 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400"
   }
 }
@@ -63,10 +63,10 @@ function ProgressBar({ value }: { value: number }) {
     <div className="h-1.5 rounded-full bg-muted/50 w-full">
       <div
         className={cn("h-full rounded-full transition-all", {
-          "bg-emerald-500": value >= 100,
-          "bg-blue-500": value >= 50 && value < 100,
-          "bg-amber-500": value >= 25 && value < 50,
-          "bg-red-500": value < 25,
+          "bg-success-500": value >= 100,
+          "bg-info-500": value >= 50 && value < 100,
+          "bg-warning-500": value >= 25 && value < 50,
+          "bg-danger-500": value < 25,
         })}
         style={{ width: `${Math.min(100, value)}%` }}
       />

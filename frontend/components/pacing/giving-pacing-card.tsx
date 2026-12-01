@@ -50,9 +50,9 @@ function Change({ metric }: { metric: MetricComparison }) {
   const Icon = pct > 0 ? ArrowUpRight : pct < 0 ? ArrowDownRight : Minus
   const tone =
     pct > 0
-      ? "text-emerald-600 dark:text-emerald-400"
+      ? "text-success-600 dark:text-success-400"
       : pct < 0
-        ? "text-red-600 dark:text-red-400"
+        ? "text-danger-600 dark:text-danger-400"
         : "text-muted-foreground"
   const text = pct === 0 ? "Same as last year" : `${pct > 0 ? "Up" : "Down"} ${Math.abs(pct)}% on last year`
   return (

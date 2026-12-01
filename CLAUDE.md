@@ -133,6 +133,8 @@ Multi-step onboarding wizard (`frontend/components/onboarding-wizard.tsx`) with 
 
 ## UI Conventions
 
+These describe the **shipped (v1) interface**. A new look and navigation, "Experience v2", was approved on 2026-11-30 and is **not built** — see "Experience v2" below before starting any design work.
+
 - **Shadcn UI** exclusively — no other component libraries.
 - **Lucide React** icons only, at **1.5px stroke width**.
 - **Both light and dark mode** — always implement design changes for both modes. Use theme-aware tokens (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`) instead of hardcoded colors. Test that new UI looks correct in both themes.
@@ -142,6 +144,15 @@ Multi-step onboarding wizard (`frontend/components/onboarding-wizard.tsx`) with 
 - `shadow-sm` only. `hover:bg-accent` for interactive elements. Honor `prefers-reduced-motion` for any new animation.
 - User feedback via **Sonner `toast`** — never `alert()`.
 - A short-lived "Evergreen" rebrand (forest/spring palette, Summit logo) was abandoned in Oct 2026 — don't reintroduce `brand-*` tokens or the Summit mark. A backup of that work lives outside the repo in `Vantage/backups/evergreen-rebrand-2026-10-29/`.
+
+### Experience v2 (direction approved, not built)
+
+- **Sources**: product intent in `PRODUCT.md`; the visual system (tokens, type, components, voice, checklist) in `design-system/vantage/MASTER.md`; reference designs at https://claude.ai/artifact/EhvnX588Kd83rZKtm3RM5r (page "Round 2 — blank page"). Build order and status live in `PROJECT_CONTEXT.md` → Roadmap.
+- **Every design decision or change goes through the `ui-ux-pro-max` skill** (owner's rule), and is designed from the user's job rather than from the current screen. Read `design-system/vantage/MASTER.md` first, then any `design-system/vantage/pages/<page>.md` override.
+- **v1 and v2 do not mix.** v2 work sits behind a per-organisation switch (planned key `experience_v2` in `frontend/lib/org-features/`), read only from the signed-in user's organisation on the server. With the switch off, a screen must look exactly as it does today. Do not apply v2 tokens, fonts or the v2 menu to v1 screens, and do not use the v1 gradient in v2.
+- **How AI is marked changes**: in v1 the green-to-cyan gradient and the Sparkles icon mark AI; in v2 Scout's words are set in Lora with a marigold dot and there is no gradient or sparkle.
+- New fonts are loaded with `next/font` only (self-hosted), so the CSP in `frontend/proxy.ts` does not change.
+- The capture bar and any new touchpoint entry point write through `logTouchpoint()`; Scout's confirm gate is restyled only, never loosened.
 
 ## Coding Standards
 

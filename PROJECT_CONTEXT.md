@@ -142,7 +142,20 @@ Verified absent from the codebase. Not current stack — do not describe these a
 - [ ] Semantic search in the UI — backend is ready (donor embeddings and the match RPC), zero call sites
 - [ ] Public API v1 write endpoints — already publicly announced as planned on the API docs page. Prerequisite: exempt `/api/v1` from Origin-CSRF
 - [ ] Additional accounting integrations: Xero, FreshBooks, Sage
-- [ ] Run the `impeccable` document pass to produce `DESIGN.md`
+- [x] Design reference written: `design-system/vantage/MASTER.md` (replaces the planned `impeccable` `DESIGN.md` pass)
+
+**Experience v2** (direction approved 2026-11-30; see `PRODUCT.md`, `design-system/vantage/MASTER.md`, and `CLAUDE.md` → Experience v2). Each item is one release behind the planned per-org switch `experience_v2`, with its own plan and owner go-ahead. None of it is built:
+
+- [ ] Move hard-coded colours (the gradient, status palette classes) to named tokens, with no visible change
+- [ ] Share the menu, account and feedback code that is duplicated between sidebar and header
+- [ ] v2 tokens, fonts, menu and capture bar behind the switch
+- [ ] v2 Home, donor profile, donors list
+- [ ] Giving inbox: review and approve arrived gifts with suggested tags and duplicate checks (needs a schema change)
+- [ ] Major gifts view (ready to ask, pipeline, portfolio by fundraiser)
+- [ ] Campaign goals (see `docs/plans/2026-11-campaign-goal-view.md`), grants, drafted thank-yous with approval
+- [ ] Sentence and voice capture of touchpoints (blocked on the Permissions-Policy conflict in 3.1)
+- [ ] Gifts arriving directly from Stripe and Give Lively; Gmail emails kept as touchpoints
+- [ ] v2 on the remaining screens and in the mobile app; then remove v1
 
 ### 3.3 Accepted risks — do not "fix"
 

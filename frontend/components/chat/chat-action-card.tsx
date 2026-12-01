@@ -143,7 +143,7 @@ export function ChatActionCard({
                 className={cn(
                   "mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full",
                   done
-                    ? "bg-gradient-to-br from-[#007A3F] to-[#21E0D6] text-white"
+                    ? "bg-gradient-to-br from-ai-start to-ai-end text-on-ai"
                     : "bg-muted text-muted-foreground"
                 )}
               >
@@ -173,7 +173,7 @@ export function ChatActionCard({
           </Button>
           <Button
             size="sm"
-            className="h-8 border-0 bg-gradient-to-r from-[#007A3F] to-[#21E0D6] text-white hover:opacity-90 text-xs shadow-sm"
+            className="h-8 border-0 bg-gradient-to-r from-ai-start to-ai-end text-on-ai hover:opacity-90 text-xs shadow-sm"
             disabled={replied}
             onClick={() => reply("Yes, go ahead.")}
           >

@@ -20,11 +20,12 @@ import type { MetricComparison } from "@/lib/pacing/pacing"
 import type { GivingPacing } from "@/lib/pacing/service"
 
 // Series colours, checked for colour-blind separation and contrast on both
-// surfaces. The colour belongs to the year's role (this / last / two ago).
+// surfaces. The colour belongs to the year's role (this / last / two ago);
+// the light and dark values live in app/globals.css.
 const COLORS = {
-  current: { light: "#178f66", dark: "#199e70" },
-  last: { light: "#2a78d6", dark: "#3987e5" },
-  twoAgo: { light: "#eb6834", dark: "#d95926" },
+  current: "var(--pacing-current)",
+  last: "var(--pacing-last)",
+  twoAgo: "var(--pacing-two-ago)",
 } as const
 
 const compactCurrency = (value: number) =>
@@ -78,9 +79,9 @@ function Charts({ pacing }: { pacing: GivingPacing }) {
   const [twoAgo, last, current] = pacing.years
 
   const config = {
-    current: { label: current.label, theme: COLORS.current },
-    last: { label: last.label, theme: COLORS.last },
-    twoAgo: { label: twoAgo.label, theme: COLORS.twoAgo },
+    current: { label: current.label, color: COLORS.current },
+    last: { label: last.label, color: COLORS.last },
+    twoAgo: { label: twoAgo.label, color: COLORS.twoAgo },
   } satisfies ChartConfig
 
   const cumulative = pacing.months.map((m) => ({

@@ -748,7 +748,7 @@ export function ChatBody({
             <Button
               asChild
               size="sm"
-              className="mt-3 bg-gradient-to-r from-[#007A3F] to-[#21E0D6] text-white hover:opacity-90 border-0"
+              className="mt-3 bg-gradient-to-r from-ai-start to-ai-end text-on-ai hover:opacity-90 border-0"
             >
               <a href="/settings?tab=billing">Upgrade</a>
             </Button>
@@ -778,7 +778,7 @@ export function ChatBody({
                 className={cn(
                   "flex size-8 items-center justify-center rounded-lg transition-all",
                   input.trim() && !isLoading
-                    ? "bg-gradient-to-r from-[#007A3F] to-[#21E0D6] text-white shadow-sm hover:opacity-90"
+                    ? "bg-gradient-to-r from-ai-start to-ai-end text-on-ai shadow-sm hover:opacity-90"
                     : "bg-muted text-muted-foreground cursor-not-allowed"
                 )}
               >

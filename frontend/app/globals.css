@@ -38,6 +38,29 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+
+  /* Named v1 colours. Each holds the value the app shipped with before it had
+     a name (checked by lib/theme/tokens.test.ts); a later theme overrides them. */
+  /* The signature gradient that marks AI, and the text on it. */
+  --ai-start: #007A3F;
+  --ai-end: #21E0D6;
+  --on-ai: #fff;
+  /* Route line and numbered stops on the donor map. Keep it a plain hex or
+     rgb value: Mapbox reads it as written and cannot parse oklch or var(). */
+  --map-route: #007A3F;
+  /* Scout's chart series, in order (lib/theme/colors.ts). */
+  --series-1: #21E0D6;
+  --series-2: #007A3F;
+  --series-3: #60A5FA;
+  --series-4: #A78BFA;
+  --series-5: #F472B6;
+  --series-6: #FBBF24;
+  --series-7: #34D399;
+  --series-8: #F87171;
+  /* Giving pacing: this year, last year, two years ago. */
+  --pacing-current: #178f66;
+  --pacing-last: #2a78d6;
+  --pacing-two-ago: #eb6834;
 }
 
 .dark {
@@ -73,6 +96,9 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(0.269 0 0);
   --sidebar-ring: oklch(0.439 0 0);
+  --pacing-current: #199e70;
+  --pacing-last: #3987e5;
+  --pacing-two-ago: #d95926;
 }
 
 @theme inline {
@@ -114,6 +140,10 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-ai-start: var(--ai-start);
+  --color-ai-end: var(--ai-end);
+  --color-on-ai: var(--on-ai);
+  --color-map-route: var(--map-route);
 }
 
 @layer base {
@@ -159,13 +189,13 @@
   padding: 1.5px;
   background: conic-gradient(
     from var(--gradient-angle),
-    #007A3F,
-    #21E0D6,
-    #007A3F80,
+    var(--ai-start),
+    var(--ai-end),
+    color-mix(in srgb, var(--ai-start) 50.2%, transparent),
     transparent,
     transparent,
-    #21E0D680,
-    #007A3F
+    color-mix(in srgb, var(--ai-end) 50.2%, transparent),
+    var(--ai-start)
   );
   animation: gradient-rotate 3s linear infinite;
 }

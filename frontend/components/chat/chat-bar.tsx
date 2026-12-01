@@ -66,7 +66,7 @@ export function ChatBar() {
             className={cn(
               "flex size-7 items-center justify-center rounded-lg transition-all",
               barInput.trim()
-                ? "bg-gradient-to-r from-[#007A3F] to-[#21E0D6] text-white shadow-sm hover:opacity-90"
+                ? "bg-gradient-to-r from-ai-start to-ai-end text-on-ai shadow-sm hover:opacity-90"
                 : "bg-muted/50 text-muted-foreground/50 group-hover:bg-muted group-hover:text-muted-foreground"
             )}
           >

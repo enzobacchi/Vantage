@@ -12,6 +12,7 @@ import {
 import { BarChart3, ChevronDown, ChevronRight, Loader2 } from "lucide-react"
 
 import { formatCurrency } from "@/lib/format"
+import { CHART_SERIES } from "@/lib/theme/colors"
 
 type ToolPart = {
   type: string
@@ -36,17 +37,6 @@ type MetricsOutput = {
   }>
 }
 
-const BAR_COLORS = [
-  "#21E0D6",
-  "#007A3F",
-  "#60A5FA",
-  "#A78BFA",
-  "#F472B6",
-  "#FBBF24",
-  "#34D399",
-  "#F87171",
-]
-
 export function ChatMetricsCard({ part }: { part: ToolPart }) {
   const [expanded, setExpanded] = React.useState(false)
   const isDone =
@@ -67,7 +57,7 @@ export function ChatMetricsCard({ part }: { part: ToolPart }) {
   const breakdown = output.breakdown?.slice(0, 10) ?? []
   const chartData = breakdown.map((b, i) => ({
     ...b,
-    fill: BAR_COLORS[i % BAR_COLORS.length],
+    fill: CHART_SERIES[i % CHART_SERIES.length],
   }))
   const maxLabelLen = breakdown.reduce(
     (m, b) => Math.max(m, b.group.length),

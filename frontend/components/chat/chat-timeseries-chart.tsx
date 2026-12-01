@@ -15,6 +15,7 @@ import {
 import { ChevronDown, ChevronRight, LineChart as LineIcon, Loader2 } from "lucide-react"
 
 import { formatCurrency } from "@/lib/format"
+import { CHART_SERIES } from "@/lib/theme/colors"
 
 type ToolPart = {
   type: string
@@ -34,17 +35,6 @@ type TimeseriesOutput = {
   total_revenue: number
   total_gifts: number
 }
-
-const SERIES_COLORS = [
-  "#21E0D6",
-  "#007A3F",
-  "#60A5FA",
-  "#A78BFA",
-  "#F472B6",
-  "#FBBF24",
-  "#34D399",
-  "#F87171",
-]
 
 const METRIC_LABELS: Record<TimeseriesOutput["metric"], string> = {
   revenue: "Revenue",
@@ -140,7 +130,7 @@ export function ChatTimeseriesChart({ part }: { part: ToolPart }) {
                     key={k}
                     dataKey={k}
                     stackId="1"
-                    fill={SERIES_COLORS[i % SERIES_COLORS.length]}
+                    fill={CHART_SERIES[i % CHART_SERIES.length]}
                     radius={i === dataKeys.length - 1 ? [3, 3, 0, 0] : 0}
                   />
                 ))}
@@ -183,9 +173,9 @@ export function ChatTimeseriesChart({ part }: { part: ToolPart }) {
                 <Line
                   type="monotone"
                   dataKey="total"
-                  stroke={SERIES_COLORS[0]}
+                  stroke={CHART_SERIES[0]}
                   strokeWidth={2}
-                  dot={{ r: 2.5, fill: SERIES_COLORS[0] }}
+                  dot={{ r: 2.5, fill: CHART_SERIES[0] }}
                   activeDot={{ r: 4 }}
                 />
               </LineChart>
@@ -199,7 +189,7 @@ export function ChatTimeseriesChart({ part }: { part: ToolPart }) {
                 <span
                   className="size-2 rounded-sm"
                   style={{
-                    background: SERIES_COLORS[i % SERIES_COLORS.length],
+                    background: CHART_SERIES[i % CHART_SERIES.length],
                   }}
                 />
                 {g}

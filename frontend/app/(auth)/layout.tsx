@@ -29,20 +29,20 @@ export default function AuthLayout({
       </div>
 
       {/* Right column: Branded panel */}
-      <div className="relative hidden overflow-hidden bg-gradient-to-br from-[#007A3F] to-[#21E0D6] lg:flex lg:flex-col lg:items-center lg:justify-center">
+      <div className="relative hidden overflow-hidden bg-gradient-to-br from-ai-start to-ai-end lg:flex lg:flex-col lg:items-center lg:justify-center">
         {/* Decorative circles */}
-        <div className="absolute -right-24 -top-24 size-96 rounded-full bg-white/5" />
-        <div className="absolute -bottom-32 -left-32 size-[30rem] rounded-full bg-white/5" />
+        <div className="absolute -right-24 -top-24 size-96 rounded-full bg-on-ai/5" />
+        <div className="absolute -bottom-32 -left-32 size-[30rem] rounded-full bg-on-ai/5" />
 
         <img
           src="/vantage-icon.png"
           alt=""
           className="relative mb-8 size-20 brightness-0 invert opacity-30"
         />
-        <h2 className="relative max-w-xs text-center text-2xl font-bold text-white">
+        <h2 className="relative max-w-xs text-center text-2xl font-bold text-on-ai">
           Donor Intelligence for Growing Nonprofits
         </h2>
-        <p className="relative mt-3 max-w-xs text-center text-sm text-white/80">
+        <p className="relative mt-3 max-w-xs text-center text-sm text-on-ai/80">
           AI-powered CRM that connects to your accounting software
         </p>
       </div>

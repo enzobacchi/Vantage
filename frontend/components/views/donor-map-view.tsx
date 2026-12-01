@@ -44,6 +44,7 @@ class MapErrorBoundary extends React.Component<
 
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
 import { formatCurrency } from "@/lib/format"
+import { cssColor } from "@/lib/theme/colors"
 import { Button } from "@/components/ui/button"
 import {
   Command,
@@ -858,7 +859,7 @@ export function DonorMapView() {
     id: "route-line" as const,
     type: "line" as const,
     paint: {
-      "line-color": "#007A3F",
+      "line-color": cssColor("--map-route") || "#000",
       "line-width": 3,
       "line-dasharray": [2, 1],
     },
@@ -1120,7 +1121,7 @@ export function DonorMapView() {
                       style={{ pointerEvents: drawMode ? "none" : "auto" }}
                     >
                       <div
-                        className="flex items-center justify-center size-7 rounded-full bg-[#007A3F] text-white text-xs font-bold shadow-sm border-2 border-white"
+                        className="flex items-center justify-center size-7 rounded-full bg-map-route text-white text-xs font-bold shadow-sm border-2 border-white"
                         title={d.display_name ?? undefined}
                       >
                         {routeIsOptimized ? i + 1 : ""}
@@ -1256,7 +1257,7 @@ export function DonorMapView() {
                         <Button
                           type="button"
                           size="sm"
-                          className="h-8 border-0 bg-gradient-to-r from-[#007A3F] to-[#21E0D6] text-xs text-white hover:opacity-90"
+                          className="h-8 border-0 bg-gradient-to-r from-ai-start to-ai-end text-xs text-on-ai hover:opacity-90"
                           onClick={() => setBriefingDonor(selected)}
                         >
                           <Sparkles className="size-3.5" strokeWidth={1.5} />
@@ -1369,7 +1370,7 @@ export function DonorMapView() {
         <div className="w-80 shrink-0 flex flex-col rounded-lg border bg-muted overflow-hidden h-[60vh] min-h-[400px]">
           <div className="flex items-center justify-between border-b px-3 py-2.5 shrink-0">
             <div className="flex items-center gap-2">
-              <Navigation className="size-4 text-[#007A3F]" />
+              <Navigation className="size-4 text-map-route" />
               <span className="text-sm font-semibold text-foreground">Route Planner</span>
             </div>
             <Button
@@ -1455,7 +1456,7 @@ export function DonorMapView() {
                         className="flex items-center gap-2 rounded border bg-card px-2.5 py-2 text-sm"
                       >
                         {routeIsOptimized && (
-                          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#007A3F] text-[10px] font-bold text-white">
+                          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-map-route text-[10px] font-bold text-white">
                             {i + 1}
                           </span>
                         )}

@@ -24,7 +24,7 @@ type DonationTrendPoint = { month: string; total: number }
 const chartConfig = {
   total: {
     label: "Total",
-    color: "#21E0D6",
+    color: "var(--ai-end)",
   },
 } satisfies ChartConfig
 
@@ -103,12 +103,12 @@ export function ChartBarDonations() {
             >
               <defs>
                 <linearGradient id="fillTotal" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#21E0D6" stopOpacity={0.4} />
-                  <stop offset="100%" stopColor="#007A3F" stopOpacity={0.02} />
+                  <stop offset="0%" stopColor="var(--ai-end)" stopOpacity={0.4} />
+                  <stop offset="100%" stopColor="var(--ai-start)" stopOpacity={0.02} />
                 </linearGradient>
                 <linearGradient id="strokeTotal" x1="0" y1="0" x2="1" y2="0">
-                  <stop offset="0%" stopColor="#007A3F" />
-                  <stop offset="100%" stopColor="#21E0D6" />
+                  <stop offset="0%" stopColor="var(--ai-start)" />
+                  <stop offset="100%" stopColor="var(--ai-end)" />
                 </linearGradient>
               </defs>
               <CartesianGrid vertical={false} />

@@ -8,11 +8,11 @@ export function ScoutAvatar({ className, iconClassName }: { className?: string; 
     <div
       aria-hidden
       className={cn(
-        "flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#007A3F] to-[#21E0D6]",
+        "flex size-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-ai-start to-ai-end",
         className
       )}
     >
-      <Telescope className={cn("size-3.5 text-white", iconClassName)} strokeWidth={1.5} />
+      <Telescope className={cn("size-3.5 text-on-ai", iconClassName)} strokeWidth={1.5} />
     </div>
   )
 }

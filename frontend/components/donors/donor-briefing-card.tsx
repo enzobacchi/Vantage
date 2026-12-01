@@ -89,7 +89,7 @@ export function DonorBriefingCard({
   return (
     <section
       aria-label="AI briefing"
-      className={cn("@container rounded-xl bg-gradient-to-r from-[#007A3F] to-[#21E0D6] p-[1px]", className)}
+      className={cn("@container rounded-xl bg-gradient-to-r from-ai-start to-ai-end p-[1px]", className)}
     >
       <div className="rounded-[11px] bg-card p-5">
         <div className="flex items-start justify-between gap-3">
@@ -108,7 +108,7 @@ export function DonorBriefingCard({
           </div>
           <Button
             size="sm"
-            className="shrink-0 border-0 bg-gradient-to-r from-[#007A3F] to-[#21E0D6] text-white hover:opacity-90 shadow-sm"
+            className="shrink-0 border-0 bg-gradient-to-r from-ai-start to-ai-end text-on-ai hover:opacity-90 shadow-sm"
             onClick={() => void generate()}
             disabled={loading}
           >

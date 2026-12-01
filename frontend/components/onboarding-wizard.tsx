@@ -97,8 +97,8 @@ export function OnboardingWizard({
       >
         <DialogHeader>
           <div className="flex items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#007A3F] to-[#21E0D6]">
-              <Icon className="size-5 text-white" strokeWidth={1.5} />
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-ai-start to-ai-end">
+              <Icon className="size-5 text-on-ai" strokeWidth={1.5} />
             </div>
             <DialogTitle>{current.title}</DialogTitle>
           </div>
@@ -158,7 +158,7 @@ export function OnboardingWizard({
                 size="sm"
                 onClick={() => handleFinish()}
                 disabled={completing}
-                className="bg-gradient-to-r from-[#007A3F] to-[#21E0D6] text-white hover:opacity-90 border-0"
+                className="bg-gradient-to-r from-ai-start to-ai-end text-on-ai hover:opacity-90 border-0"
               >
                 {completing ? "Saving..." : "Get started"}
               </Button>

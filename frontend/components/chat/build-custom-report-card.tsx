@@ -266,7 +266,7 @@ export function BuildCustomReportCard({ part }: { part: ToolPart }) {
     return (
       <div className="my-2 rounded-lg border border-border bg-card text-xs">
         <div className="flex items-center gap-2 px-3 py-2">
-          <AlertTriangle className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" strokeWidth={1.5} />
+          <AlertTriangle className="size-3.5 shrink-0 text-warning-600 dark:text-warning-400" strokeWidth={1.5} />
           <div className="min-w-0">
             <div className="font-medium text-foreground truncate">{output.report.title}</div>
             <div className="text-[10px] text-muted-foreground">
@@ -316,7 +316,7 @@ export function BuildCustomReportCard({ part }: { part: ToolPart }) {
     const Icon = isSaveFailed ? XCircle : AlertTriangle
     const iconClass = isSaveFailed
       ? "text-destructive"
-      : "text-amber-600 dark:text-amber-400"
+      : "text-warning-600 dark:text-warning-400"
     const detailsPayload = output.reason ?? output.details ?? output
 
     return (

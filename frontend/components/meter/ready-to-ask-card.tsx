@@ -76,7 +76,7 @@ export function ReadyToAskCard() {
           <Gauge className="size-4 text-muted-foreground" strokeWidth={1.5} />
           Ready to ask
           {result?.enabled && result.ok && result.readyCount > 0 && (
-            <Badge className="bg-emerald-600 text-white hover:bg-emerald-600 dark:bg-emerald-500 dark:text-emerald-950">
+            <Badge className="bg-ready-600 text-white hover:bg-ready-600 dark:bg-ready-500 dark:text-ready-950">
               {result.readyCount}
             </Badge>
           )}

@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
+import { fileURLToPath } from "node:url"
 
 import { describe, expect, it } from "vitest"
 
@@ -66,7 +67,7 @@ describe("v1 colour names", () => {
   })
 
   it("only pacing colours differ between light and dark", () => {
-    const named = [...root.keys()].filter((name) => /^--(ai-|on-ai|map-route|series-)/.test(name))
+    const named = [...root.keys()].filter((name) => /^--(ai-start|ai-end|on-ai|map-route|series-)/.test(name))
     expect(named).toHaveLength(12)
     for (const name of named) expect(dark.has(name), name).toBe(false)
   })
@@ -75,5 +76,86 @@ describe("v1 colour names", () => {
     for (const name of ["ai-start", "ai-end", "on-ai", "map-route"]) {
       expect(theme.get(`--color-${name}`), name).toBe(`var(--${name})`)
     }
+  })
+})
+
+/** The status colour roles and the Tailwind palette each one's steps were taken from. */
+const ROLES = { success: "emerald", ready: "emerald", warning: "amber", danger: "red", info: "blue", ai: "teal" } as const
+type Role = keyof typeof ROLES
+
+/** Every `--{role}-{step}` declared in :root. `--ai-start` and `--ai-end` have no digits, so they are not steps. */
+const declaredSteps = [...root.keys()].flatMap((name) => {
+  const match = /^--(success|ready|warning|danger|info|ai)-(\d+)$/.exec(name)
+  return match ? [{ name, role: match[1] as Role, step: match[2] }] : []
+})
+
+/** Every .ts and .tsx source file (tests excluded) under the folder, however deeply nested. */
+function sourceFiles(dir: URL): string[] {
+  const path = fileURLToPath(dir)
+  let entries
+  try {
+    entries = readdirSync(path, { withFileTypes: true })
+  } catch {
+    return []
+  }
+  return entries.flatMap((entry) => {
+    if (entry.isDirectory()) return sourceFiles(new URL(`${entry.name}/`, dir))
+    if (!/\.tsx?$/.test(entry.name) || /\.test\.tsx?$/.test(entry.name)) return []
+    return [fileURLToPath(new URL(entry.name, dir))]
+  })
+}
+
+describe("status colour roles", () => {
+  it("every role has at least one step", () => {
+    for (const role of Object.keys(ROLES)) {
+      const steps = declaredSteps.filter((declared) => declared.role === role)
+      expect(steps.length, `no --${role}-<step> is declared in :root`).toBeGreaterThan(0)
+    }
+  })
+
+  it("each step holds the Tailwind colour it replaced", () => {
+    for (const { name, role, step } of declaredSteps) {
+      const source = `--color-${ROLES[role]}-${step}`
+      const original = palette.get(source)
+      expect(original, `Tailwind's theme.css does not declare ${source}`).toBeDefined()
+      expect(root.get(name), name).toBe(original)
+    }
+  })
+
+  it("no role step changes in dark mode", () => {
+    for (const { name } of declaredSteps) expect(dark.has(name), name).toBe(false)
+  })
+
+  it("every step is exposed to Tailwind, and nothing extra", () => {
+    for (const { name, role, step } of declaredSteps) {
+      expect(theme.get(`--color-${role}-${step}`), name).toBe(`var(${name})`)
+    }
+    for (const exposed of theme.keys()) {
+      if (!/^--color-(success|ready|warning|danger|info|ai)-\d+$/.test(exposed)) continue
+      expect(root.has(exposed.replace("--color-", "--")), `${exposed} is exposed but not declared in :root`).toBe(true)
+    }
+  })
+
+  // Both directions matter: a class whose step is not declared paints nothing at
+  // all, and a step nobody uses should not be defined.
+  it("the steps declared are exactly the steps the app uses", () => {
+    const used = new Set<string>()
+    // Every top-level folder that can hold screen code, so a new one is covered
+    // without editing this list; tooling and browser tests are not screens.
+    const frontend = new URL("../../", import.meta.url)
+    const folders = readdirSync(fileURLToPath(frontend), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && !/^(\..*|node_modules|public|e2e|scripts)$/.test(entry.name))
+      .map((entry) => entry.name)
+    expect(folders).toEqual(expect.arrayContaining(["app", "components", "lib"]))
+    for (const folder of folders) {
+      for (const file of sourceFiles(new URL(`${folder}/`, frontend))) {
+        const text = readFileSync(file, "utf8")
+        for (const match of text.matchAll(/(?<=[a-z]-)(success|ready|warning|danger|info|ai)-(\d{2,3})(?![\w-])/g)) {
+          used.add(`${match[1]}-${match[2]}`)
+        }
+      }
+    }
+    const declared = declaredSteps.map(({ role, step }) => `${role}-${step}`)
+    expect([...used].sort()).toEqual(declared.sort())
   })
 })

@@ -113,7 +113,7 @@ export function UsageAlertBanner() {
       className={`flex items-center gap-2 px-4 py-2 text-sm ${
         alert.type === "critical"
           ? "bg-destructive/10 text-destructive dark:bg-destructive/20"
-          : "bg-amber-500/10 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400"
+          : "bg-warning-500/10 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
       }`}
     >
       {alert.type === "critical" ? (

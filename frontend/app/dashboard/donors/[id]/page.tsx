@@ -939,7 +939,7 @@ export default function DonorProfilePage() {
                                     }}
                                     className={cn(
                                       "text-xs hover:text-foreground",
-                                      i.status === "completed" ? "text-emerald-600" : "text-muted-foreground"
+                                      i.status === "completed" ? "text-success-600" : "text-muted-foreground"
                                     )}
                                   >
                                     {i.status === "completed" ? "Done" : "Mark done"}

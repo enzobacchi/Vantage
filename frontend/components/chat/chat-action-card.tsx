@@ -117,14 +117,14 @@ export function ChatActionCard({
       className={cn(
         "my-2 overflow-hidden rounded-xl border bg-card shadow-sm",
         "animate-in fade-in-0 slide-in-from-bottom-1 duration-200 motion-reduce:animate-none",
-        done ? "border-teal-500/30" : "border-border"
+        done ? "border-ai-500/30" : "border-border"
       )}
     >
       <div
         className={cn(
           "flex items-center gap-2 border-b px-4 py-2.5 text-xs font-medium",
           done
-            ? "border-teal-500/20 bg-teal-500/10 text-teal-700 dark:text-teal-300"
+            ? "border-ai-500/20 bg-ai-500/10 text-ai-700 dark:text-ai-300"
             : "border-border/60 text-muted-foreground"
         )}
       >

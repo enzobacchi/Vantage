@@ -322,9 +322,9 @@ export function SettingsIntegrations() {
             </div>
           )}
           {qbStatus.needsReconnect && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2.5 text-sm dark:border-amber-400/30 dark:bg-amber-400/10">
-              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" strokeWidth={1.5} />
-              <div className="flex-1 text-amber-700 dark:text-amber-300">
+            <div className="flex items-start gap-2 rounded-lg border border-warning-500/30 bg-warning-500/5 px-3 py-2.5 text-sm dark:border-warning-400/30 dark:bg-warning-400/10">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning-600 dark:text-warning-400" strokeWidth={1.5} />
+              <div className="flex-1 text-warning-700 dark:text-warning-300">
                 <p className="font-medium">QuickBooks connection expired</p>
                 <p className="mt-0.5 text-xs opacity-90">
                   Your last sync failed because QuickBooks revoked access. Reconnect to resume importing donations and donors.
@@ -347,19 +347,19 @@ export function SettingsIntegrations() {
                 <div className="flex items-center gap-2">
                   <span className="font-medium">QuickBooks</span>
                   {qbStatus.needsReconnect ? (
-                    <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-                      <span className="size-2 rounded-full bg-amber-500" />
+                    <span className="inline-flex items-center gap-1.5 text-warning-600 dark:text-warning-400">
+                      <span className="size-2 rounded-full bg-warning-500" />
                       Reconnect required
                     </span>
                   ) : (
                     <span
-                      className={qbStatus.connected ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}
+                      className={qbStatus.connected ? "text-success-600 dark:text-success-400" : "text-muted-foreground"}
                       title={qbStatus.connected ? "Connected" : "Disconnected"}
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <span
                           className={`size-2 rounded-full ${
-                            qbStatus.connected ? "bg-emerald-500" : "bg-gray-400 dark:bg-gray-500"
+                            qbStatus.connected ? "bg-success-500" : "bg-gray-400 dark:bg-gray-500"
                           }`}
                         />
                         {qbStatus.connected ? "Connected" : "Disconnected"}
@@ -533,18 +533,18 @@ export function SettingsIntegrations() {
                 <div className="flex items-center gap-2">
                   <span className="font-medium">Gmail</span>
                   {gmailStatus.needsReauth ? (
-                    <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-                      <span className="size-2 rounded-full bg-amber-500" />
+                    <span className="inline-flex items-center gap-1.5 text-warning-600 dark:text-warning-400">
+                      <span className="size-2 rounded-full bg-warning-500" />
                       Reconnect required
                     </span>
                   ) : (
                     <span
-                      className={gmailStatus.connected ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground"}
+                      className={gmailStatus.connected ? "text-success-600 dark:text-success-400" : "text-muted-foreground"}
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <span
                           className={`size-2 rounded-full ${
-                            gmailStatus.connected ? "bg-emerald-500" : "bg-gray-400 dark:bg-gray-500"
+                            gmailStatus.connected ? "bg-success-500" : "bg-gray-400 dark:bg-gray-500"
                           }`}
                         />
                         {gmailStatus.connected ? "Connected" : "Not connected"}

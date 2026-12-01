@@ -28,14 +28,14 @@ export function MiniMeter({
         className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted"
       >
         <div
-          className={cn("h-full rounded-full", ready ? "bg-emerald-500 dark:bg-emerald-400" : "bg-primary")}
+          className={cn("h-full rounded-full", ready ? "bg-ready-500 dark:bg-ready-400" : "bg-primary")}
           style={{ width: `${percent}%` }}
         />
       </div>
       <span
         className={cn(
           "min-w-[4.25rem] whitespace-nowrap text-xs tabular-nums", // fixed width keeps bars aligned down a list
-          ready ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"
+          ready ? "font-medium text-ready-700 dark:text-ready-400" : "text-muted-foreground"
         )}
       >
         {fill} / {capacity}

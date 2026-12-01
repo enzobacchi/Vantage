@@ -281,7 +281,7 @@ export function VoicePreviewTable({
                         <p
                           className={cn(
                             "mt-1 flex items-center gap-1 text-xs",
-                            error ? "text-destructive" : "text-amber-600 dark:text-amber-500"
+                            error ? "text-destructive" : "text-warning-600 dark:text-warning-500"
                           )}
                         >
                           <TriangleAlert className="size-3" strokeWidth={1.5} />
@@ -384,14 +384,14 @@ function DonorCell({
     if (row.donorMode === "existing" && row.donorId) {
       return (
         <span className="flex items-center gap-1.5 truncate">
-          <Check className="size-3.5 text-emerald-600" strokeWidth={1.5} />
+          <Check className="size-3.5 text-success-600" strokeWidth={1.5} />
           <span className="truncate">{row.donorLabel}</span>
         </span>
       )
     }
     if (row.donorMode === "create" && row.newDonorName.trim()) {
       return (
-        <span className="flex items-center gap-1.5 truncate text-amber-700 dark:text-amber-400">
+        <span className="flex items-center gap-1.5 truncate text-warning-700 dark:text-warning-400">
           <UserPlus className="size-3.5" strokeWidth={1.5} />
           <span className="truncate">Create: {row.newDonorName}</span>
         </span>
@@ -596,7 +596,7 @@ function OptionSelect({
         </SelectContent>
       </Select>
       {aiHint && !value && (
-        <p className="text-xs text-amber-600 dark:text-amber-500 truncate">
+        <p className="text-xs text-warning-600 dark:text-warning-500 truncate">
           AI heard: &ldquo;{aiHint}&rdquo;
         </p>
       )}

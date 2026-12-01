@@ -61,6 +61,55 @@
   --pacing-current: #178f66;
   --pacing-last: #2a78d6;
   --pacing-two-ago: #eb6834;
+
+  /* Status colours. Each step is Tailwind's palette colour of the same number
+     (emerald, amber, red, blue, teal), so `text-success-600` paints what
+     `text-emerald-600` did. Only the steps in use are defined; add one here and
+     in `@theme inline` below before using it. */
+  /* Connected, synced, done, up. */
+  --success-100: oklch(95% 0.052 163.051);
+  --success-400: oklch(76.5% 0.177 163.223);
+  --success-500: oklch(69.6% 0.17 162.48);
+  --success-600: oklch(59.6% 0.145 163.225);
+  --success-700: oklch(50.8% 0.118 165.612);
+  --success-950: oklch(26.2% 0.051 172.552);
+  /* A full meter and "Ready to ask". Same green as success today; kept apart
+     because the next look gives it its own colour. */
+  --ready-400: oklch(76.5% 0.177 163.223);
+  --ready-500: oklch(69.6% 0.17 162.48);
+  --ready-600: oklch(59.6% 0.145 163.225);
+  --ready-700: oklch(50.8% 0.118 165.612);
+  --ready-950: oklch(26.2% 0.051 172.552);
+  /* Needs attention, reconnect, near a limit. */
+  --warning-100: oklch(96.2% 0.059 95.617);
+  --warning-200: oklch(92.4% 0.12 95.746);
+  --warning-300: oklch(87.9% 0.169 91.605);
+  --warning-400: oklch(82.8% 0.189 84.429);
+  --warning-500: oklch(76.9% 0.188 70.08);
+  --warning-600: oklch(66.6% 0.179 58.318);
+  --warning-700: oklch(55.5% 0.163 48.998);
+  --warning-800: oklch(47.3% 0.137 46.201);
+  --warning-900: oklch(41.4% 0.112 45.904);
+  /* Failed, overdue, down. (`--destructive` above is shadcn's and is untouched.) */
+  --danger-100: oklch(93.6% 0.032 17.717);
+  --danger-400: oklch(70.4% 0.191 22.216);
+  --danger-500: oklch(63.7% 0.237 25.331);
+  --danger-600: oklch(57.7% 0.245 27.325);
+  --danger-700: oklch(50.5% 0.213 27.518);
+  --danger-900: oklch(39.6% 0.141 25.723);
+  --danger-950: oklch(25.8% 0.092 26.042);
+  /* Neutral highlight, an active pledge. */
+  --info-100: oklch(93.2% 0.032 255.585);
+  --info-400: oklch(70.7% 0.165 254.624);
+  --info-500: oklch(62.3% 0.214 259.815);
+  --info-700: oklch(48.8% 0.243 264.376);
+  --info-950: oklch(28.2% 0.091 267.935);
+  /* The teal tint that marks AI next to the gradient (icons, tiles, spinners). */
+  --ai-300: oklch(85.5% 0.138 181.071);
+  --ai-400: oklch(77.7% 0.152 181.912);
+  --ai-500: oklch(70.4% 0.14 182.503);
+  --ai-600: oklch(60% 0.118 184.704);
+  --ai-700: oklch(51.1% 0.096 186.391);
 }
 
 .dark {
@@ -144,6 +193,43 @@
   --color-ai-end: var(--ai-end);
   --color-on-ai: var(--on-ai);
   --color-map-route: var(--map-route);
+  --color-success-100: var(--success-100);
+  --color-success-400: var(--success-400);
+  --color-success-500: var(--success-500);
+  --color-success-600: var(--success-600);
+  --color-success-700: var(--success-700);
+  --color-success-950: var(--success-950);
+  --color-ready-400: var(--ready-400);
+  --color-ready-500: var(--ready-500);
+  --color-ready-600: var(--ready-600);
+  --color-ready-700: var(--ready-700);
+  --color-ready-950: var(--ready-950);
+  --color-warning-100: var(--warning-100);
+  --color-warning-200: var(--warning-200);
+  --color-warning-300: var(--warning-300);
+  --color-warning-400: var(--warning-400);
+  --color-warning-500: var(--warning-500);
+  --color-warning-600: var(--warning-600);
+  --color-warning-700: var(--warning-700);
+  --color-warning-800: var(--warning-800);
+  --color-warning-900: var(--warning-900);
+  --color-danger-100: var(--danger-100);
+  --color-danger-400: var(--danger-400);
+  --color-danger-500: var(--danger-500);
+  --color-danger-600: var(--danger-600);
+  --color-danger-700: var(--danger-700);
+  --color-danger-900: var(--danger-900);
+  --color-danger-950: var(--danger-950);
+  --color-info-100: var(--info-100);
+  --color-info-400: var(--info-400);
+  --color-info-500: var(--info-500);
+  --color-info-700: var(--info-700);
+  --color-info-950: var(--info-950);
+  --color-ai-300: var(--ai-300);
+  --color-ai-400: var(--ai-400);
+  --color-ai-500: var(--ai-500);
+  --color-ai-600: var(--ai-600);
+  --color-ai-700: var(--ai-700);
 }
 
 @layer base {

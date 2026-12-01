@@ -705,7 +705,7 @@ function QBSyncBadge({
       <TooltipProvider>
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="inline-flex items-center justify-center size-6 rounded-full bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400">
+            <span className="inline-flex items-center justify-center size-6 rounded-full bg-warning-100 dark:bg-warning-900/30 text-warning-700 dark:text-warning-400">
               <Clock className="size-3.5" strokeWidth={1.5} />
             </span>
           </TooltipTrigger>
@@ -724,7 +724,7 @@ function QBSyncBadge({
             type="button"
             onClick={onRetry}
             disabled={retrying}
-            className="inline-flex items-center justify-center size-6 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 hover:opacity-80 disabled:opacity-50"
+            className="inline-flex items-center justify-center size-6 rounded-full bg-danger-100 dark:bg-danger-900/30 text-danger-700 dark:text-danger-400 hover:opacity-80 disabled:opacity-50"
             aria-label="Retry QuickBooks sync"
           >
             {retrying ? (

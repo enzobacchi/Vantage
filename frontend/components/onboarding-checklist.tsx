@@ -114,7 +114,7 @@ export function OnboardingChecklist() {
               className="flex items-center gap-3 rounded-md px-2 py-1.5"
             >
               {item.done ? (
-                <div className="flex size-5 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                <div className="flex size-5 items-center justify-center rounded-full bg-success-500/15 text-success-600 dark:text-success-400">
                   <Check className="size-3" strokeWidth={1.5} />
                 </div>
               ) : (

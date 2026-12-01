@@ -348,13 +348,13 @@ export function SettingsTeam() {
                       <TableCell className="text-sm">
                         {gmail ? (
                           gmail.needsReauth ? (
-                            <span className="inline-flex items-center gap-1.5 text-amber-600 dark:text-amber-400">
-                              <span className="size-2 rounded-full bg-amber-500" />
+                            <span className="inline-flex items-center gap-1.5 text-warning-600 dark:text-warning-400">
+                              <span className="size-2 rounded-full bg-warning-500" />
                               Reauth required
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                              <span className="size-2 rounded-full bg-emerald-500" />
+                            <span className="inline-flex items-center gap-1.5 text-success-600 dark:text-success-400">
+                              <span className="size-2 rounded-full bg-success-500" />
                               <span className="text-foreground">{gmail.email}</span>
                             </span>
                           )

@@ -290,6 +290,38 @@ test("search box: a name nobody has says so, and Enter waits for the answer", as
   await expect(searchBox(page).getByText("No donors found")).toBeVisible()
 })
 
+test("search box: a lookup that cannot reach the server says so, and typing again recovers", async ({ page }) => {
+  await loaded(page, "/dashboard/pipeline")
+  await openSearchBox(page)
+  // Cut the connection for the lookup, as a dropped network or an expired session would.
+  let broken = true
+  await page.route("**/dashboard/pipeline", async (route) => {
+    if (broken && route.request().method() === "POST") await route.abort("failed")
+    else await route.continue()
+  })
+  const input = searchBox(page).getByPlaceholder(SEARCH_PLACEHOLDER)
+  await input.fill(DONOR)
+  // It must not sit on "Searching…" for good, and it must not claim nobody has that name.
+  const failure = searchBox(page).getByText("Couldn't search donors. Press Enter to try again.")
+  await expect(failure).toBeVisible()
+  await expect(searchBox(page).getByText("Searching…")).toHaveCount(0)
+  await expect(searchBox(page).getByText("No donors found")).toHaveCount(0)
+  // Enter while it still cannot get through: it tries, fails again, and goes nowhere.
+  await page.keyboard.press("Enter")
+  await expect(failure).toBeVisible()
+  await expect(searchBox(page)).toBeVisible()
+  await expect(page).toHaveURL("/dashboard/pipeline")
+  // Connection back: Enter looks the same text up again, and a second Enter opens the first donor.
+  broken = false
+  await page.keyboard.press("Enter")
+  const firstDonor = searchBox(page).getByRole("group", { name: "Donors" }).getByRole("option", { name: new RegExp(DONOR) }).first()
+  await expect(firstDonor).toHaveAttribute("aria-selected", "true")
+  await expect(failure).toHaveCount(0)
+  await page.keyboard.press("Enter")
+  await expect(page.getByRole("dialog", { name: DONOR })).toBeVisible()
+  await expect(page).toHaveURL("/dashboard?view=donor-crm")
+})
+
 test("search box: Cmd+K opens and closes it, and it opens empty each time", async ({ page }) => {
   await loaded(page, "/dashboard/pipeline")
   const input = searchBox(page).getByPlaceholder(SEARCH_PLACEHOLDER)
@@ -322,6 +354,34 @@ test("a link that carries a donor opens their side panel once, then the address 
   await expect(page).toHaveURL("/dashboard?view=donor-map")
   await expect(page.getByRole("heading", { name: "Donor Map", level: 1 })).toBeVisible()
   await expect(panel).toBeHidden()
+})
+
+test("a link that carries a donor: Back after moving on does not reload the page or reopen the panel", async ({ page }) => {
+  await loaded(page, `/dashboard?view=donor-crm&donorId=${donorId}`)
+  const panel = page.getByRole("dialog", { name: DONOR })
+  await expect(panel).toBeVisible()
+  await expect(page).toHaveURL("/dashboard?view=donor-crm")
+  // The history entry must still be one the app's router recognises (it reloads the page for any other).
+  expect(await page.evaluate(() => Boolean((window.history.state as { __NA?: boolean } | null)?.__NA))).toBe(true)
+  await page.keyboard.press("Escape")
+  await expect(panel).toBeHidden()
+  // A mark that a full page reload would wipe.
+  await page.evaluate(() => {
+    ;(window as unknown as { sameDocument?: boolean }).sameDocument = true
+  })
+  await (await sidebarLink(page, "Pipeline")).click()
+  await expect(page).toHaveURL("/dashboard/pipeline")
+  await expect(page.getByRole("heading", { name: "Pipeline", level: 1 })).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL("/dashboard?view=donor-crm")
+  await expect(page.getByRole("heading", { name: "Donor CRM", level: 1 })).toBeVisible()
+  // Let the donor list arrive and settle first: a stale donor in the address would only reopen
+  // the panel once the list is back on screen.
+  await expect(page.getByRole("searchbox", { name: /Search donors/ })).toBeVisible()
+  await page.waitForLoadState("networkidle")
+  await expect(panel).toBeHidden()
+  await expect(page).toHaveURL("/dashboard?view=donor-crm")
+  expect(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument === true)).toBe(true)
 })
 
 test("search box: Chat with AI opens Scout", async ({ page }) => {

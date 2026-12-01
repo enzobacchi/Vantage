@@ -424,6 +424,11 @@ export function DonorCRMView() {
       const q = params.toString()
       // Straight to the history, not router.replace: asked for in the same moment the page
       // arrives, the router dropped it about one time in three and the donor stayed in the address.
+      // Two things this relies on (e2e/shell-navigation covers both):
+      // - `null`, not `window.history.state`: Next passes its own state straight through
+      //   without telling the router, and useSearchParams would keep the donor.
+      // - this view mounts after the first render (NavProvider starts on "dashboard"), so
+      //   Next has already patched replaceState. Mounted in the first render, it would not have.
       window.history.replaceState(null, "", q ? `/dashboard?${q}` : "/dashboard?view=donor-crm")
     }
   }, [donorIdFromUrl, pathname, searchParams])

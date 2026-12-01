@@ -88,8 +88,14 @@ export function CommandMenu() {
   // dialog's own `value`): the two are different things and were once wired as one.
   const [search, setSearch] = React.useState("")
   const [highlighted, setHighlighted] = React.useState("")
-  const [results, setResults] = React.useState<{ query: string; donors: SearchDonorResult[] } | null>(null)
+  const [results, setResults] = React.useState<{
+    query: string
+    donors: SearchDonorResult[]
+    failed: boolean
+  } | null>(null)
   const debouncedSearch = useDebouncedValue(search, DEBOUNCE_MS)
+  // Raised to look the same text up again after a lookup that could not get through.
+  const [attempt, setAttempt] = React.useState(0)
 
   React.useEffect(() => {
     const query = debouncedSearch.trim()
@@ -98,17 +104,25 @@ export function CommandMenu() {
       return
     }
     let cancelled = false
-    searchDonors(query).then((found) => {
-      if (!cancelled) setResults({ query, donors: found })
-    })
+    searchDonors(query)
+      .then((found) => {
+        if (!cancelled) setResults({ query, donors: found, failed: false })
+      })
+      // The action never throws, but the request can fail to arrive (network drop, expired
+      // session, a new release mid-visit). Answer anyway, or "Searching…" stays up for good.
+      .catch(() => {
+        if (!cancelled) setResults({ query, donors: [], failed: true })
+      })
     return () => {
       cancelled = true
     }
-  }, [debouncedSearch])
+  }, [debouncedSearch, attempt])
 
   const typed = search.trim()
+  const answer = typed && results?.query === typed ? results : null
   // Null while the lookup for the current text is still on its way.
-  const donors = typed && results?.query === typed ? results.donors : null
+  const donors = answer ? answer.donors : null
+  const lookupFailed = answer?.failed === true
   const firstDonorId = donors?.[0]?.id
 
   // Results arrive at the top of the list with the first one highlighted, so Enter opens it.
@@ -154,9 +168,18 @@ export function CommandMenu() {
         value={search}
         onValueChange={setSearch}
         onKeyDown={(e) => {
-          // Until the lookup answers, the highlight is still on a menu entry: hold Enter
-          // rather than jump to "Dashboard" for someone who typed a name.
-          if (e.key === "Enter" && typed && donors === null) e.preventDefault()
+          // An Enter that ends input-method composition is not ours (same test cmdk uses).
+          if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || !typed) return
+          if (lookupFailed) {
+            // The lookup could not get through: Enter tries the same text again.
+            e.preventDefault()
+            setResults(null)
+            setAttempt((n) => n + 1)
+          } else if (donors === null) {
+            // Until the lookup answers, the highlight is still on a menu entry: hold Enter
+            // rather than jump to "Dashboard" for someone who typed a name.
+            e.preventDefault()
+          }
         }}
       />
       <CommandList className="max-h-[320px]">
@@ -168,6 +191,10 @@ export function CommandMenu() {
                 <CommandItem disabled>
                   <Spinner className="mr-2 size-4" />
                   Searching…
+                </CommandItem>
+              ) : lookupFailed ? (
+                <CommandItem disabled>
+                  Couldn&apos;t search donors. Press Enter to try again.
                 </CommandItem>
               ) : donors.length === 0 ? (
                 <CommandItem disabled>

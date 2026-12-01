@@ -4,6 +4,9 @@
  * The React side is `components/app-shell.tsx` and `components/nav-context.tsx`.
  */
 
+/** Which look the signed-in app wears: v1 is the shipped interface, v2 the new one (switch `experience_v2`). */
+export type ShellUi = "v1" | "v2"
+
 /** Screens shown inside `/dashboard`, chosen by its `view` parameter. */
 export const NAV_VIEWS = ["dashboard", "donor-crm", "donor-map", "donations", "saved-reports", "settings", "tasks"] as const
 export type NavView = (typeof NAV_VIEWS)[number]
@@ -26,6 +29,76 @@ export function viewHref(view: NavView): string {
   if (view === "dashboard") return DASHBOARD_PATH
   if (view === "settings") return SETTINGS_PATH
   return `${DASHBOARD_PATH}?view=${view}`
+}
+
+/**
+ * The Experience v2 menu. Pure data: the icons live in `components/v2/app-sidebar-v2.tsx`.
+ * An item opens a dashboard `view` (through the nav context) or goes to an `href`.
+ * Screens that do not exist yet (Campaigns, Grants, Mailings) are deliberately absent.
+ */
+export type V2MenuItem = {
+  id: string
+  label: string
+  view?: NavView
+  href?: string
+  children?: readonly V2MenuItem[]
+}
+
+export const V2_MENU: { main: readonly (readonly V2MenuItem[])[]; setup: readonly V2MenuItem[] } = {
+  main: [
+    [{ id: "home", label: "Home", view: "dashboard" }],
+    [
+      {
+        id: "donors",
+        label: "Donors",
+        view: "donor-crm",
+        children: [
+          { id: "map", label: "Map", view: "donor-map" },
+          { id: "tasks", label: "Tasks", view: "tasks" },
+        ],
+      },
+      { id: "major-gifts", label: "Major gifts", href: "/dashboard/pipeline" },
+    ],
+    [
+      {
+        id: "giving",
+        label: "Giving",
+        view: "donations",
+        children: [{ id: "log-gift", label: "Log a gift", href: "/dashboard/donations/entry" }],
+      },
+      { id: "reports", label: "Reports", view: "saved-reports" },
+    ],
+  ],
+  setup: [
+    { id: "connections", label: "Connections", href: "/settings?tab=integrations" },
+    { id: "settings", label: "Settings", href: SETTINGS_PATH },
+  ],
+}
+
+const V2_VIEW_ITEM: Record<NavView, string | null> = {
+  dashboard: "home",
+  "donor-crm": "donors",
+  "donor-map": "map",
+  tasks: "tasks",
+  donations: "giving",
+  "saved-reports": "reports",
+  settings: null,
+}
+
+/** Which one v2 menu item is current at this address (a current child does not also mark its parent). */
+export function v2ActiveItem(pathname: string, search: string): string | null {
+  const params = new URLSearchParams(search)
+  const under = (base: string) => pathname === base || pathname.startsWith(`${base}/`)
+  if (pathname === DASHBOARD_PATH) {
+    const view = params.get("view")
+    if (view === null) return "home"
+    return isNavView(view) ? V2_VIEW_ITEM[view] : null
+  }
+  if (under("/dashboard/pipeline")) return "major-gifts"
+  if (under("/dashboard/donations/entry")) return "log-gift"
+  if (under("/dashboard/donors") || under("/donors")) return "donors"
+  if (under(SETTINGS_PATH)) return params.get("tab") === "integrations" ? "connections" : "settings"
+  return null
 }
 
 /** A step for the router: `replace` swaps the dashboard's view in place, `push` goes to another page. */

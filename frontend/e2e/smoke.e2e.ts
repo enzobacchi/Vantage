@@ -12,7 +12,7 @@ const admin = createClient(
 async function setSampleOrgFeatures(enabled: boolean) {
   const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
   if (!org) throw new Error("Sample org not seeded")
-  await admin.from("org_features").update({ enabled }).eq("org_id", org.id)
+  await admin.from("org_features").update({ enabled }).eq("org_id", org.id).neq("feature_key", "experience_v2")
 }
 test.beforeAll(() => setSampleOrgFeatures(false))
 test.afterAll(() => setSampleOrgFeatures(true))

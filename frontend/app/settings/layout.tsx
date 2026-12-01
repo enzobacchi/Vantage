@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation"
 import { getCurrentUserOrg } from "@/lib/auth"
+import { getShellUi } from "@/lib/org-features/shell-ui"
 import DashboardShell from "@/app/dashboard/dashboard-shell"
 import { Separator } from "@/components/ui/separator"
 
@@ -12,8 +13,9 @@ export default async function SettingsLayout({
   if (!userOrg) {
     redirect("/login?next=/settings")
   }
+  const ui = await getShellUi(userOrg.orgId)
   return (
-    <DashboardShell>
+    <DashboardShell ui={ui}>
       <div className="flex flex-1 flex-col">
         <header className="px-4 lg:px-6 pt-6">
           <h2 className="text-xl font-semibold">Settings</h2>

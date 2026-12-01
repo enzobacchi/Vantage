@@ -4,8 +4,12 @@ import React from "react"
 
 import { AppHeader } from "@/components/app-header"
 import { AppShellProvider } from "@/components/app-shell"
+import { UiScope } from "@/components/v2/ui-scope"
+import type { ShellUi } from "@/lib/app-shell"
 import { QuickLogProvider } from "@/components/touchpoints/quick-log"
 import { AppSidebar } from "@/components/app-sidebar"
+import { AppHeaderV2 } from "@/components/v2/app-header-v2"
+import { AppSidebarV2 } from "@/components/v2/app-sidebar-v2"
 import { ChatBar } from "@/components/chat/chat-bar"
 import { ChatOverlay } from "@/components/chat/chat-overlay"
 import { ChatProvider } from "@/components/chat/chat-provider"
@@ -44,24 +48,26 @@ export default function DashboardShell({
   tosAccepted = true,
   onboardingDone = true,
   planSummary,
+  ui = "v1",
 }: {
   children: React.ReactNode
   tosAccepted?: boolean
   onboardingDone?: boolean
   planSummary?: PlanSummary
+  ui?: ShellUi
 }) {
   return (
-    <>
+    <UiScope ui={ui}>
       <AutoSyncTrigger />
       <StripeCheckoutLinker />
       <TosAcceptanceDialog open={!tosAccepted} />
       <NavProvider>
-        <AppShellProvider>
+        <AppShellProvider ui={ui}>
         <SidebarProvider
           defaultOpen={true}
           style={
             {
-              "--sidebar-width": "16rem",
+              "--sidebar-width": ui === "v2" ? "14.5rem" : "16rem",
               "--sidebar-width-icon": "3.5rem",
             } as React.CSSProperties
           }
@@ -70,16 +76,17 @@ export default function DashboardShell({
         <QuickLogProvider>
         <ChatProvider>
         <DonorPopupProvider>
-          <AppSidebar />
-          <SidebarInset>
-            <AppHeader />
+          {ui === "v2" ? <AppSidebarV2 /> : <AppSidebar />}
+          {/* v2: the column may shrink, so a wide table scrolls inside it instead of widening the page. */}
+          <SidebarInset className={ui === "v2" ? "min-w-0" : undefined}>
+            {ui === "v2" ? <AppHeaderV2 /> : <AppHeader />}
             <QuickBooksReconnectBanner />
             <UsageAlertBanner />
             <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-background">
               {children}
             </div>
           </SidebarInset>
-          <ChatBar />
+          {ui !== "v2" && <ChatBar />}
           <ChatOverlay />
           <CommandMenu />
           {/* Wizard lives inside ChatProvider so its seed-prompt chips can call useChatOverlay() */}
@@ -91,6 +98,6 @@ export default function DashboardShell({
       </SidebarProvider>
         </AppShellProvider>
     </NavProvider>
-    </>
+    </UiScope>
   )
 }

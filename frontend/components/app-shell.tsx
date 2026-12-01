@@ -27,7 +27,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAuthUser, type AuthUserDisplay } from "@/hooks/use-auth-user"
-import { getInitials, LOGIN_PATH, NOTIFICATION_SETTINGS_PATH } from "@/lib/app-shell"
+import { getInitials, LOGIN_PATH, NOTIFICATION_SETTINGS_PATH, type ShellUi } from "@/lib/app-shell"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
 
 /**
@@ -44,6 +44,8 @@ import { createBrowserSupabaseClient } from "@/lib/supabase/client"
 type ShellOrganization = { name: string | null; logo_url: string | null }
 
 type AppShellContextValue = {
+  /** Which look the app wears (`experience_v2` switch), decided on the server. */
+  ui: ShellUi
   /** The signed-in user; a placeholder named "User" until the lookup returns. */
   user: AuthUserDisplay
   userLoading: boolean
@@ -68,7 +70,7 @@ export function useAppShell(): AppShellContextValue {
   return context
 }
 
-export function AppShellProvider({ children }: { children: React.ReactNode }) {
+export function AppShellProvider({ children, ui = "v1" }: { children: React.ReactNode; ui?: ShellUi }) {
   const router = useRouter()
   const { user: authUser, loading: userLoading } = useAuthUser()
   const user = authUser ?? PLACEHOLDER_USER
@@ -96,6 +98,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
 
   const value = React.useMemo<AppShellContextValue>(
     () => ({
+      ui,
       user,
       userLoading,
       initials: getInitials(user.name, user.email),
@@ -105,7 +108,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
       openNotifications,
       logOut,
     }),
-    [user, userLoading, org, openProfile, openFeedback, openNotifications, logOut]
+    [ui, user, userLoading, org, openProfile, openFeedback, openNotifications, logOut]
   )
 
   return (
@@ -124,6 +127,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
  */
 export function AccountMenuContent({
   icons = false,
+  children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuContent> & { icons?: boolean }) {
   const { user, initials, openProfile, openNotifications, openFeedback, logOut } = useAppShell()
@@ -161,6 +165,7 @@ export function AccountMenuContent({
         {icons && <LogOut />}
         Log out
       </DropdownMenuItem>
+      {children}
     </DropdownMenuContent>
   )
 }

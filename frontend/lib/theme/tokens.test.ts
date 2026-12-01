@@ -159,3 +159,91 @@ describe("status colour roles", () => {
     expect([...used].sort()).toEqual(declared.sort())
   })
 })
+
+/**
+ * Experience v2 colours (design-system/vantage/MASTER.md). They live in rules
+ * scoped to `[data-ui="v2"]`, after the v1 blocks, and must match MASTER exactly.
+ */
+const v2Light = declarations(css, 'html[data-ui="v2"], [data-ui="v2"] {')
+const v2Dark = declarations(css, 'html.dark[data-ui="v2"], .dark [data-ui="v2"] {')
+
+const MASTER: Record<string, [light: string, dark: string]> = {
+  "--bg": ["#FFFFFF", "#0E0E1A"],
+  "--surface": ["#F7F7FB", "#161627"],
+  "--surface-2": ["#EEEEF8", "#1F1F36"],
+  "--border": ["#E2E2EE", "#2B2B47"],
+  "--border-strong": ["#C9C9DC", "#3D3D60"],
+  "--ink": ["#14132E", "#F0F0FA"],
+  "--ink-2": ["#55546E", "#B4B4CC"],
+  "--ink-3": ["#6F6E87", "#9090AD"],
+  "--indigo": ["#312E81", "#A5A3F7"],
+  "--on-indigo": ["#FFFFFF", "#14132E"],
+  "--indigo-soft": ["#EEEEFA", "#24234A"],
+  "--indigo-text": ["#312E81", "#B7B5FA"],
+  "--marigold": ["#F5A20B", "#F5A20B"],
+  "--marigold-soft": ["#FFF3D6", "#3A2A08"],
+  "--marigold-ink": ["#8A4B00", "#F9C053"],
+  "--green": ["#156F45", "#5BC98D"],
+  "--green-soft": ["#E4F3EA", "#12301F"],
+  "--red": ["#B42318", "#F0867B"],
+}
+
+/** v1's `--ready-*` steps become marigold in v2, whichever steps v1 declares. */
+const READY_V2: Record<string, string> = {
+  "50": "#FFF3D6", "100": "#FFF3D6",
+  "200": "#F9C053", "300": "#F9C053", "400": "#F9C053",
+  "500": "#F5A20B",
+  "600": "#8A4B00", "700": "#8A4B00", "800": "#8A4B00",
+  "900": "#3A2A08", "950": "#3A2A08",
+}
+
+describe("v2 colour tokens", () => {
+  it("come after the v1 blocks, which still parse first", () => {
+    const v1Dark = css.indexOf(".dark {")
+    expect(root.get("--ai-start")).toBe("#007A3F")
+    expect(css.indexOf('html[data-ui="v2"], [data-ui="v2"] {')).toBeGreaterThan(v1Dark)
+    expect(css.indexOf('html.dark[data-ui="v2"], .dark [data-ui="v2"] {')).toBeGreaterThan(v1Dark)
+    expect(css.indexOf('html[data-ui="v2"], [data-ui="v2"] {')).toBeGreaterThan(css.indexOf("@theme inline {"))
+  })
+
+  it("every MASTER colour holds its exact light and dark value", () => {
+    for (const [name, [light, darkValue]] of Object.entries(MASTER)) {
+      expect(v2Light.get(name), name).toBe(light)
+      expect(v2Dark.get(name), `${name} (dark)`).toBe(darkValue)
+    }
+  })
+
+  it("the ready steps v1 declares are marigold in both themes", () => {
+    const steps = [...root.keys()].filter((name) => /^--ready-\d+$/.test(name))
+    expect(steps.length).toBeGreaterThan(0)
+    for (const name of steps) {
+      const hex = READY_V2[name.replace("--ready-", "")]
+      expect(hex, `${name} has no v2 value`).toBeDefined()
+      expect(v2Light.get(name), name).toBe(hex)
+      expect(v2Dark.get(name), `${name} (dark)`).toBe(hex)
+    }
+  })
+
+  it("shadcn tokens follow the MASTER names, once, in the light rule", () => {
+    expect(v2Light.get("--background")).toBe("var(--bg)")
+    expect(v2Light.get("--primary")).toBe("var(--indigo)")
+    expect(v2Light.get("--border")).toBe("#E2E2EE")
+    expect(v2Light.get("--ai-start")).toBe("var(--indigo)")
+    expect(v2Light.get("--ai-end")).toBe("var(--indigo)")
+    expect(v2Dark.has("--background")).toBe(false)
+  })
+
+  it("the sans family is scope-able and v1 keeps Geist", () => {
+    expect(root.get("--font-ui")).toBe("'Geist', 'Geist Fallback'")
+    expect(theme.get("--font-sans")).toBe("var(--font-ui)")
+    expect(v2Light.get("--font-ui")).toContain("var(--font-jakarta)")
+    expect(theme.get("--font-scout")).toBe("var(--font-lora), Georgia, serif")
+  })
+
+  it("every v2 colour is exposed to Tailwind", () => {
+    for (const name of ["surface", "surface-2", "border-strong", "ink", "ink-2", "ink-3", "indigo", "on-indigo",
+      "indigo-soft", "indigo-text", "marigold", "marigold-soft", "marigold-ink", "green", "green-soft", "red"]) {
+      expect(theme.get(`--color-${name}`), name).toBe(`var(--${name})`)
+    }
+  })
+})

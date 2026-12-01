@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation"
 
 import { getCurrentUserOrg } from "@/lib/auth"
+import { getShellUi } from "@/lib/org-features/shell-ui"
+import { UiScope } from "@/components/v2/ui-scope"
 import { ChatProvider } from "@/components/chat/chat-provider"
 
 export default async function ChatRouteLayout({
@@ -12,5 +14,10 @@ export default async function ChatRouteLayout({
   if (!userOrg) {
     redirect("/login?next=/chat")
   }
-  return <ChatProvider>{children}</ChatProvider>
+  const ui = await getShellUi(userOrg.orgId)
+  return (
+    <UiScope ui={ui}>
+      <ChatProvider>{children}</ChatProvider>
+    </UiScope>
+  )
 }

@@ -26,6 +26,11 @@ export const ORG_FEATURES = {
     description: "Year-over-year pacing and key giving metrics on Home.",
     onForEveryone: false,
   },
+  experience_v2: {
+    label: "Experience v2",
+    description: "The new look, menu and capture bar.",
+    onForEveryone: false,
+  },
 } as const satisfies Record<string, { label: string; description: string; onForEveryone: boolean }>
 
 export type OrgFeatureKey = keyof typeof ORG_FEATURES

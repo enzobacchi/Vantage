@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest"
 
-import { getInitials, isNavView, navigationToDonor, navigationToView, viewHref } from "./app-shell"
+import {
+  getInitials,
+  isNavView,
+  navigationToDonor,
+  navigationToView,
+  v2ActiveItem,
+  V2_MENU,
+  viewHref,
+  type V2MenuItem,
+} from "./app-shell"
 
 describe("viewHref", () => {
   it("gives each screen one address", () => {
@@ -91,5 +100,91 @@ describe("getInitials", () => {
   it("falls back to the email, then to a question mark", () => {
     expect(getInitials("", "zed@example.org")).toBe("ZE")
     expect(getInitials("   ", "")).toBe("?")
+  })
+})
+
+/* ───────── Experience v2 menu ───────── */
+
+const allItems = (items: readonly V2MenuItem[]): V2MenuItem[] =>
+  items.flatMap((item) => [item, ...(item.children ?? [])])
+
+describe("V2_MENU", () => {
+  it("lists the main groups in order, with Setup apart", () => {
+    expect(V2_MENU.main.map((group) => group.map((item) => item.id))).toEqual([
+      ["home"],
+      ["donors", "major-gifts"],
+      ["giving", "reports"],
+    ])
+    expect(V2_MENU.setup.map((item) => item.id)).toEqual(["connections", "settings"])
+  })
+
+  it("nests Map and Tasks under Donors and Log a gift under Giving", () => {
+    const donors = V2_MENU.main[1][0]
+    const giving = V2_MENU.main[2][0]
+    expect(donors.children?.map((c) => c.id)).toEqual(["map", "tasks"])
+    expect(giving.children?.map((c) => c.id)).toEqual(["log-gift"])
+  })
+
+  it("labels and targets each item as agreed", () => {
+    const flat = allItems([...V2_MENU.main.flat(), ...V2_MENU.setup])
+    const byId = Object.fromEntries(flat.map((item) => [item.id, item]))
+    expect(byId.home).toMatchObject({ label: "Home", view: "dashboard" })
+    expect(byId.donors).toMatchObject({ label: "Donors", view: "donor-crm" })
+    expect(byId.map).toMatchObject({ label: "Map", view: "donor-map" })
+    expect(byId.tasks).toMatchObject({ label: "Tasks", view: "tasks" })
+    expect(byId["major-gifts"]).toMatchObject({ label: "Major gifts", href: "/dashboard/pipeline" })
+    expect(byId.giving).toMatchObject({ label: "Giving", view: "donations" })
+    expect(byId["log-gift"]).toMatchObject({ label: "Log a gift", href: "/dashboard/donations/entry" })
+    expect(byId.reports).toMatchObject({ label: "Reports", view: "saved-reports" })
+    expect(byId.connections).toMatchObject({ label: "Connections", href: "/settings?tab=integrations" })
+    expect(byId.settings).toMatchObject({ label: "Settings", href: "/settings" })
+    expect(flat).toHaveLength(10)
+  })
+
+  it("gives every item exactly one target", () => {
+    for (const item of allItems([...V2_MENU.main.flat(), ...V2_MENU.setup])) {
+      expect(Boolean(item.view) !== Boolean(item.href), item.id).toBe(true)
+    }
+  })
+
+  it("has no entry for screens that do not exist yet", () => {
+    const labels = allItems([...V2_MENU.main.flat(), ...V2_MENU.setup]).map((item) => item.label)
+    for (const missing of ["Campaigns", "Grants", "Mailings"]) expect(labels).not.toContain(missing)
+  })
+})
+
+describe("v2ActiveItem", () => {
+  it.each([
+    ["/dashboard", "", "home"],
+    ["/dashboard", "?view=dashboard", "home"],
+    ["/dashboard", "?view=donor-crm", "donors"],
+    ["/dashboard", "view=donor-crm&donorId=abc", "donors"],
+    ["/dashboard", "?view=donor-map", "map"],
+    ["/dashboard", "?view=tasks", "tasks"],
+    ["/dashboard", "?view=donations", "giving"],
+    ["/dashboard", "?view=saved-reports", "reports"],
+    ["/dashboard/pipeline", "", "major-gifts"],
+    ["/dashboard/pipeline/anything", "", "major-gifts"],
+    ["/dashboard/donations/entry", "", "log-gift"],
+    ["/settings", "", "settings"],
+    ["/settings", "?tab=team", "settings"],
+    ["/settings", "?tab=integrations", "connections"],
+    ["/settings/anything", "", "settings"],
+    ["/donors/abc", "", "donors"],
+    ["/dashboard/donors/abc", "", "donors"],
+    ["/dashboard", "?view=nonsense", null],
+    ["/dashboard/routes", "", null],
+    ["/chat", "", null],
+    ["/", "", null],
+  ])("%s %s is %s", (pathname, search, expected) => {
+    expect(v2ActiveItem(pathname, search)).toBe(expected)
+  })
+
+  it("marks exactly one item for every menu address", () => {
+    for (const item of allItems([...V2_MENU.main.flat(), ...V2_MENU.setup])) {
+      const href = item.view ? viewHref(item.view) : item.href!
+      const [pathname, query = ""] = href.split("?")
+      expect(v2ActiveItem(pathname, query), item.id).toBe(item.id)
+    }
   })
 })

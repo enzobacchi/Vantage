@@ -3,6 +3,7 @@ import { getCurrentUserOrg } from "@/lib/auth"
 import { hasAcceptedTerms } from "@/app/actions/legal"
 import { hasCompletedOnboarding } from "@/app/actions/onboarding"
 import { getOrgSubscription, resolveTrialLimits } from "@/lib/subscription"
+import { getShellUi } from "@/lib/org-features/shell-ui"
 import DashboardShell from "./dashboard-shell"
 
 export default async function DashboardLayout({
@@ -14,10 +15,11 @@ export default async function DashboardLayout({
   if (!userOrg) {
     redirect("/login?next=/dashboard")
   }
-  const [tosAccepted, onboardingDone, subscription] = await Promise.all([
+  const [tosAccepted, onboardingDone, subscription, ui] = await Promise.all([
     hasAcceptedTerms(),
     hasCompletedOnboarding(),
     getOrgSubscription(userOrg.orgId),
+    getShellUi(userOrg.orgId),
   ])
   const limits = resolveTrialLimits(subscription.planId, subscription.trialTier)
   const planSummary = {
@@ -32,6 +34,7 @@ export default async function DashboardLayout({
       tosAccepted={tosAccepted}
       onboardingDone={onboardingDone}
       planSummary={planSummary}
+      ui={ui}
     >
       {children}
     </DashboardShell>

@@ -45,7 +45,7 @@ function fakeAdmin(opts: { rows?: Row[]; failRead?: boolean; failWrite?: boolean
 
 describe("registry", () => {
   it("starts every partner feature off for everyone", () => {
-    for (const key of ["touchpoint_meter", "quick_log", "giving_pacing"] as const) {
+    for (const key of ["touchpoint_meter", "quick_log", "giving_pacing", "experience_v2"] as const) {
       expect(ORG_FEATURES[key].onForEveryone).toBe(false)
     }
   })

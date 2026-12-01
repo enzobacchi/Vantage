@@ -3,19 +3,27 @@
 import * as React from "react"
 import { useRouter } from "next/navigation"
 import {
+  Banknote,
+  ChartColumn,
+  CheckSquare,
+  House,
   LayoutDashboard,
+  Link2,
   Map,
   MapPin,
   MessageSquare,
   PenLine,
+  Plus,
   Route,
   Settings,
+  Target,
   Users,
 } from "lucide-react"
 
 import { searchDonors, type SearchDonorResult } from "@/app/actions/search"
+import { useAppShell } from "@/components/app-shell"
 import { useChatOverlay } from "@/components/chat/chat-provider"
-import { useNav } from "@/components/nav-context"
+import { useNav, type NavView } from "@/components/nav-context"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
 import {
   CommandDialog,
@@ -27,11 +35,16 @@ import {
   CommandSeparator,
 } from "@/components/ui/command"
 import { Spinner } from "@/components/ui/spinner"
+import { ScoutDot } from "@/components/v2/scout-dot"
 
 const DEBOUNCE_MS = 200
 
 /** A donor row's entry value: the id, since two donors can share a name. */
 const donorValue = (id: string) => `donor:${id}`
+
+/** Experience v2: the entry that sends the typed sentence to Scout. */
+const SCOUT_ASK = "scout-ask"
+const SCOUT_LOG = "scout-log"
 
 function useDebouncedValue<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = React.useState(value)
@@ -81,13 +94,17 @@ export function useCommandMenu() {
 export function CommandMenu() {
   const router = useRouter()
   const { setActiveView, openDonor } = useNav()
-  const { open: chatOpen } = useChatOverlay()
+  const { open: chatOpen, openWithMessage } = useChatOverlay()
+  const { ui } = useAppShell()
+  const v2 = ui === "v2"
   const quickLog = useQuickLog()
   const { open, setOpen } = useCommandMenu()
   // `search` is what was typed. `highlighted` is the entry the arrow keys are on (the
   // dialog's own `value`): the two are different things and were once wired as one.
   const [search, setSearch] = React.useState("")
   const [highlighted, setHighlighted] = React.useState("")
+  // v2: an Enter pressed before the donor lookup answered. It is acted on when the answer arrives.
+  const enterQueued = React.useRef(false)
   const [results, setResults] = React.useState<{
     query: string
     donors: SearchDonorResult[]
@@ -130,11 +147,18 @@ export function CommandMenu() {
     if (firstDonorId) setHighlighted(donorValue(firstDonorId))
   }, [firstDonorId, typed])
 
+  // v2: when the lookup answered with no donor (or could not answer), the highlight goes to
+  // "Ask Scout", so Enter sends the sentence there.
+  React.useEffect(() => {
+    if (v2 && typed && donors !== null && donors.length === 0) setHighlighted(SCOUT_ASK)
+  }, [v2, typed, donors])
+
   // However the box was closed (an entry, Escape, Cmd+K), it opens empty next time.
   React.useEffect(() => {
     if (!open) {
       setSearch("")
       setHighlighted("")
+      enterQueued.current = false
     }
   }, [open])
 
@@ -153,6 +177,158 @@ export function CommandMenu() {
     [run, openDonor]
   )
 
+  // v2: the queued Enter does what Enter would do now: the first donor, or the sentence to Scout.
+  React.useEffect(() => {
+    if (!enterQueued.current || donors === null) return
+    enterQueued.current = false
+    if (firstDonorId) goToDonor(firstDonorId)
+    else run(() => openWithMessage(typed))
+  }, [donors, firstDonorId, typed, goToDonor, run, openWithMessage])
+
+  const donorGroup = (
+    <CommandGroup heading="Donors">
+      {donors === null ? (
+        <CommandItem disabled>
+          <Spinner className="mr-2 size-4" />
+          Searching…
+        </CommandItem>
+      ) : lookupFailed ? (
+        <CommandItem disabled>
+          {v2 ? "Couldn't search donors." : "Couldn't search donors. Press Enter to try again."}
+        </CommandItem>
+      ) : donors.length === 0 ? (
+        <CommandItem disabled>
+          No donors found
+        </CommandItem>
+      ) : (
+        donors.map((d) => (
+          <CommandItem
+            key={d.id}
+            value={donorValue(d.id)}
+            onSelect={() => goToDonor(d.id)}
+          >
+            <Users className="mr-2 size-4 shrink-0 text-muted-foreground" />
+            <span className="truncate">
+              {d.display_name ?? "Unknown"}
+            </span>
+            {d.total_lifetime_value != null && (
+              <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                {typeof d.total_lifetime_value === "number"
+                  ? `$${d.total_lifetime_value.toLocaleString()}`
+                  : `$${Number(d.total_lifetime_value).toLocaleString()}`}
+              </span>
+            )}
+          </CommandItem>
+        ))
+      )}
+    </CommandGroup>
+  )
+
+  if (v2) {
+    const goTo = (view: NavView) => () => run(() => setActiveView(view))
+    const push = (href: string) => () => run(() => router.push(href))
+    return (
+      <CommandDialog
+        open={open}
+        onOpenChange={setOpen}
+        title="Capture"
+        description="Search donors, ask Scout, log a touchpoint or go somewhere"
+        value={highlighted}
+        onValueChange={setHighlighted}
+        filter={() => 1}
+      >
+        <CommandInput
+          placeholder="Tell Scout what happened, or ask anything"
+          value={search}
+          onValueChange={(text) => {
+            setSearch(text)
+            enterQueued.current = false
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || !typed) return
+            // Until the donor lookup answers, the highlight is still on a menu entry: hold Enter
+            // and act on it when the answer arrives, so nobody has to press it twice.
+            if (donors === null) {
+              e.preventDefault()
+              enterQueued.current = true
+            }
+          }}
+        />
+        <CommandList className="max-h-[320px]">
+          <CommandEmpty>No results found.</CommandEmpty>
+          {typed && (
+            <>
+              {donorGroup}
+              <CommandSeparator />
+            </>
+          )}
+          <CommandGroup heading="Scout">
+            <CommandItem
+              value={SCOUT_ASK}
+              onSelect={() => run(() => (typed ? openWithMessage(typed) : chatOpen()))}
+            >
+              <ScoutDot className="mr-2" />
+              <span className="truncate">{typed ? `Ask Scout: \u201c${typed}\u201d` : "Ask Scout"}</span>
+            </CommandItem>
+            {quickLog.enabled && (
+              <CommandItem value={SCOUT_LOG} onSelect={() => run(() => quickLog.open())}>
+                <PenLine className="mr-2 size-4" strokeWidth={1.75} />
+                Log a touchpoint
+              </CommandItem>
+            )}
+          </CommandGroup>
+          <CommandSeparator />
+          <CommandGroup heading="Navigation">
+            <CommandItem onSelect={goTo("dashboard")}>
+              <House className="mr-2 size-4" strokeWidth={1.75} />
+              Home
+            </CommandItem>
+            <CommandItem onSelect={goTo("donor-crm")}>
+              <Users className="mr-2 size-4" strokeWidth={1.75} />
+              Donors
+            </CommandItem>
+            <CommandItem onSelect={goTo("donor-map")}>
+              <Map className="mr-2 size-4" strokeWidth={1.75} />
+              Donor map
+            </CommandItem>
+            <CommandItem onSelect={goTo("tasks")}>
+              <CheckSquare className="mr-2 size-4" strokeWidth={1.75} />
+              Tasks
+            </CommandItem>
+            <CommandItem onSelect={push("/dashboard/pipeline")}>
+              <Target className="mr-2 size-4" strokeWidth={1.75} />
+              Major gifts
+            </CommandItem>
+            <CommandItem onSelect={goTo("donations")}>
+              <Banknote className="mr-2 size-4" strokeWidth={1.75} />
+              Giving
+            </CommandItem>
+            <CommandItem onSelect={push("/dashboard/donations/entry")}>
+              <Plus className="mr-2 size-4" strokeWidth={1.75} />
+              Log a gift
+            </CommandItem>
+            <CommandItem onSelect={goTo("saved-reports")}>
+              <ChartColumn className="mr-2 size-4" strokeWidth={1.75} />
+              Reports
+            </CommandItem>
+            <CommandItem onSelect={push("/dashboard/routes")}>
+              <Route className="mr-2 size-4" strokeWidth={1.75} />
+              Route planner
+            </CommandItem>
+            <CommandItem onSelect={push("/settings?tab=integrations")}>
+              <Link2 className="mr-2 size-4" strokeWidth={1.75} />
+              Connections
+            </CommandItem>
+            <CommandItem onSelect={goTo("settings")}>
+              <Settings className="mr-2 size-4" strokeWidth={1.75} />
+              Settings
+            </CommandItem>
+          </CommandGroup>
+        </CommandList>
+      </CommandDialog>
+    )
+  }
+
   return (
     <CommandDialog
       open={open}
@@ -170,7 +346,7 @@ export function CommandMenu() {
         onKeyDown={(e) => {
           // An Enter that ends input-method composition is not ours (same test cmdk uses).
           if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || !typed) return
-          if (lookupFailed) {
+          if (lookupFailed && !v2) {
             // The lookup could not get through: Enter tries the same text again.
             e.preventDefault()
             setResults(null)
@@ -186,42 +362,7 @@ export function CommandMenu() {
         <CommandEmpty>No results found.</CommandEmpty>
         {typed && (
           <>
-            <CommandGroup heading="Donors">
-              {donors === null ? (
-                <CommandItem disabled>
-                  <Spinner className="mr-2 size-4" />
-                  Searching…
-                </CommandItem>
-              ) : lookupFailed ? (
-                <CommandItem disabled>
-                  Couldn&apos;t search donors. Press Enter to try again.
-                </CommandItem>
-              ) : donors.length === 0 ? (
-                <CommandItem disabled>
-                  No donors found
-                </CommandItem>
-              ) : (
-                donors.map((d) => (
-                  <CommandItem
-                    key={d.id}
-                    value={donorValue(d.id)}
-                    onSelect={() => goToDonor(d.id)}
-                  >
-                    <Users className="mr-2 size-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate">
-                      {d.display_name ?? "Unknown"}
-                    </span>
-                    {d.total_lifetime_value != null && (
-                      <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-                        {typeof d.total_lifetime_value === "number"
-                          ? `$${d.total_lifetime_value.toLocaleString()}`
-                          : `$${Number(d.total_lifetime_value).toLocaleString()}`}
-                      </span>
-                    )}
-                  </CommandItem>
-                ))
-              )}
-            </CommandGroup>
+            {donorGroup}
             <CommandSeparator />
           </>
         )}

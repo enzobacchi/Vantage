@@ -33,7 +33,7 @@ Run a single test from `frontend/` (don't forward paths through the root proxy s
 
 CI (`.github/workflows/ci.yml`) gates every PR and pushes to `main` on lint + typecheck + tests + build. The CI build uses placeholder env vars (fake Supabase anon key), so build-time code must tolerate missing real env. Match lint+typecheck+test+build locally before pushing.
 
-Dev scripts (run via `npx tsx` from `frontend/`): `scripts/seed-qb-sandbox.ts` seeds a QuickBooks sandbox with nonprofit data; `scripts/test-ai-report-queries.ts` is an AI report-builder eval against the live chat model (needs `ANTHROPIC_API_KEY`).
+Dev scripts (run via `npx tsx` from `frontend/`): `scripts/seed-qb-sandbox.ts` seeds a QuickBooks sandbox with nonprofit data; `scripts/test-ai-report-queries.ts` is an AI report-builder eval against the live chat model (needs `ANTHROPIC_API_KEY`); `scripts/set-org-feature.ts` turns a per-organisation switch on or off with an audit-log entry (local database unless `--production`).
 
 ## Architecture
 
@@ -136,7 +136,7 @@ Multi-step onboarding wizard (`frontend/components/onboarding-wizard.tsx`) with 
 
 ## UI Conventions
 
-These describe the **shipped (v1) interface**. A new look and navigation, "Experience v2", was approved on 2026-11-30 and is **not built** — see "Experience v2" below before starting any design work.
+These describe the **shipped (v1) interface**. A new look and navigation, "Experience v2", was approved on 2026-11-30; **only its frame is built, behind a per-organisation switch that is off by default** — see "Experience v2" below before starting any design work.
 
 - **Shadcn UI** exclusively — no other component libraries.
 - **Lucide React** icons only, at **1.5px stroke width**.
@@ -152,11 +152,20 @@ These describe the **shipped (v1) interface**. A new look and navigation, "Exper
 - User feedback via **Sonner `toast`** — never `alert()`.
 - A short-lived "Evergreen" rebrand (forest/spring palette, Summit logo) was abandoned in Oct 2026 — don't reintroduce `brand-*` tokens or the Summit mark. A backup of that work lives outside the repo in `Vantage/backups/evergreen-rebrand-2026-10-29/`.
 
-### Experience v2 (direction approved, not built)
+### Experience v2 (frame built behind the switch; screens not built)
 
 - **Sources**: product intent in `PRODUCT.md`; the visual system (tokens, type, components, voice, checklist) in `design-system/vantage/MASTER.md`; reference designs at https://claude.ai/artifact/EhvnX588Kd83rZKtm3RM5r (page "Round 2 — blank page"). Build order and status live in `PROJECT_CONTEXT.md` → Roadmap.
 - **Every design decision or change goes through the `ui-ux-pro-max` skill** (owner's rule), and is designed from the user's job rather than from the current screen. Read `design-system/vantage/MASTER.md` first, then any `design-system/vantage/pages/<page>.md` override.
-- **v1 and v2 do not mix.** v2 work sits behind a per-organisation switch (planned key `experience_v2` in `frontend/lib/org-features/`), read only from the signed-in user's organisation on the server. With the switch off, a screen must look exactly as it does today. Do not apply v2 tokens, fonts or the v2 menu to v1 screens, and do not use the v1 gradient in v2.
+- **v1 and v2 do not mix.** v2 work sits behind a per-organisation switch (key `experience_v2` in `frontend/lib/org-features/`), read only from the signed-in user's organisation on the server. With the switch off, a screen must look exactly as it does today. Do not apply v2 tokens, fonts or the v2 menu to v1 screens, and do not use the v1 gradient in v2.
+- **What is built: the frame only.** With the switch on, the signed-in app gets the v2 colours, type, menu and capture bar around the existing screens; the screens themselves are still v1 layouts wearing v2 colours, and menu items with no screen yet (Campaigns, Grants, Mailings) are hidden.
+  - *Switch*: `getShellUi(orgId)` (`frontend/lib/org-features/shell-ui.ts`) answers `"v1"` or `"v2"`, and `"v1"` on any failure. It is read in the dashboard, settings, chat and donors layouts and nowhere in the browser.
+  - *Scope*: `UiScope` (`frontend/components/v2/ui-scope.tsx`) puts `data-ui="v2"` on a wrapper and, once in the browser, on `<html>`, so dialogs, menus and toasts follow. Style v2 with that attribute, never with a class on `<body>`.
+  - *Tokens*: the v2 block at the end of `frontend/app/globals.css` holds the `MASTER.md` tokens and points the shadcn tokens, the gradient pair (`--ai-start` / `--ai-end`, both indigo) and the `ready-*` steps (marigold) at them; that is how unedited screens pick up v2. It must stay after the v1 `:root`, `.dark` and `@theme inline` blocks: `lib/theme/tokens.test.ts` reads v1 from the first ones and pins every v2 value.
+  - *Fonts*: `frontend/app/fonts.ts`. `--font-ui` is Geist in v1 and Plus Jakarta Sans in v2; `font-scout` is Lora. Neither is preloaded, so a v1 organisation downloads nothing new.
+  - *Frame*: `DashboardShell` takes `ui` (also on `useAppShell()`) and picks `components/v2/app-sidebar-v2.tsx` and `app-header-v2.tsx` over the v1 sidebar and header. The menu and its current-item rule are `V2_MENU` and `v2ActiveItem` in `frontend/lib/app-shell.ts` (unit-tested). The v1 bottom chat bar is not rendered in v2; Scout's window and Cmd+J are unchanged.
+  - *Capture bar* (`components/v2/capture-bar.tsx`): a button that opens the one search window (`command-menu.tsx`). In v2 that window adds "Ask Scout" and "Log a touchpoint" rows, and Enter on a sentence that matches no donor sends it to Scout, which previews before saving as before. No new write path.
+  - *Tests*: `e2e/experience-v2.e2e.ts` turns the switch on for the sample organisation and off again, and saves review screenshots to `e2e/.v2-review/` (git-ignored). `e2e/global-setup.ts` turns it off before every run and the smoke test's "everything on" leaves it out, so every other suite runs as v1.
+- **Turning it on for an organisation**: from `frontend/`, `npx tsx scripts/set-org-feature.ts --org "<name or id>" --key experience_v2 --on --actor <user email>` (writes the audit log through `setOrgFeature`). It refuses a database that is not local unless `--production` is passed, and production needs the owner's go-ahead each time.
 - **How AI is marked changes**: in v1 the green-to-cyan gradient and the Sparkles icon mark AI; in v2 Scout's words are set in Lora with a marigold dot and there is no gradient or sparkle.
 - New fonts are loaded with `next/font` only (self-hosted), so the CSP in `frontend/proxy.ts` does not change.
 - The capture bar and any new touchpoint entry point write through `logTouchpoint()`; Scout's confirm gate is restyled only, never loosened.

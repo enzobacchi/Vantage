@@ -38,6 +38,8 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  /* The interface sans family, so a scope (Experience v2) can swap it. */
+  --font-ui: 'Geist', 'Geist Fallback';
 
   /* Named v1 colours. Each holds the value the app shipped with before it had
      a name (checked by lib/theme/tokens.test.ts); a later theme overrides them. */
@@ -151,7 +153,8 @@
 }
 
 @theme inline {
-  --font-sans: 'Geist', 'Geist Fallback';
+  --font-sans: var(--font-ui);
+  --font-scout: var(--font-lora), Georgia, serif;
   --font-mono: 'Geist Mono', 'Geist Mono Fallback';
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -230,6 +233,118 @@
   --color-ai-500: var(--ai-500);
   --color-ai-600: var(--ai-600);
   --color-ai-700: var(--ai-700);
+  /* Experience v2 colours (declared in the v2 section below). */
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border-strong: var(--border-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-indigo: var(--indigo);
+  --color-on-indigo: var(--on-indigo);
+  --color-indigo-soft: var(--indigo-soft);
+  --color-indigo-text: var(--indigo-text);
+  --color-marigold: var(--marigold);
+  --color-marigold-soft: var(--marigold-soft);
+  --color-marigold-ink: var(--marigold-ink);
+  --color-green: var(--green);
+  --color-green-soft: var(--green-soft);
+  --color-red: var(--red);
+}
+
+/* ==========================================================================
+   Experience v2 (design-system/vantage/MASTER.md). Scoped to `data-ui="v2"`,
+   which UiScope puts on <html> and on a wrapper only when the organisation's
+   `experience_v2` switch is on. Everything above is v1 and is untouched.
+   Names are MASTER's. The v1 `--ready-*` steps become marigold here.
+   ========================================================================== */
+html[data-ui="v2"], [data-ui="v2"] {
+  --bg: #FFFFFF;
+  --surface: #F7F7FB;
+  --surface-2: #EEEEF8;
+  --border: #E2E2EE;
+  --border-strong: #C9C9DC;
+  --ink: #14132E;
+  --ink-2: #55546E;
+  --ink-3: #6F6E87;
+  --indigo: #312E81;
+  --on-indigo: #FFFFFF;
+  --indigo-soft: #EEEEFA;
+  --indigo-text: #312E81;
+  --marigold: #F5A20B;
+  --marigold-soft: #FFF3D6;
+  --marigold-ink: #8A4B00;
+  --green: #156F45;
+  --green-soft: #E4F3EA;
+  --red: #B42318;
+  --ready-400: #F9C053;
+  --ready-500: #F5A20B;
+  --ready-600: #8A4B00;
+  --ready-700: #8A4B00;
+  --ready-950: #3A2A08;
+  /* shadcn tokens follow the names above, so existing screens re-skin. The dark
+     rule needs none of this: it only re-declares the names. */
+  --background: var(--bg);
+  --foreground: var(--ink);
+  --card: var(--bg);
+  --card-foreground: var(--ink);
+  --popover: var(--bg);
+  --popover-foreground: var(--ink);
+  --primary: var(--indigo);
+  --primary-foreground: var(--on-indigo);
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--surface);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--surface-2);
+  --accent-foreground: var(--ink);
+  --destructive: var(--red);
+  --input: var(--border-strong);
+  --ring: var(--indigo);
+  --radius: 0.75rem;
+  --sidebar: var(--surface);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--indigo);
+  --sidebar-primary-foreground: var(--on-indigo);
+  --sidebar-accent: var(--indigo-soft);
+  --sidebar-accent-foreground: var(--indigo-text);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--indigo);
+  /* No gradient in v2: AI marks collapse to indigo. */
+  --ai-start: var(--indigo);
+  --ai-end: var(--indigo);
+  --on-ai: var(--on-indigo);
+  --font-ui: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  /* The scope wrapper inherits body's already-computed colour and font. */
+  color: var(--foreground);
+  font-family: var(--font-ui);
+}
+
+/* Dark values; `html.dark[...]` outranks v1's `.dark`, so --border wins too. */
+html.dark[data-ui="v2"], .dark [data-ui="v2"] {
+  --bg: #0E0E1A;
+  --surface: #161627;
+  --surface-2: #1F1F36;
+  --border: #2B2B47;
+  --border-strong: #3D3D60;
+  --ink: #F0F0FA;
+  --ink-2: #B4B4CC;
+  --ink-3: #9090AD;
+  --indigo: #A5A3F7;
+  --on-indigo: #14132E;
+  --indigo-soft: #24234A;
+  --indigo-text: #B7B5FA;
+  --marigold: #F5A20B;
+  --marigold-soft: #3A2A08;
+  --marigold-ink: #F9C053;
+  --green: #5BC98D;
+  --green-soft: #12301F;
+  --red: #F0867B;
+  --ready-400: #F9C053;
+  --ready-500: #F5A20B;
+  --ready-600: #8A4B00;
+  --ready-700: #8A4B00;
+  --ready-950: #3A2A08;
 }
 
 @layer base {

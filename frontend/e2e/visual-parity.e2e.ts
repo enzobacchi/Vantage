@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test, type Locator, type Page } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
 
 /**
@@ -15,6 +15,8 @@ import { createClient } from "@supabase/supabase-js"
  * the two runs — they add gifts and touchpoints, which would show up as differences.
  */
 test.skip(!process.env.PARITY, "opt-in: set PARITY=1")
+// Software painting: see `shot()`.
+test.use({ launchOptions: { args: ["--disable-gpu"] } })
 
 const PARITY_DIR = "e2e/.parity"
 const CLOCK_FILE = `${PARITY_DIR}/clock.json`
@@ -109,6 +111,25 @@ test.beforeAll(async ({}, testInfo) => {
 })
 test.afterAll(removeFixtures)
 
+/**
+ * Takes one screenshot and compares it with the baseline, after making Chrome
+ * paint the page afresh. Without this, identical code gives a slightly different
+ * picture about one load in ten: the header's buttons arrive at different moments,
+ * and what Chrome painted along the way leaves a few corner pixels changed. Software
+ * painting (`--disable-gpu`, below) plus a one-pixel resize and back gives the same
+ * picture on every load, with or without a menu or window open.
+ */
+async function shot(page: Page, name: string, options: { fullPage?: boolean; mask?: Locator[] } = {}) {
+  const size = page.viewportSize()
+  if (!size) throw new Error("No viewport")
+  const painted = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await page.setViewportSize({ width: size.width + 1, height: size.height + 1 })
+  await painted()
+  await page.setViewportSize(size)
+  await painted()
+  await expect(page).toHaveScreenshot(name, options)
+}
+
 async function open(page: Page, path: string) {
   await page.clock.setFixedTime(fixedNow)
   await page.route("**/api/dashboard/insights", (route) => route.fulfill({ json: { insights: INSIGHTS } }))
@@ -125,6 +146,20 @@ async function settle(page: Page) {
     .first()
     .waitFor({ state: "detached", timeout: 15_000 })
     .catch(() => {})
+}
+
+const shellHeader = (page: Page) => page.locator('header:has([data-slot="sidebar-trigger"])')
+const headerAccountButton = (page: Page) =>
+  shellHeader(page).getByRole("button").filter({ has: page.locator('[data-slot="avatar"]') })
+
+async function openMenu(page: Page, trigger: Locator) {
+  const menu = page.getByRole("menu")
+  // A trigger can be clicked before its menu has hydrated; retry until the menu is there.
+  await expect(async () => {
+    if (!(await menu.isVisible())) await trigger.click()
+    await expect(menu).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+  return menu
 }
 
 for (const scheme of ["light", "dark"] as const) {
@@ -150,14 +185,14 @@ for (const scheme of ["light", "dark"] as const) {
     for (const [name, path] of screens) {
       test(name, async ({ page }) => {
         await open(page, path())
-        await expect(page).toHaveScreenshot(`${scheme}-${name}.png`, { fullPage: true })
+        await shot(page, `${scheme}-${name}.png`, { fullPage: true })
       })
     }
 
     test("map side panel", async ({ page }) => {
       await open(page, "/dashboard?view=donor-map")
       // Map tiles and pins come from Mapbox and are not ours to compare.
-      await expect(page).toHaveScreenshot(`${scheme}-map.png`, { mask: [page.locator(".mapboxgl-map")] })
+      await shot(page, `${scheme}-map.png`, { mask: [page.locator(".mapboxgl-map")] })
     })
 
     test("donor side sheet with the briefing card", async ({ page }) => {
@@ -166,21 +201,86 @@ for (const scheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Vanessa Sorensen", exact: true }).first().click()
       await expect(page.getByRole("dialog", { name: "Vanessa Sorensen" })).toBeVisible()
       await settle(page)
-      await expect(page).toHaveScreenshot(`${scheme}-donor-sheet.png`)
+      await shot(page, `${scheme}-donor-sheet.png`)
     })
 
     test("chat bar and chat window", async ({ page }) => {
       await open(page, "/dashboard")
       const bar = page.getByPlaceholder("Ask Scout anything...")
       await bar.fill("Who gave last month?")
-      await expect(page).toHaveScreenshot(`${scheme}-chat-bar.png`)
+      await shot(page, `${scheme}-chat-bar.png`)
       await bar.fill("")
       await page.keyboard.press("ControlOrMeta+j")
       const chat = page.getByRole("dialog")
       await expect(chat).toBeVisible()
       await chat.getByRole("textbox").first().fill("Who gave last month?")
       await settle(page)
-      await expect(page).toHaveScreenshot(`${scheme}-chat-window.png`)
+      await shot(page, `${scheme}-chat-window.png`)
+    })
+
+    // The frame's own menus and windows, which none of the screens above open.
+    test("sidebar account menu", async ({ page }) => {
+      await open(page, "/dashboard")
+      await openMenu(page, page.locator('[data-slot="sidebar-footer"]').getByRole("button"))
+      await shot(page, `${scheme}-shell-sidebar-account-menu.png`)
+    })
+
+    test("header account menu, My Profile window", async ({ page }) => {
+      await open(page, "/dashboard")
+      const menu = await openMenu(page, headerAccountButton(page))
+      await shot(page, `${scheme}-shell-header-account-menu.png`)
+      await menu.getByRole("menuitem", { name: "My Profile" }).click()
+      await expect(page.getByRole("dialog", { name: "Profile Settings" })).toBeVisible()
+      await shot(page, `${scheme}-shell-profile-window.png`)
+    })
+
+    test("My Profile window from the sidebar", async ({ page }) => {
+      await open(page, "/dashboard")
+      const menu = await openMenu(page, page.locator('[data-slot="sidebar-footer"]').getByRole("button"))
+      await menu.getByRole("menuitem", { name: "My Profile" }).click()
+      await expect(page.getByRole("dialog", { name: "Profile Settings" })).toBeVisible()
+      await shot(page, `${scheme}-shell-profile-window-from-sidebar.png`)
+    })
+
+    test("Help & Feedback window", async ({ page }) => {
+      await open(page, "/dashboard")
+      await shellHeader(page).getByRole("button", { name: "Feedback", exact: true }).click()
+      await expect(page.getByRole("dialog", { name: "Help & Feedback" })).toBeVisible()
+      await shot(page, `${scheme}-shell-feedback-window.png`)
+    })
+
+    test("search box", async ({ page }) => {
+      await open(page, "/dashboard")
+      await shellHeader(page).getByRole("button", { name: /Search/ }).click()
+      await expect(page.getByPlaceholder("Type a command or search donors...")).toBeVisible()
+      await shot(page, `${scheme}-shell-search-box.png`)
+    })
+
+    test("sidebar collapsed, and with both groups open", async ({ page }) => {
+      await open(page, "/dashboard/pipeline")
+      const sidebar = page.locator('[data-slot="sidebar-container"]')
+      await sidebar.getByRole("button", { name: "Donor CRM", exact: true }).click()
+      await sidebar.getByRole("button", { name: "Donations", exact: true }).click()
+      await expect(sidebar.getByRole("link", { name: "Log Donation" })).toBeVisible()
+      await shot(page, `${scheme}-shell-sidebar-groups-open.png`)
+      await page.locator('[data-slot="sidebar-trigger"]').click()
+      await expect(page.locator('[data-slot="sidebar"][data-state="collapsed"]')).toBeVisible()
+      await shot(page, `${scheme}-shell-sidebar-collapsed.png`)
+    })
+  })
+
+  test.describe(`${scheme} theme, phone width`, () => {
+    test.use({ colorScheme: scheme, viewport: { width: 390, height: 844 } })
+    test("header, slide-out menu and its account menu", async ({ page }) => {
+      await page.addInitScript((theme) => window.localStorage.setItem("theme", theme), scheme)
+      await open(page, "/dashboard/pipeline")
+      await shot(page, `${scheme}-shell-phone-header.png`)
+      await page.locator('[data-slot="sidebar-trigger"]').click()
+      const drawer = page.locator('[data-sidebar="sidebar"][data-mobile="true"]')
+      await expect(drawer).toBeVisible()
+      await shot(page, `${scheme}-shell-phone-menu.png`)
+      await openMenu(page, drawer.locator('[data-slot="sidebar-footer"]').getByRole("button"))
+      await shot(page, `${scheme}-shell-phone-account-menu.png`)
     })
   })
 
@@ -194,7 +294,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.addInitScript((theme) => window.localStorage.setItem("theme", theme), scheme)
       await page.goto("/login")
       await settle(page)
-      await expect(page).toHaveScreenshot(`${scheme}-sign-in.png`, { fullPage: true })
+      await shot(page, `${scheme}-sign-in.png`, { fullPage: true })
     })
   })
 }

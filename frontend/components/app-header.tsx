@@ -2,50 +2,22 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import {
   EllipsisVertical,
-  LogOut,
-  MessageCircle,
   Moon,
   Plus,
-  Bell,
   Search,
   Sun,
-  CircleUser,
 } from "lucide-react"
 import { useTheme } from "next-themes"
-import { toast } from "sonner"
 
-import { getOrganization } from "@/app/actions/settings"
-import { FeedbackDialog } from "@/components/feedback-dialog"
+import { AccountMenuContent, useAppShell } from "@/components/app-shell"
 import { useCommandMenu } from "@/components/command-menu"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
-import { useAuthUser } from "@/hooks/use-auth-user"
 import { useChatOverlay } from "@/components/chat/chat-provider"
-import { useNav } from "@/components/nav-context"
-import { createBrowserSupabaseClient } from "@/lib/supabase/client"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { DropdownMenu, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 import {
   Tooltip,
@@ -53,76 +25,20 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 
-function getInitials(name: string, email: string): string {
-  const trimmed = name.trim()
-  if (!trimmed) return email ? email.slice(0, 2).toUpperCase() : "?"
-  const parts = trimmed.split(/\s+/).filter(Boolean)
-  return parts.length >= 2
-    ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
-    : trimmed.slice(0, 2).toUpperCase()
-}
-
 export function AppHeader() {
   const { setOpen: openCommandMenu } = useCommandMenu()
   const { open: openChat } = useChatOverlay()
   const quickLog = useQuickLog()
-  const { user: authUser, loading } = useAuthUser()
-  const { setActiveView } = useNav()
-  const router = useRouter()
+  const { user, userLoading: loading, initials, org, openFeedback } = useAppShell()
   const { setTheme, resolvedTheme } = useTheme()
   const [mounted, setMounted] = React.useState(false)
-  const [orgName, setOrgName] = React.useState<string | null>(null)
-  const [feedbackOpen, setFeedbackOpen] = React.useState(false)
-  const [profileOpen, setProfileOpen] = React.useState(false)
-  const [saving, setSaving] = React.useState(false)
-  const [profileData, setProfileData] = React.useState({ name: "", email: "", role: "Admin" })
 
-  const user = authUser ?? { name: "User", email: "", avatar: "" }
-  const initials = getInitials(user.name, user.email)
+  const orgName = org?.name
   const isDark = mounted && resolvedTheme === "dark"
 
   React.useEffect(() => { setMounted(true) }, [])
 
-  React.useEffect(() => {
-    getOrganization().then((org) => {
-      if (org?.name) setOrgName(org.name)
-    }).catch(() => {})
-  }, [])
-
-  React.useEffect(() => {
-    setProfileData((prev) => ({ ...prev, name: user.name, email: user.email }))
-  }, [user.name, user.email])
-
-  const handleSaveProfile = async () => {
-    const trimmedName = profileData.name.trim()
-    if (!trimmedName) {
-      toast.error("Name required", { description: "Please enter your full name." })
-      return
-    }
-    setSaving(true)
-    try {
-      const supabase = createBrowserSupabaseClient()
-      const { error } = await supabase.auth.updateUser({ data: { full_name: trimmedName } })
-      if (error) {
-        toast.error("Could not save profile", { description: error.message })
-        return
-      }
-      toast.success("Profile updated")
-      setProfileOpen(false)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  const handleLogout = async () => {
-    const supabase = createBrowserSupabaseClient()
-    await supabase.auth.signOut()
-    router.push("/login")
-    router.refresh()
-  }
-
   return (
-    <>
       <header className="flex h-14 shrink-0 items-center border-b border-border/50 bg-background px-4 gap-3">
         <SidebarTrigger />
         {/* Logo */}
@@ -204,7 +120,7 @@ export function AppHeader() {
           variant="ghost"
           size="sm"
           className="text-sm text-muted-foreground hover:text-foreground px-3"
-          onClick={() => setFeedbackOpen(true)}
+          onClick={openFeedback}
         >
           Feedback
         </Button>
@@ -241,89 +157,8 @@ export function AppHeader() {
               <EllipsisVertical className="size-4 text-muted-foreground shrink-0" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="min-w-56 rounded-lg" sideOffset={4}>
-            <DropdownMenuLabel className="p-0 font-normal">
-              <div className="flex items-center gap-2 px-1 py-1.5 text-sm">
-                <Avatar className="h-8 w-8 rounded-lg">
-                  <AvatarImage src={user.avatar || "/placeholder.svg"} alt={user.name} />
-                  <AvatarFallback className="rounded-lg">{initials}</AvatarFallback>
-                </Avatar>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium">{user.name}</span>
-                  <span className="text-muted-foreground truncate text-xs">{user.email}</span>
-                </div>
-              </div>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={() => setProfileOpen(true)}>
-                <CircleUser />
-                My Profile
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setActiveView("settings")}>
-                <Bell />
-                Notifications
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setFeedbackOpen(true)}>
-                <MessageCircle />
-                Help & Feedback
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={handleLogout}>
-              <LogOut />
-              Log out
-            </DropdownMenuItem>
-          </DropdownMenuContent>
+          <AccountMenuContent icons align="end" className="min-w-56 rounded-lg" sideOffset={4} />
         </DropdownMenu>
       </header>
-
-      {/* Profile dialog */}
-      <Dialog open={profileOpen} onOpenChange={setProfileOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Profile Settings</DialogTitle>
-            <DialogDescription>Manage your account information</DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="header-profile-name">Full Name</Label>
-              <Input
-                id="header-profile-name"
-                value={profileData.name}
-                onChange={(e) => setProfileData({ ...profileData, name: e.target.value })}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="header-profile-email">Email</Label>
-              <Input
-                id="header-profile-email"
-                type="email"
-                value={profileData.email}
-                disabled
-                className="bg-muted"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="header-profile-role">Role</Label>
-              <Input id="header-profile-role" value={profileData.role} disabled className="bg-muted" />
-              <p className="text-xs text-muted-foreground">
-                Role cannot be changed. Contact your administrator.
-              </p>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setProfileOpen(false)} className="bg-transparent" disabled={saving}>
-              Cancel
-            </Button>
-            <Button onClick={handleSaveProfile} disabled={saving}>
-              {saving ? "Saving…" : "Save Changes"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
-    </>
   )
 }

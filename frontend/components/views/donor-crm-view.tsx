@@ -422,9 +422,11 @@ export function DonorCRMView() {
       const params = new URLSearchParams(searchParams.toString())
       params.delete("donorId")
       const q = params.toString()
-      router.replace(q ? `/dashboard?${q}` : "/dashboard?view=donor-crm", { scroll: false })
+      // Straight to the history, not router.replace: asked for in the same moment the page
+      // arrives, the router dropped it about one time in three and the donor stayed in the address.
+      window.history.replaceState(null, "", q ? `/dashboard?${q}` : "/dashboard?view=donor-crm")
     }
-  }, [donorIdFromUrl, pathname, searchParams, router])
+  }, [donorIdFromUrl, pathname, searchParams])
   const [sheetProfile, setSheetProfile] = React.useState<{ donor: DonorProfileDonor; donations: DonorProfileDonation[] } | null>(null)
   const [sheetInteractions, setSheetInteractions] = React.useState<Interaction[]>([])
   const [sheetLoading, setSheetLoading] = React.useState(false)

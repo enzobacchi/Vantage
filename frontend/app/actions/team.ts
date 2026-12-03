@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { getCurrentUserOrg, getCurrentUserOrgWithRole } from "@/lib/auth"
 import { notifyTeamActivity } from "@/lib/notifications"
 import { removeOrgMember } from "@/lib/team-members"
+import { resolveMemberProfiles, type MemberRow } from "@/lib/org-member-profiles"
 
 const INVITE_FROM_EMAIL = "Vantage <invites@vantagedonorai.com>"
 
@@ -38,25 +39,10 @@ export async function getOrganizationMembers(): Promise<OrgMember[]> {
 
   if (error || !rows?.length) return []
 
-  const members: OrgMember[] = []
-  for (const row of rows as { id: string; user_id: string; role: string; created_at: string }[]) {
-    const { data: user } = await supabase.auth.admin.getUserById(row.user_id)
-    const email = user?.user?.email ?? ""
-    const name =
-      (user?.user?.user_metadata?.full_name as string) ??
-      (user?.user?.user_metadata?.name as string) ??
-      email?.split("@")[0] ??
-      "—"
-    members.push({
-      id: row.id,
-      user_id: row.user_id,
-      email,
-      name: String(name).trim() || "—",
-      role: row.role,
-      created_at: row.created_at,
-    })
-  }
-  return members
+  return resolveMemberProfiles(rows as MemberRow[], async (userId) => {
+    const { data } = await supabase.auth.admin.getUserById(userId)
+    return data?.user
+  })
 }
 
 function canManageTeam(role: string): boolean {

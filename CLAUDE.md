@@ -271,7 +271,7 @@ Vercel. The root `package.json` proxies all scripts to `/frontend`. Single Verce
 
 Two gotchas:
 
-- `/` redirects to `https://vantagedonorai.com/` in every non-development env (`frontend/next.config.mjs`) — don't test `/` against preview/prod deploys.
+- `/` redirects to `https://vantagedonorai.com/` in production only (`VERCEL_ENV === "production"`, in `frontend/next.config.mjs` and `app/page.tsx`); locally and on previews it opens `/dashboard` on the same host, so a preview link signs you in to the preview, not production.
 - Security headers/CSP live in `frontend/proxy.ts` middleware (with a second header layer in `frontend/vercel.json`) — deliberately not in `next.config.mjs`; don't add CSP there or the two sources get intersected. The two layers currently **disagree** on Permissions-Policy and HSTS; see `PROJECT_CONTEXT.md` Tier 1.
 
 ## MCP Servers

@@ -2,10 +2,11 @@
 const nextConfig = {
   // Root always goes to the marketing site. Runs at the edge before any
   // middleware/page, so this is the reliable hook for domain-level routing.
-  // Skipped in dev — there is no marketing site on localhost, so `/` falls
-  // through to app/page.tsx, which sends dev traffic to /dashboard.
+  // Production only: in dev and on Vercel previews `/` falls through to
+  // app/page.tsx, which sends the visitor to /dashboard on the same host (a
+  // preview must not bounce to the marketing site, whose Log in goes to prod).
   async redirects() {
-    if (process.env.NODE_ENV === "development") return [];
+    if (process.env.VERCEL_ENV !== "production") return [];
     return [
       { source: "/", destination: "https://vantagedonorai.com/", permanent: false },
     ];

@@ -581,9 +581,6 @@ function watchProblems(page: Page): string[] {
   page.on("console", (m) => {
     // A failed request is reported below with its address, which the console line leaves out.
     if (m.type() !== "error" || m.text().startsWith("Failed to load resource")) return
-    // Known and not this page's: the frame's account menu (a Radix dropdown in the dashboard shell)
-    // sometimes hydrates with a different id. Take this line out once that fix is on main.
-    if (m.text().includes("A tree hydrated but some attributes") && m.text().includes("DropdownMenuTrigger")) return
     problems.push(`console.error: ${m.text().slice(0, 900)}`)
   })
   page.on("response", (r) => {

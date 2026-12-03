@@ -1,8 +1,11 @@
 "use client"
 
 import React, { useEffect, useState } from "react"
+import dynamic from "next/dynamic"
 
+import { useAppShell } from "@/components/app-shell"
 import { useNav } from "@/components/nav-context"
+import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
 import { SettingsView } from "@/components/views/settings-view"
 import { DashboardView } from "@/components/views/dashboard-view"
 import { DonationsView } from "@/components/views/donations-view"
@@ -11,8 +14,21 @@ import { DonorMapView } from "@/components/views/donor-map-view"
 import { SavedReportsView } from "@/components/views/saved-reports-view"
 import { TasksView } from "@/components/views/tasks-view"
 
+// Experience v2 Home, loaded on demand so v1 organisations download only its small skeleton.
+// `loading` gives it its own Suspense boundary: if its code arrives after the page starts
+// hydrating, only Home waits, showing the same skeleton the server sent.
+const HomeV2 = dynamic(() => import("@/components/v2/home/home-v2").then((m) => m.HomeV2), {
+  loading: () => <HomeSkeleton />,
+})
+
+/** Home: the v2 screen when the organisation's frame is v2, otherwise today's dashboard. */
+function HomeView() {
+  const { ui } = useAppShell()
+  return ui === "v2" ? <HomeV2 /> : <DashboardView />
+}
+
 const VIEWS = {
-  dashboard: DashboardView,
+  dashboard: HomeView,
   "donor-crm": DonorCRMView,
   donations: DonationsView,
   "donor-map": DonorMapView,

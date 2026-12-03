@@ -35,6 +35,17 @@ function AutoSyncTrigger() {
   return null
 }
 
+/**
+ * Renders the page. `children` comes from the server payload and can still be
+ * loading when the browser hydrates; it must not be the direct child of a DOM
+ * element. React 19.2 then re-runs that element, claims the server HTML one
+ * level too deep and fails hydration ("Hydration failed ..."). Inside a
+ * component the wait and re-run are safe. Adds no DOM.
+ */
+function PageSlot({ children }: { children: React.ReactNode }) {
+  return children
+}
+
 export type PlanSummary = {
   planName: string
   maxDonors: number
@@ -83,7 +94,7 @@ export default function DashboardShell({
             <QuickBooksReconnectBanner />
             <UsageAlertBanner />
             <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-background">
-              {children}
+              <PageSlot>{children}</PageSlot>
             </div>
           </SidebarInset>
           {ui !== "v2" && <ChatBar />}

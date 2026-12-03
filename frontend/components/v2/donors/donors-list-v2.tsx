@@ -1,0 +1,583 @@
+"use client"
+
+import * as React from "react"
+import { usePathname, useSearchParams } from "next/navigation"
+import { Plus } from "lucide-react"
+import { toast } from "sonner"
+
+import {
+  getDonorsListV2,
+  getDonorsPageV2,
+  getTagMembersV2,
+  type DonorsListV2Data,
+} from "@/app/actions/donors-list"
+import { useChatOverlay } from "@/components/chat/chat-provider"
+import { useNav } from "@/components/nav-context"
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
+import { useQuickLog } from "@/components/touchpoints/quick-log"
+import { AddPersonDialog } from "@/components/v2/donors/add-person-dialog"
+import { BulkBar } from "@/components/v2/donors/bulk-bar"
+import { DonorPreview } from "@/components/v2/donors/donor-preview"
+import { DonorsSkeleton } from "@/components/v2/donors/donors-skeleton"
+import { DonorsTable } from "@/components/v2/donors/donors-table"
+import { ShowMe } from "@/components/v2/donors/show-me"
+import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
+import { CHIP_LABEL, visibleChips } from "@/lib/donors-list/chips"
+import { peopleCount, showingLine } from "@/lib/donors-list/format"
+import { DEFAULT_LIST_STATE, LIST_STATE_KEY, parseListState, serialiseListState } from "@/lib/donors-list/list-state"
+import { runQuery } from "@/lib/donors-list/query"
+import { suggestFilters } from "@/lib/donors-list/show-me"
+import { defaultSortFor } from "@/lib/donors-list/sort"
+import { STAND_LABEL, standOf, toStandContext } from "@/lib/donors-list/stand"
+import {
+  NO_OWNER,
+  type ChipKey,
+  type FilterSuggestion,
+  type ListState,
+  type SortKey,
+  type Standing,
+} from "@/lib/donors-list/types"
+
+/** The preview sits beside the list from this width; below it, it opens as a sheet. */
+const BESIDE_QUERY = "(min-width: 1280px)"
+const STALE_AFTER_MS = 60_000
+const NO_STANDING: Standing = { firstGifts: {}, monthlyStopped: [], meters: null }
+/** The suggestions that need the figures behind the labels. */
+const NEEDS_STANDING: readonly ChipKey[] = ["first_this_month", "ready_or_close", "slipping"]
+const EMPTY_TICKS: ReadonlySet<string> = new Set()
+
+const COLUMN =
+  "mx-auto flex w-full min-w-0 max-w-[1208px] flex-col gap-7 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
+
+function subscribeBeside(onChange: () => void): () => void {
+  const mq = window.matchMedia(BESIDE_QUERY)
+  mq.addEventListener("change", onChange)
+  return () => mq.removeEventListener("change", onChange)
+}
+const besideNow = (): boolean => window.matchMedia(BESIDE_QUERY).matches
+const besideOnServer = (): boolean => false
+
+function ownerPillLabel(owner: string, data: DonorsListV2Data): string {
+  if (owner === NO_OWNER) return "No one looks after"
+  if (owner === data.viewerId) return "You look after"
+  const first = data.owners.find((o) => o.userId === owner)?.name.trim().split(/\s+/)[0]
+  return first ? `${first} looks after` : "Someone looks after"
+}
+
+function ListLoading() {
+  return (
+    <div aria-busy="true">
+      <span className="sr-only">Loading people</span>
+      {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
+        <div key={i} className={`flex min-h-[68px] items-center gap-4 px-5 ${i > 0 ? "border-t border-border" : ""}`}>
+          <div className="size-10 shrink-0 animate-pulse rounded-full bg-surface-2 motion-reduce:animate-none" />
+          <div className="h-5 w-48 max-w-full animate-pulse rounded-xl bg-surface-2 motion-reduce:animate-none" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** The Experience v2 donors list. */
+export function DonorsListV2() {
+  const quickLog = useQuickLog()
+  const { activeView, selectedDonorId, clearSelectedDonor } = useNav()
+  const { openWithMessage } = useChatOverlay()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
+  const [data, setData] = React.useState<DonorsListV2Data | null>(null)
+  const [failed, setFailed] = React.useState(false)
+  const [state, setState] = React.useState<ListState>(DEFAULT_LIST_STATE)
+  const [listVersion, setListVersion] = React.useState(0)
+  const [tagMembers, setTagMembers] = React.useState<{ tagId: string; ids: Set<string> } | null>(null)
+  const [given, setGiven] = React.useState<Record<string, number>>({})
+  const [ticked, setTicked] = React.useState<ReadonlySet<string>>(EMPTY_TICKS)
+  const [selectedId, setSelectedId] = React.useState<string | null>(null)
+  const [adding, setAdding] = React.useState(false)
+
+  const requestId = React.useRef(0)
+  const hasData = React.useRef(false)
+  const restored = React.useRef(false)
+  const loadedAt = React.useRef<number | null>(null)
+  const givenEpoch = React.useRef(0)
+  const givenInflight = React.useRef(new Set<string>())
+  const givenFailed = React.useRef(new Set<string>())
+  /** Ids whose figure was read since the last list load; older figures stay on screen until replaced. */
+  const givenFresh = React.useRef(new Set<string>())
+  const listBox = React.useRef<HTMLDivElement>(null)
+  const activeViewRef = React.useRef(activeView)
+
+  const wide = React.useSyncExternalStore(subscribeBeside, besideNow, besideOnServer)
+  const deferredQ = React.useDeferredValue(state.q)
+
+  // ── Loading ───────────────────────────────────────────────────────────────
+
+  const load = React.useCallback(async (silent: boolean) => {
+    const id = ++requestId.current
+    // With nothing on screen yet there is nothing to keep: show the failure.
+    const quiet = silent && hasData.current
+    try {
+      const result = await getDonorsListV2({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+      if (id !== requestId.current) return
+      if (!result.ok) {
+        if (!quiet) setFailed(true)
+        return
+      }
+      const next = result.data
+      if (!restored.current) {
+        restored.current = true
+        try {
+          setState(parseListState(window.sessionStorage.getItem(LIST_STATE_KEY), visibleChips({ meter: next.features.meter })))
+        } catch {
+          // Storage can throw (private mode, blocked): start from the default.
+        }
+      }
+      hasData.current = true
+      loadedAt.current = Date.now()
+      givenEpoch.current++
+      givenInflight.current.clear()
+      givenFailed.current.clear()
+      givenFresh.current.clear()
+      setSelectedId((prev) => (prev !== null && next.rows.some((r) => r.id === prev) ? prev : null))
+      setData(next)
+      setFailed(false)
+      setListVersion((v) => v + 1)
+    } catch {
+      if (id === requestId.current && !quiet) setFailed(true)
+    }
+  }, [])
+
+  const reload = React.useCallback(() => load(true), [load])
+
+  const retry = React.useCallback(() => {
+    setFailed(false)
+    void load(false)
+  }, [load])
+
+  React.useEffect(() => {
+    void Promise.resolve().then(() => load(false))
+    const counter = requestId
+    return () => {
+      counter.current++
+    }
+  }, [load])
+
+  // After a touchpoint is logged or undone.
+  const seenVersion = React.useRef(quickLog.version)
+  React.useEffect(() => {
+    if (quickLog.version === seenVersion.current) return
+    seenVersion.current = quickLog.version
+    void reload()
+  }, [quickLog.version, reload])
+
+  // This view stays mounted but hidden while other dashboard views show, so coming back to it,
+  // or to the tab, after a minute away reads the list again.
+  React.useEffect(() => {
+    activeViewRef.current = activeView
+    if (activeView === "donor-crm") staleCheck()
+
+    function staleCheck() {
+      const at = loadedAt.current
+      if (at !== null && Date.now() - at > STALE_AFTER_MS) void reload()
+    }
+    function onVisible() {
+      if (document.visibilityState === "visible" && activeViewRef.current === "donor-crm") staleCheck()
+    }
+    document.addEventListener("visibilitychange", onVisible)
+    return () => document.removeEventListener("visibilitychange", onVisible)
+  }, [activeView, reload])
+
+  // Remember words, suggestion, sort and page for the tab. Only once the first data (and the
+  // remembered state) is in, so the default never overwrites what was saved.
+  const loaded = data !== null
+  React.useEffect(() => {
+    if (!loaded) return
+    try {
+      window.sessionStorage.setItem(LIST_STATE_KEY, serialiseListState(state))
+    } catch {
+      // Not remembered; nothing else depends on it.
+    }
+  }, [state, loaded])
+
+  // ── A person opened from another screen ───────────────────────────────────
+
+  React.useEffect(() => {
+    if (selectedDonorId) {
+      void Promise.resolve().then(() => setSelectedId(selectedDonorId))
+      clearSelectedDonor()
+    }
+  }, [selectedDonorId, clearSelectedDonor])
+
+  // Handle /donors/[id] redirect: URL has donorId param → select the person and clear the param
+  const donorIdFromUrl = searchParams.get("donorId")
+  React.useEffect(() => {
+    if (donorIdFromUrl && pathname === "/dashboard") {
+      void Promise.resolve().then(() => setSelectedId(donorIdFromUrl))
+      const params = new URLSearchParams(searchParams.toString())
+      params.delete("donorId")
+      const q = params.toString()
+      // Straight to the history, not router.replace: asked for in the same moment the page
+      // arrives, the router dropped it about one time in three and the donor stayed in the address.
+      // Two things this relies on (e2e/shell-navigation covers both):
+      // - `null`, not `window.history.state`: Next passes its own state straight through
+      //   without telling the router, and useSearchParams would keep the donor.
+      // - this view mounts after the first render (NavProvider starts on "dashboard"), so
+      //   Next has already patched replaceState. Mounted in the first render, it would not have.
+      window.history.replaceState(null, "", q ? `/dashboard?${q}` : "/dashboard?view=donor-crm")
+    }
+  }, [donorIdFromUrl, pathname, searchParams])
+
+  // ── What shows ────────────────────────────────────────────────────────────
+
+  const standingOk = data?.standing.ok ?? true
+  const meterOn = data?.features.meter ?? false
+  const standing = data && data.standing.ok ? data.standing.data : NO_STANDING
+  const ctx = React.useMemo(() => (data ? toStandContext(data.today, standing) : null), [data, standing])
+
+  // What is on, after the two fall-backs: a suggestion whose figures did not load, and a tag
+  // that is no longer in the organisation.
+  const chip: ChipKey = !standingOk && NEEDS_STANDING.includes(state.chip) ? "everyone" : state.chip
+  const tagId = state.tagId !== null && data?.tags.some((t) => t.id === state.tagId) ? state.tagId : null
+  const members = tagId !== null && tagMembers?.tagId === tagId ? tagMembers.ids : null
+  const loadingTag = tagId !== null && members === null
+
+  const result = React.useMemo(
+    () =>
+      data && ctx ? runQuery(data.rows, { ...state, chip, tagId, q: deferredQ }, ctx, members) : null,
+    [data, ctx, state, chip, tagId, deferredQ, members]
+  )
+
+  // Keep the remembered page equal to the one shown (it clamps when the list gets shorter).
+  const shownPage = result?.page
+  React.useEffect(() => {
+    if (shownPage === undefined || loadingTag || shownPage === state.page) return
+    void Promise.resolve().then(() => setState((s) => (s.page === shownPage ? s : { ...s, page: shownPage })))
+  }, [shownPage, loadingTag, state.page])
+
+  // People of the chosen tag, read again with every list reload.
+  React.useEffect(() => {
+    if (tagId === null) return
+    let stale = false
+    void (async () => {
+      let outcome: "ok" | "not_found" | "error" = "error"
+      let ids: string[] = []
+      try {
+        const res = await getTagMembersV2({ tagId })
+        if (res.ok) {
+          outcome = "ok"
+          ids = res.donorIds
+        } else if (res.reason === "not_found") {
+          outcome = "not_found"
+        }
+      } catch {
+        outcome = "error"
+      }
+      if (stale) return
+      if (outcome === "ok") {
+        setTagMembers({ tagId, ids: new Set(ids) })
+        return
+      }
+      setState((s) => (s.tagId === tagId ? { ...s, tagId: null, page: 0 } : s))
+      if (outcome === "not_found") toast("That tag is no longer here.")
+      else toast.error("Couldn't load that tag. Try again.")
+    })()
+    return () => {
+      stale = true
+    }
+  }, [tagId, listVersion])
+
+  // Given this year, for the people on screen.
+  const pageRows = result?.rows
+  React.useEffect(() => {
+    if (!pageRows) return
+    const missing = pageRows
+      .map((r) => r.id)
+      .filter((id) => !givenFresh.current.has(id) && !givenFailed.current.has(id) && !givenInflight.current.has(id))
+    if (missing.length === 0) return
+    const epoch = givenEpoch.current
+    for (const id of missing) givenInflight.current.add(id)
+    void (async () => {
+      let figures: Record<string, number> | null = null
+      try {
+        const res = await getDonorsPageV2({ ids: missing, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+        if (res.ok) figures = res.givenThisYear
+      } catch {
+        figures = null
+      }
+      if (epoch !== givenEpoch.current) return
+      for (const id of missing) givenInflight.current.delete(id)
+      if (figures === null) {
+        // Leave the bars, and do not ask again until the next reload.
+        for (const id of missing) givenFailed.current.add(id)
+        return
+      }
+      const got = figures
+      for (const id of missing) givenFresh.current.add(id)
+      setGiven((prev) => ({ ...prev, ...got }))
+    })()
+  }, [pageRows])
+
+  // ── Changes ───────────────────────────────────────────────────────────────
+
+  /** Any change to what is listed starts a fresh page and drops the ticks. */
+  const change = React.useCallback((patch: Partial<ListState>) => {
+    setState((s) => ({ ...s, page: 0, ...patch }))
+    setTicked(EMPTY_TICKS)
+  }, [])
+
+  function pickChip(key: ChipKey) {
+    const next = chip === key ? "everyone" : key
+    change({ chip: next, sort: defaultSortFor(next) })
+  }
+
+  function pickFilter(s: FilterSuggestion) {
+    if (s.kind === "tag") change({ tagId: state.tagId === s.tagId ? null : s.tagId, ...(state.tagId === s.tagId ? {} : { q: "" }) })
+    else change({ owner: state.owner === s.owner ? null : s.owner, ...(state.owner === s.owner ? {} : { q: "" }) })
+  }
+
+  function goToPage(page: number) {
+    change({ page })
+    requestAnimationFrame(() => listBox.current?.scrollIntoView({ block: "nearest" }))
+  }
+
+  function sortBy(sort: SortKey) {
+    change({ sort })
+  }
+
+  function tick(id: string, on: boolean) {
+    setTicked((prev) => {
+      const next = new Set(prev)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  function tickAll(on: boolean) {
+    setTicked(on && result ? new Set(result.rows.map((r) => r.id)) : EMPTY_TICKS)
+  }
+
+  async function added(person: { id: string; name: string }) {
+    await reload()
+    setSelectedId(person.id)
+  }
+
+  // ── Not ready ─────────────────────────────────────────────────────────────
+
+  if (data === null || result === null || ctx === null) {
+    if (!failed) return <DonorsSkeleton />
+    return (
+      <div data-testid="donors-v2" className="mx-auto flex w-full max-w-[1208px] flex-col items-center gap-4 px-4 py-16 text-center text-ink md:px-10">
+        <p className="m-0 text-lg">Couldn&apos;t load this.</p>
+        <button type="button" onClick={retry} className={BTN_SECONDARY}>
+          Try again
+        </button>
+      </div>
+    )
+  }
+
+  // ── The page ──────────────────────────────────────────────────────────────
+
+  const chips = visibleChips({ meter: data.features.meter }).map((key) => ({
+    key,
+    label: CHIP_LABEL[key],
+    on: chip === key,
+    disabled: !standingOk && NEEDS_STANDING.includes(key),
+  }))
+
+  const filters: Array<{ suggestion: FilterSuggestion; on: boolean }> = []
+  if (tagId !== null) {
+    const tag = data.tags.find((t) => t.id === tagId)
+    if (tag) filters.push({ suggestion: { kind: "tag", tagId, label: `Tagged ${tag.name}` }, on: true })
+  }
+  if (state.owner !== null) {
+    filters.push({ suggestion: { kind: "owner", owner: state.owner, label: ownerPillLabel(state.owner, data) }, on: true })
+  }
+  for (const s of suggestFilters(state.q, data.tags, data.owners, data.viewerId)) {
+    const already = s.kind === "tag" ? s.tagId === tagId : s.owner === state.owner
+    if (!already) filters.push({ suggestion: s, on: false })
+  }
+
+  const effectiveId = selectedId ?? (wide ? (result.rows[0]?.id ?? null) : null)
+  const selectedRow = effectiveId === null ? null : (data.rows.find((r) => r.id === effectiveId) ?? null)
+  const standLabel = selectedRow && standingOk ? STAND_LABEL[standOf(selectedRow, ctx)] : null
+  const reloadKey = listVersion + quickLog.version
+  const typed = state.q.trim()
+  const tickedRows = result.rows.filter((r) => ticked.has(r.id))
+
+  const preview =
+    effectiveId === null ? null : (
+      <DonorPreview
+        donorId={effectiveId}
+        row={selectedRow}
+        standLabel={standLabel}
+        meterOn={meterOn}
+        canLog={data.features.quickLog}
+        reloadKey={reloadKey}
+      />
+    )
+
+  let listBody: React.ReactNode
+  if (data.rows.length === 0) {
+    listBody = (
+      <div data-testid="donors-empty" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
+        <p className="m-0 text-lg font-semibold">No one here yet.</p>
+        <p className="m-0 max-w-[44ch] text-ink-2">Add a person, or connect QuickBooks and they arrive on their own.</p>
+        <button type="button" onClick={() => setAdding(true)} className={BTN_SECONDARY}>
+          <Plus aria-hidden="true" size={18} strokeWidth={1.75} />
+          Add a person
+        </button>
+      </div>
+    )
+  } else if (loadingTag) {
+    listBody = <ListLoading />
+  } else if (result.total === 0) {
+    listBody = (
+      <div data-testid="donors-empty" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
+        <p className="m-0 text-lg font-semibold">No one here matches that.</p>
+        <p className="m-0 max-w-[44ch] text-ink-2">Try a shorter name, or pick one of the suggestions above.</p>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setState({ ...DEFAULT_LIST_STATE })
+              setTicked(EMPTY_TICKS)
+            }}
+            className={BTN_SECONDARY}
+          >
+            Show everyone
+          </button>
+          {typed !== "" && (
+            <button type="button" onClick={() => openWithMessage(typed)} className={BTN_TEXT}>
+              Ask Scout: “{typed}”
+            </button>
+          )}
+        </div>
+      </div>
+    )
+  } else {
+    listBody = (
+      <>
+        <DonorsTable
+          rows={result.rows}
+          ctx={ctx}
+          standingOk={standingOk}
+          meterOn={meterOn}
+          given={given}
+          owners={data.owners}
+          viewerId={data.viewerId}
+          today={data.today}
+          sort={state.sort}
+          onSort={sortBy}
+          selectedId={effectiveId}
+          onSelect={setSelectedId}
+          ticked={ticked}
+          onTick={tick}
+          onTickAll={tickAll}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3.5 text-ink-2 tabular-nums">
+          <p data-testid="showing-line" aria-live="polite" className="m-0">
+            {showingLine({ from: result.from, to: result.to, total: result.total, orgTotal: data.rows.length })}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              data-testid="page-prev"
+              disabled={result.page <= 0}
+              onClick={() => goToPage(result.page - 1)}
+              className={BTN_SECONDARY}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              data-testid="page-next"
+              disabled={result.to >= result.total}
+              onClick={() => goToPage(result.page + 1)}
+              className={BTN_SECONDARY}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <div data-testid="donors-v2" className={COLUMN}>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h1 className="m-0 text-[28px]/[36px] font-bold tracking-[-0.025em] text-ink md:text-[32px]/[40px]">Donors</h1>
+          <p data-testid="donors-count" className="m-0 text-ink-2 tabular-nums">
+            {peopleCount(data.rows.length)}
+          </p>
+        </div>
+        <button type="button" data-testid="add-person" onClick={() => setAdding(true)} className={BTN_SECONDARY}>
+          <Plus aria-hidden="true" size={18} strokeWidth={1.75} />
+          Add a person
+        </button>
+      </header>
+
+      <section aria-label="Find people">
+        <ShowMe
+          q={state.q}
+          onQ={(q) => change({ q })}
+          chips={chips}
+          onChip={pickChip}
+          filters={filters}
+          onFilter={pickFilter}
+        />
+      </section>
+
+      <div className="flex items-start gap-6">
+        <section aria-label="People" className="flex min-w-0 flex-1 flex-col gap-3">
+          {!standingOk && (
+            <div className="flex flex-wrap items-center gap-x-2">
+              <p className="m-0 text-ink-2">Couldn&apos;t work out where people stand.</p>
+              <button type="button" onClick={retry} className={BTN_TEXT}>
+                Try again
+              </button>
+            </div>
+          )}
+          {tickedRows.length > 0 && (
+            <BulkBar
+              selected={tickedRows}
+              tags={data.tags}
+              owners={data.owners}
+              viewerId={data.viewerId}
+              today={data.today}
+              onClear={() => setTicked(EMPTY_TICKS)}
+              onChanged={() => {
+                setTicked(EMPTY_TICKS)
+                void reload()
+              }}
+            />
+          )}
+          <div ref={listBox} className="min-w-0 overflow-hidden rounded-[20px] border border-border">
+            {listBody}
+          </div>
+        </section>
+        {wide && preview && <div className="sticky top-6 w-[320px] shrink-0">{preview}</div>}
+      </div>
+
+      {!wide && (
+        <Sheet
+          open={selectedId !== null}
+          onOpenChange={(open) => {
+            if (!open) setSelectedId(null)
+          }}
+        >
+          <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
+            <SheetTitle className="sr-only">{selectedRow?.name ?? "Selected person"}</SheetTitle>
+            <SheetDescription className="sr-only">A preview of the selected person.</SheetDescription>
+            <div className="p-4">{preview}</div>
+          </SheetContent>
+        </Sheet>
+      )}
+
+      <AddPersonDialog open={adding} onOpenChange={setAdding} onAdded={(person) => void added(person)} />
+    </div>
+  )
+}

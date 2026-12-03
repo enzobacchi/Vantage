@@ -1,0 +1,69 @@
+"use client"
+
+import type { ChipKey, FilterSuggestion } from "@/lib/donors-list/types"
+
+const PILL =
+  "relative inline-flex min-h-10 cursor-pointer items-center rounded-full border-[1.5px] px-4 text-[15px] font-semibold transition-colors duration-150 ease-out after:absolute after:inset-x-0 after:-inset-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+const OFF = "border-border-strong bg-background text-ink hover:bg-surface-2"
+const ON = "border-indigo bg-indigo-soft text-indigo-text"
+
+export interface ShowMeProps {
+  q: string
+  onQ: (q: string) => void
+  chips: Array<{ key: ChipKey; label: string; on: boolean; disabled: boolean }>
+  onChip: (key: ChipKey) => void
+  filters: Array<{ suggestion: FilterSuggestion; on: boolean }>
+  onFilter: (s: FilterSuggestion) => void
+}
+
+/** The "Show me" box and the suggestions under it. */
+export function ShowMe({ q, onQ, chips, onChip, filters, onFilter }: ShowMeProps) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex h-[52px] w-full max-w-[720px] items-center gap-3 rounded-2xl border-[1.5px] border-border-strong bg-background px-[18px] transition-colors duration-150 ease-out focus-within:border-indigo motion-reduce:transition-none">
+        <label htmlFor="donors-show-me" className="shrink-0 font-semibold text-ink">
+          Show me
+        </label>
+        <input
+          id="donors-show-me"
+          data-testid="showme-input"
+          type="text"
+          value={q}
+          onChange={(e) => onQ(e.target.value)}
+          placeholder="a name, or a kind of person"
+          maxLength={100}
+          autoComplete="off"
+          className="h-11 min-w-0 flex-1 border-0 bg-transparent text-ink outline-none placeholder:text-ink-3"
+        />
+      </div>
+      <div role="group" aria-label="Suggestions" className="flex flex-wrap gap-2">
+        {chips.map((chip) => (
+          <button
+            key={chip.key}
+            type="button"
+            data-testid={`chip-${chip.key}`}
+            aria-pressed={chip.on}
+            disabled={chip.disabled}
+            title={chip.disabled ? "Couldn't load this." : undefined}
+            onClick={() => onChip(chip.key)}
+            className={`${PILL} ${chip.on ? ON : OFF}`}
+          >
+            {chip.label}
+          </button>
+        ))}
+        {filters.map(({ suggestion, on }) => (
+          <button
+            key={suggestion.kind === "tag" ? `tag:${suggestion.tagId}` : `owner:${suggestion.owner}`}
+            type="button"
+            data-testid="filter-suggestion"
+            aria-pressed={on}
+            onClick={() => onFilter(suggestion)}
+            className={`${PILL} ${on ? ON : OFF}`}
+          >
+            {suggestion.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}

@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import type { ProfileDonor } from "@/lib/donor-profile/types"
 
-const INPUT =
+export const INPUT =
   "h-11 w-full rounded-xl border border-border-strong bg-background px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
 
 interface EditDonorDialogProps {
@@ -62,7 +62,7 @@ function initial(donor: ProfileDonor) {
 
 type Form = ReturnType<typeof initial>
 
-function Field({
+export function Field({
   id,
   label,
   children,

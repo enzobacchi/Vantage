@@ -1,7 +1,6 @@
-import { mkdirSync } from "node:fs"
-
 import { expect, test, type Page } from "@playwright/test"
-import { createClient } from "@supabase/supabase-js"
+
+import { ensureReviewDir, loaded, main, reviewShot, sampleOrgId, setFeature, setup, sidebar } from "./v2-helpers"
 
 /**
  * Experience v2: the new frame (sidebar, top bar, capture dialog) behind the
@@ -13,35 +12,18 @@ import { createClient } from "@supabase/supabase-js"
 const DONOR = "Vanessa Sorensen"
 const SENTENCE = "Coffee with someone who is not a donor, check in two weeks"
 const PLACEHOLDER = "Tell Scout what happened, or ask anything"
-const REVIEW_DIR = "e2e/.v2-review" // not .results: Playwright empties that folder on every run
 
-const admin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://unset",
-  process.env.SUPABASE_SERVICE_ROLE_KEY ?? "",
-  { auth: { persistSession: false } }
-)
 let orgId = ""
 
-async function setFeature(key: string, enabled: boolean) {
-  const { error } = await admin
-    .from("org_features")
-    .upsert({ org_id: orgId, feature_key: key, enabled }, { onConflict: "org_id,feature_key" })
-  if (error) throw new Error(error.message)
-}
-
 test.beforeAll(async () => {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://unset"
-  if (!["127.0.0.1", "localhost"].includes(new URL(url).hostname)) throw new Error("Local Supabase stack only")
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
-  if (!org) throw new Error("Sample org not seeded")
-  orgId = org.id
-  await setFeature("experience_v2", true)
-  await setFeature("quick_log", true)
-  mkdirSync(REVIEW_DIR, { recursive: true })
+  orgId = await sampleOrgId()
+  await setFeature(orgId, "experience_v2", true)
+  await setFeature(orgId, "quick_log", true)
+  ensureReviewDir()
 })
 
 test.afterAll(async () => {
-  await setFeature("experience_v2", false) // quick_log stays on, as the other suites expect
+  await setFeature(orgId, "experience_v2", false) // quick_log stays on, as the other suites expect
 })
 
 test.beforeEach(async ({ page }) => {
@@ -54,18 +36,9 @@ test.beforeEach(async ({ page }) => {
   )
 })
 
-const sidebar = (page: Page) => page.locator('[data-slot="sidebar-container"]')
-const main = (page: Page) => page.getByRole("navigation", { name: "Main" })
-const setup = (page: Page) => page.getByRole("navigation", { name: "Setup" })
 const bar = (page: Page) => page.getByRole("button", { name: PLACEHOLDER })
 const capture = (page: Page) => page.getByRole("dialog").filter({ has: page.getByPlaceholder(PLACEHOLDER) })
 const scout = (page: Page) => page.getByRole("dialog", { name: "Scout, the Vantage Agent" })
-
-/** Opens a page and waits for it to finish loading (see shell-navigation.e2e.ts for why). */
-async function loaded(page: Page, path: string) {
-  await page.goto(path)
-  await page.waitForLoadState("networkidle")
-}
 
 async function openCapture(page: Page) {
   await expect(async () => {
@@ -206,13 +179,13 @@ for (const scheme of ["light", "dark"] as const) {
       ]
       for (const [name, path] of shots) {
         await loaded(page, path)
-        await page.screenshot({ path: `${REVIEW_DIR}/${name}-${scheme}-1440.png` })
+        await reviewShot(page, `${name}-${scheme}-1440`)
       }
       await loaded(page, "/dashboard")
       await openCapture(page)
       await page.getByPlaceholder(PLACEHOLDER).fill("Vanessa")
       await expect(capture(page).getByRole("option", { name: /Vanessa/ }).first()).toBeVisible()
-      await page.screenshot({ path: `${REVIEW_DIR}/capture-${scheme}-1440.png` })
+      await reviewShot(page, `capture-${scheme}-1440`)
     })
 
     test(`phone ${scheme}`, async ({ page }) => {
@@ -220,7 +193,7 @@ for (const scheme of ["light", "dark"] as const) {
       await page.addInitScript((theme) => window.localStorage.setItem("theme", theme), scheme)
       await page.clock.setFixedTime(new Date("2026-11-01T12:00:00Z"))
       await loaded(page, "/dashboard")
-      await page.screenshot({ path: `${REVIEW_DIR}/home-${scheme}-390.png` })
+      await reviewShot(page, `home-${scheme}-390`)
     })
   })
 }
@@ -228,7 +201,7 @@ for (const scheme of ["light", "dark"] as const) {
 /* ───────── Switch off: v1 is back ───────── */
 
 test("with the switch off, the v1 frame is back and the page has no v2 mark", async ({ page }) => {
-  await setFeature("experience_v2", false)
+  await setFeature(orgId, "experience_v2", false)
   await loaded(page, "/dashboard")
   await expect(page.locator('header:has([data-slot="sidebar-trigger"])').getByRole("button", { name: /Search/ })).toBeVisible()
   await expect(page.locator("html")).not.toHaveAttribute("data-ui", /.*/)

@@ -172,9 +172,10 @@ export function CommandMenu() {
 
   const goToDonor = React.useCallback(
     (id: string) => {
-      run(() => openDonor(id))
+      // v2: straight to the profile. v1: the donors list with that donor's side sheet open.
+      run(() => (v2 ? router.push(`/dashboard/donors/${id}`) : openDonor(id)))
     },
-    [run, openDonor]
+    [run, openDonor, v2, router]
   )
 
   // v2: the queued Enter does what Enter would do now: the first donor, or the sentence to Scout.

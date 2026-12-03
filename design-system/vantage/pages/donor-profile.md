@@ -65,7 +65,7 @@ Nothing is on screen that is not real. These wait for the feature behind them:
 - "Thank-you sent" beyond the gift's own thanked date.
 - The capture bar's "…with Vanessa" hint, menu badges and sentence capture.
 
-Not carried over from the v1 profile: the health score card (it stays on v1, the donors list and Scout's chat), the year-to-date, this-month and average tiles, and the gift table (it is the Gifts filter now).
+Not carried over from the v1 profile: the health score card (it stays on v1 and Scout's chat; the v2 donors list does not show it), the year-to-date, this-month and average tiles, and the gift table (it is the Gifts filter now).
 
 ## Where this departs from the ui-ux-pro-max recommendation
 

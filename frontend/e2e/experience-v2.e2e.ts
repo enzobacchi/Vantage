@@ -103,15 +103,21 @@ test("the capture bar is on every screen and opens the dialog by click and by ke
   await expect(page.getByPlaceholder(PLACEHOLDER)).toBeFocused()
 })
 
-test("a wide table scrolls inside the content column, not the page", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 })
-  await loaded(page, "/dashboard?view=donor-crm")
-  await expect(page.getByRole("columnheader", { name: "Lifetime Amount" })).toBeVisible()
-  const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
-  expect(widths[0]).toBe(widths[1])
-})
+// A v1 screen inside the v2 frame (Giving), and the v2 donors list.
+for (const [path, header] of [
+  ["/dashboard?view=donations", "Campaign"],
+  ["/dashboard?view=donor-crm", "Where they stand"],
+] as const) {
+  test(`a wide table scrolls inside the content column, not the page: ${path}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await loaded(page, path)
+    await expect(page.getByRole("columnheader", { name: header })).toBeVisible()
+    const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth])
+    expect(widths[0]).toBe(widths[1])
+  })
+}
 
-test("typing a donor's name finds them and Enter opens them", async ({ page }) => {
+test("typing a donor's name finds them and Enter opens their profile", async ({ page }) => {
   await loaded(page, "/dashboard")
   await openCapture(page)
   await page.getByPlaceholder(PLACEHOLDER).fill(DONOR)
@@ -123,7 +129,8 @@ test("typing a donor's name finds them and Enter opens them", async ({ page }) =
     .first()
   await expect(firstDonor).toHaveAttribute("aria-selected", "true")
   await page.keyboard.press("Enter")
-  await expect(page.getByRole("dialog", { name: DONOR })).toBeVisible()
+  await expect(page).toHaveURL(/\/dashboard\/donors\/[0-9a-f-]{36}$/)
+  await expect(page.getByTestId("profile-v2").getByRole("heading", { level: 1 })).toHaveText(DONOR)
 })
 
 test("Enter pressed before the lookup answers is kept, and sends the sentence to Scout when it does", async ({ page }) => {

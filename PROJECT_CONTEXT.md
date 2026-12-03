@@ -151,8 +151,8 @@ Verified absent from the codebase. Not current stack — do not describe these a
 - [x] v2 tokens, fonts, menu and capture bar behind the switch (the frame only: existing screens keep their v1 layouts inside it; Campaigns, Grants and Mailings stay out of the menu until built; no menu badges, phone bottom bar, sentence or voice capture yet. See `CLAUDE.md` → Experience v2 for how it is scoped and how to turn it on for an organisation)
 - [x] v2 Home (2026-12-02; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/home.md`)
 - [ ] v2 Home: add the setup checklist before turning `experience_v2` on for a brand-new organisation
-- [x] v2 donor profile (2026-12-03; built on branch `claude/v2-slice-4b-donor-profile`, not yet merged or deployed; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donor-profile.md`)
-- [ ] v2 donors list
+- [x] v2 donor profile (2026-12-03; merged and deployed that day, PR #34; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donor-profile.md`)
+- [x] v2 donors list (2026-12-03; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donors.md`)
 - [ ] Giving inbox: review and approve arrived gifts with suggested tags and duplicate checks (needs a schema change)
 - [ ] Major gifts view (ready to ask, pipeline, portfolio by fundraiser)
 - [ ] Campaign goals (see `docs/plans/2026-11-campaign-goal-view.md`), grants, drafted thank-yous with approval

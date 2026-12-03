@@ -8,7 +8,7 @@ export function DonorsSkeleton() {
     <div
       data-testid="donors-v2"
       aria-busy="true"
-      className="mx-auto flex w-full min-w-0 max-w-[1208px] flex-col gap-7 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
+      className="mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-7 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
     >
       <span className="sr-only">Loading donors</span>
       <div className="flex flex-col gap-2">

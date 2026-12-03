@@ -6,6 +6,7 @@ import { longDate, money, monthAndYear, shortDate, withArticle } from "@/lib/don
 import { touchpointLabel } from "@/lib/home/derive"
 import { addDays, addMonths, localDate, monthName } from "@/lib/home/week"
 import { logTouchpoint, loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
+import { loadExportRows, loadGivenThisYear, loadTagMembers } from "@/lib/donors-list/service"
 import { pointsForKind } from "@/lib/meter/rules"
 import { setMeterCapacity } from "@/lib/meter/service"
 
@@ -40,6 +41,9 @@ const ADDED = `${ADDED_FIRST} ${ADDED_LAST}`
 const NOTE = `${PREFIX} remember the garden`
 const FEATURE_KEYS = ["experience_v2", "touchpoint_meter", "quick_log"] as const
 const LIST_URL = "/dashboard?view=donor-crm"
+/** The preview sits beside the list from 1600px wide; below that it opens as a sheet. */
+const BESIDE = 1680
+const WIDTHS = [BESIDE, 1440, 1280, 1024, 768, 375]
 const CSV_HEADER =
   "ID,External ID,Name,Email,State,Billing Address,Total Giving,Last Donation Date,Last Donation Amount,Notes"
 
@@ -151,6 +155,7 @@ let textPoints = 0
 let textLabel = ""
 let emailLabel = ""
 const ids: Partial<Record<Key, string>> & { elsewhere?: string } = {}
+let elsewhereTagId = ""
 /** Every donor id this file created, so afterAll can remove them even if a name changed. */
 const created = new Set<string>()
 const priorFeatures = new Map<string, boolean | null>()
@@ -385,8 +390,14 @@ test.beforeAll(async () => {
     )
     const tag = await admin.from("tags").insert({ organization_id: otherOrgId, name: ELSEWHERE_TAG }).select("id").single()
     if (tag.error || !tag.data) throw new Error(`tags (other org): ${tag.error?.message}`)
-    const link = await admin.from("donor_tags").insert({ donor_id: ids.elsewhere, tag_id: (tag.data as { id: string }).id })
+    elsewhereTagId = (tag.data as { id: string }).id
+    const link = await admin.from("donor_tags").insert({ donor_id: ids.elsewhere, tag_id: elsewhereTagId })
     if (link.error) throw new Error(`donor_tags (other org): ${link.error.message}`)
+    // A gift this year, so "given this year" has something to leak.
+    const gift = await admin
+      .from("donations")
+      .insert({ org_id: otherOrgId, donor_id: ids.elsewhere, amount: 999, date: TODAY })
+    if (gift.error) throw new Error(`donations (other org): ${gift.error.message}`)
   }
 })
 
@@ -422,7 +433,7 @@ const filterPill = (page: Page, label: string) => page.getByTestId("filter-sugge
 const scout = (page: Page) => page.getByRole("dialog", { name: "Scout, the Vantage Agent" })
 const headerOf = (button: Locator) => button.locator("xpath=ancestor::th[1]")
 
-async function openList(page: Page, width = 1440, url = LIST_URL) {
+async function openList(page: Page, width = BESIDE, url = LIST_URL) {
   await page.setViewportSize({ width, height: 900 })
   await page.goto(url)
   await expect(list(page)).toBeVisible()
@@ -464,7 +475,7 @@ test("the v2 list: one Donors heading, the organisation's count, no sideways scr
   await expect(page.locator("h1:visible")).toHaveText("Donors")
   await expect(rows(page).first()).toBeVisible()
 
-  for (const width of [375, 768, 1024, 1280, 1440]) {
+  for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 })
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), {
@@ -716,7 +727,10 @@ test("preview beside the list: first row on arrival, follows the selection, Scou
   await expect(preview(page).getByTestId("preview-name")).toHaveText(firstName)
 
   await narrow(page, PREFIX)
+  // The words are applied a moment after typing: read the second name only once they have been.
+  await expect(rows(page).first().getByTestId("row-name")).toContainText(PREFIX)
   const second = rows(page).nth(1)
+  await expect(second.getByTestId("row-name")).toContainText(PREFIX)
   const secondName = (await second.getByTestId("row-name").textContent()) ?? ""
   await second.click()
   await expect(second).toHaveAttribute("data-selected", "true")
@@ -784,8 +798,8 @@ test("Open profile leads to the profile, and Back returns to the same words and 
   await expect(rowOf(page, nameOf("slipDate"))).toHaveCount(1)
 })
 
-test("below 1280 wide: no preview until a row is pressed, then a sheet that Escape closes", async ({ page }) => {
-  await openList(page, 1024)
+test("below 1600 wide: no preview until a row is pressed, then a sheet that Escape closes", async ({ page }) => {
+  await openList(page, 1440)
   await expect(rows(page).first()).toBeVisible()
   await expect(preview(page)).toHaveCount(0)
   await expect(page.locator('[data-testid="donor-row"][data-selected="true"]')).toHaveCount(0)
@@ -827,15 +841,31 @@ test("keyboard: Tab to a row's name and Enter selects it; Space on a tick-box ti
 /* ───────── 9. Arriving with ?donorId= ───────── */
 
 test("arriving with ?donorId= opens that person's preview and clears the address", async ({ page }) => {
-  await openList(page, 1440, `${LIST_URL}&donorId=${idOf("giving")}`)
+  await openList(page, BESIDE, `${LIST_URL}&donorId=${idOf("giving")}`)
   await expect(preview(page).getByTestId("preview-name")).toHaveText(nameOf("giving"))
   await expect(page).not.toHaveURL(/donorId=/)
+  await expect(preview(page).getByTestId("preview-open")).toHaveAttribute("href", `/dashboard/donors/${idOf("giving")}`)
 
   await openList(page, 768, `${LIST_URL}&donorId=${idOf("giving")}`)
   const sheet = page.getByRole("dialog", { name: nameOf("giving") })
   await expect(sheet).toBeVisible()
   await expect(sheet.getByTestId("preview-name")).toHaveText(nameOf("giving"))
   await expect(page).not.toHaveURL(/donorId=/)
+})
+
+test("arriving with a donorId that is not an id selects no one from it and clears the address", async ({ page }) => {
+  await openList(page, BESIDE, `${LIST_URL}&donorId=${encodeURIComponent("../../settings")}`)
+  await expect(page).not.toHaveURL(/donorId=/)
+  // Beside the list the first row is the selection, as on any arrival; the link is that person's.
+  const first = rows(page).first()
+  await expect(first).toHaveAttribute("data-selected", "true")
+  await expect(preview(page).getByTestId("preview-name")).toHaveText((await first.getByTestId("row-name").textContent()) ?? "")
+  await expect(preview(page).getByTestId("preview-open")).toHaveAttribute("href", /^\/dashboard\/donors\/[0-9a-f-]{36}$/)
+
+  await openList(page, 1024, `${LIST_URL}&donorId=${encodeURIComponent("../../settings")}`)
+  await expect(page).not.toHaveURL(/donorId=/)
+  await expect(rows(page).first()).toBeVisible()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
 })
 
 test("the search window (Cmd+K) opens a donor's profile directly", async ({ page }) => {
@@ -1016,6 +1046,34 @@ test("Add a person: a name is required; a new person is saved, confirmed and sel
   await expect(preview(page).getByTestId("preview-name")).toHaveText(ADDED)
 })
 
+test("Add a person: at the plan's donor limit the window says so and nothing is saved", async ({ page }) => {
+  // The 500-donor plan, for this test only. Needs an organisation already at or past 500.
+  const before = await orgDonorCount()
+  test.skip(before < 500, `the sample organisation holds ${before} donors; the smallest plan allows 500`)
+  const { data: sub, error: subError } = await admin.from("subscriptions").select("plan_id").eq("org_id", orgId).single()
+  if (subError || !sub) throw new Error(`subscriptions: ${subError?.message}`)
+  const priorPlan = (sub as { plan_id: string }).plan_id
+  const setPlan = async (plan: string) => {
+    const { error } = await admin.from("subscriptions").update({ plan_id: plan }).eq("org_id", orgId)
+    if (error) throw new Error(`subscriptions: ${error.message}`)
+  }
+  await setPlan("essentials")
+  try {
+    await openList(page)
+    await page.getByTestId("add-person").click()
+    const dialog = page.getByRole("dialog", { name: "Add a person" })
+    await dialog.getByLabel("First name", { exact: true }).fill(PREFIX)
+    await dialog.getByLabel("Last name", { exact: true }).fill("Overlimit")
+    await dialog.getByTestId("add-person-submit").click()
+    await expect(dialog.getByRole("alert")).toHaveText("You've reached your plan's donor limit. Upgrade the plan to add more.")
+    await expect(dialog.getByRole("link", { name: "Open billing" })).toHaveAttribute("href", "/settings?tab=billing")
+    await expect(dialog).toBeVisible()
+    expect(await orgDonorCount()).toBe(before)
+  } finally {
+    await setPlan(priorPlan)
+  }
+})
+
 /* ───────── 12. Quick log ───────── */
 
 test("logging a touchpoint from the preview refreshes the preview and the row's meter", async ({ page }) => {
@@ -1041,6 +1099,17 @@ test("logging a touchpoint from the preview refreshes the preview and the row's 
   await expect(rowOf(page, name).getByTestId("row-meter")).toContainText(`${textPoints} of`)
 })
 
+test("with the quick log switched off the preview has no Log a touchpoint button", async ({ page }) => {
+  await withFeatureOff("quick_log", async () => {
+    await openList(page)
+    await narrow(page, nameOf("preview"))
+    await rowOf(page, nameOf("preview")).getByTestId("row-name").click()
+    await expect(preview(page).getByTestId("preview-name")).toHaveText(nameOf("preview"))
+    await expect(preview(page).getByTestId("preview-open")).toBeVisible()
+    await expect(preview(page).getByTestId("preview-log")).toHaveCount(0)
+  })
+})
+
 /* ───────── 13. Organisation scoping ───────── */
 
 test("another organisation's donor and tag never show: not by address, not by name, not in the count", async ({ page }) => {
@@ -1048,10 +1117,35 @@ test("another organisation's donor and tag never show: not by address, not by na
   if (!elsewhereId) throw new Error("Other organisation's donor was not created")
 
   // By address: the list ignores an id it does not hold and the address is cleaned.
-  await openList(page, 1440, `${LIST_URL}&donorId=${elsewhereId}`)
+  // The reads behind the page, asked directly for the other organisation's ids.
+  const given = await loadGivenThisYear(admin, orgId, [elsewhereId], TODAY)
+  expect(given[elsewhereId]).toBe(0)
+  expect((await loadGivenThisYear(admin, otherOrgId, [elsewhereId], TODAY))[elsewhereId]).toBe(999)
+  expect(await loadTagMembers(admin, orgId, elsewhereTagId)).toBeNull()
+  expect(await loadExportRows(admin, orgId, [elsewhereId])).toEqual([])
+  // This organisation's tag put on their donor by mistake: still not listed.
+  const ownTagId = tagId
+  const stray = await admin.from("donor_tags").insert({ donor_id: elsewhereId, tag_id: ownTagId })
+  if (stray.error) throw new Error(`donor_tags: ${stray.error.message}`)
+  try {
+    const members = await loadTagMembers(admin, orgId, ownTagId)
+    expect(members).not.toBeNull()
+    expect(members ?? []).not.toContain(elsewhereId)
+    expect(members ?? []).toContain(idOf("tagged"))
+  } finally {
+    await admin.from("donor_tags").delete().eq("donor_id", elsewhereId).eq("tag_id", ownTagId)
+  }
+
+  // By address: the page shows its own first person or says it could not find the one asked
+  // for (which of the two depends on whether the list or the address is read first), never theirs.
+  await openList(page, BESIDE, `${LIST_URL}&donorId=${elsewhereId}`)
   await expect(rows(page).first()).toBeVisible()
   await expect(page).not.toHaveURL(/donorId=/)
-  await expect(preview(page).getByTestId("preview-name")).not.toHaveText(ELSEWHERE)
+  const ownFirst = (await rows(page).first().getByTestId("row-name").textContent()) ?? ""
+  await expect(preview(page)).toContainText(
+    new RegExp(`${ownFirst.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}|We couldn't find this person\\.`)
+  )
+  await expect(page.locator(`a[href*="${elsewhereId}"]`)).toHaveCount(0)
   await expect(page.locator("body")).not.toContainText(ELSEWHERE)
 
   // Asked for once the list is in (the router passes a history entry to useSearchParams):
@@ -1103,6 +1197,11 @@ async function growToContent(page: Page, width: number) {
   }
 }
 
+/** Sheets and windows slide or fade in: wait for that to finish before a screenshot. */
+async function settled(dialog: Locator) {
+  await dialog.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)))
+}
+
 async function shotList(page: Page, name: string, width: number) {
   await openList(page, width)
   await expect(rows(page).first()).toBeVisible()
@@ -1114,9 +1213,9 @@ async function shotList(page: Page, name: string, width: number) {
 test.describe("review screenshots, light", () => {
   test.use({ colorScheme: "light" })
 
-  test("the list at five widths, ticked, the sheet, empty and Add a person", async ({ page }) => {
+  test("the list at six widths, ticked, the sheet, empty and Add a person", async ({ page }) => {
     test.setTimeout(240_000)
-    for (const width of [1440, 1280, 1024, 768, 375]) await shotList(page, `donors-light-${width}`, width)
+    for (const width of WIDTHS) await shotList(page, `donors-list-light-${width}`, width)
 
     await openList(page, 1440)
     await narrow(page, PREFIX)
@@ -1129,7 +1228,15 @@ test.describe("review screenshots, light", () => {
     await narrow(page, nameOf("preview"))
     await rowOf(page, nameOf("preview")).getByTestId("row-name").click()
     await expect(page.getByRole("dialog").getByTestId("preview-scout")).toBeVisible()
+    await settled(page.getByRole("dialog"))
     await reviewShot(page, "donors-sheet-768")
+
+    await openList(page, 1440)
+    await narrow(page, nameOf("preview"))
+    await rowOf(page, nameOf("preview")).getByTestId("row-name").click()
+    await expect(page.getByRole("dialog").getByTestId("preview-scout")).toBeVisible()
+    await settled(page.getByRole("dialog"))
+    await reviewShot(page, "donors-sheet-1440")
 
     await openList(page, 1440)
     await narrow(page, "zz5qqxv")
@@ -1139,6 +1246,7 @@ test.describe("review screenshots, light", () => {
     await openList(page, 1440)
     await page.getByTestId("add-person").click()
     await expect(page.getByRole("dialog", { name: "Add a person" })).toBeVisible()
+    await settled(page.getByRole("dialog", { name: "Add a person" }))
     await reviewShot(page, "donors-add-person-1440")
     await page.keyboard.press("Escape")
   })
@@ -1147,9 +1255,23 @@ test.describe("review screenshots, light", () => {
 test.describe("review screenshots, dark", () => {
   test.use({ colorScheme: "dark" })
 
-  test("the list at 1440 and 375", async ({ page }) => {
-    test.setTimeout(120_000)
+  test("the list at six widths, and the sheet at two", async ({ page }) => {
+    test.setTimeout(240_000)
     await page.addInitScript(() => window.localStorage.setItem("theme", "dark"))
-    for (const width of [1440, 375]) await shotList(page, `donors-dark-${width}`, width)
+    for (const width of WIDTHS) await shotList(page, `donors-list-dark-${width}`, width)
+
+    await openList(page, 768)
+    await narrow(page, nameOf("preview"))
+    await rowOf(page, nameOf("preview")).getByTestId("row-name").click()
+    await expect(page.getByRole("dialog").getByTestId("preview-scout")).toBeVisible()
+    await settled(page.getByRole("dialog"))
+    await reviewShot(page, "donors-sheet-dark-768")
+
+    await openList(page, 1440)
+    await narrow(page, nameOf("preview"))
+    await rowOf(page, nameOf("preview")).getByTestId("row-name").click()
+    await expect(page.getByRole("dialog").getByTestId("preview-scout")).toBeVisible()
+    await settled(page.getByRole("dialog"))
+    await reviewShot(page, "donors-sheet-dark-1440")
   })
 })

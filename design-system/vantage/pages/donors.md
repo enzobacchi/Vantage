@@ -13,8 +13,8 @@ Show me a kind of person. The page finds people by plain words and a few suggest
 1. **Header** — "Donors", then the count: "3,012 people and organisations" ("1 person or organisation"). Button: Add a person (secondary).
 2. **Show me** — a box labelled "Show me" with the placeholder "a name, or a kind of person", and a row of suggestions: Everyone · Gave last year, not yet this year · First gift this month · Ready or close to an ask · Slipping away. One suggestion is on at a time; typed words narrow within it.
 3. **List** — a ruled table inside one hairline box: tick-box · Person (initials, name, town) · Given this year · Last gift · Meter · Where they stand · Owner. Fifty at a time, with "Showing 1–50 of 180" and Previous / Next under it. When narrowed, the line adds the whole: "Showing 1–50 of 180 (3,012 in all)".
-4. **Action bar** — only while someone is ticked, above the list: "3 selected", Add tag, Remove tag, Assign, Export, Send email (when email is on), Merge (exactly two ticked), Delete, Clear.
-5. **Preview** — the selected person: initials, name, "town · label"; one Scout line; the meter; Things to remember (the first three the profile shows: the donor record's own note, then the newest saved notes); Last touchpoints (the three newest: what · when · who). Buttons: **Open profile** (the page's one filled button), Log a touchpoint (needs `quick_log`), Write (the email window, or a mail link when email is off; shown when there is an address).
+4. **Action bar** — only while someone is ticked, above the list: "3 selected", Add tag, Remove tag, Assign, Export, Send email (when email is on), Merge (exactly two ticked), Delete, Clear. Export has the same columns and order as v1's, except that text cells a spreadsheet would run as a formula (starting with `=`, `+`, `-`, `@`, tab or carriage return) get a leading single quote.
+5. **Preview** — the selected person: initials, name, "town · label"; one Scout line; the meter; Things to remember (the first three the profile shows: the donor record's own note, then the newest saved notes); Last touchpoints (the three newest: what · when · who). Buttons: **Open profile** (the page's one filled button), Log a touchpoint (needs `quick_log`), Write (the email window, or a mail link when email is off; shown when there is an address, and the mail link only when that address is a plain one with nothing a mail program would read as extra recipients or fields). Log a touchpoint and Write sit side by side where both fit on one line, and one above the other otherwise.
 
 ## Where they stand
 
@@ -71,12 +71,12 @@ Labels the system fills in ("Tagged Board", "Showing 1–50 of 180") are interfa
 - Owner: the team member's first name, "You" for the viewer, "No one yet" in `--ink-3` when unassigned.
 - Sorting: Person (A to Z, then Z to A) and Last gift (newest, then oldest), from the column headers, announced with `aria-sort`. The page opens on Last gift, newest first; people with no gift come last. "Ready or close" orders fullest first until a header is pressed.
 - Clicking a row, or pressing its name (a button), selects that person and shows the preview; the selected row is `--indigo-soft`. The name is not a link: Open profile is the way through. The first row is selected on arrival only when the preview is beside the list.
-- The preview sits beside the list from 1280px wide. Below that it opens as a sheet from the right (full width on a phone) when a person is selected.
+- The preview sits beside the list from 1600px wide, where the whole table still fits next to it. Below that the table takes the full width and the preview opens as a sheet from the right (full width on a phone) when a person is selected. The page is at most 1440px wide. (Owner's decision, 2026-12-03: on a laptop the table is whole rather than cut off by the preview.)
 - Tick-boxes are their own 44px targets and do not select the row. The header tick-box ticks the rows on screen. Ticks clear when the page, the words or the suggestion change. Fifty at most, which is what the bulk actions can take.
-- The table scrolls inside its own box below about 800px of room; the tick-box and Person columns stay pinned. The page itself never scrolls sideways.
+- The table is never narrower than 940px (792px without the Meter column). With less room than that it scrolls inside its own box, and the tick-box and Person columns stay pinned. The page itself never scrolls sideways. A long name wraps to two lines.
 - Assigning 50 people asks first. Delete and Merge always ask, name what will happen, and use `--red`.
 - Words, suggestion, sort and page are remembered for the browser tab, so Open profile then back returns to the same list.
-- A donor opened from another screen (pipeline, map, reports) arrives selected with the preview open. The search box (Cmd+K) opens the profile directly.
+- A donor opened from another screen (pipeline, map, reports) arrives selected with the preview open. The id in the address is used only when it has the shape of a donor id; anything else selects no one, and the address is cleaned either way. The search box (Cmd+K) opens the profile directly.
 
 ## States
 
@@ -84,7 +84,7 @@ Labels the system fills in ("Tagged Board", "Showing 1–50 of 180") are interfa
 - **Empty search**: "No one here matches that." / "Try a shorter name, or pick one of the suggestions above." with Show everyone and, when words were typed, Ask Scout: "{words}" (opens Scout with them).
 - **No donors at all**: "No one here yet." / "Add a person, or connect QuickBooks and they arrive on their own." with Add a person.
 - **Error**: the list fails on its own with "Couldn't load this." and Try again. If only the labels' figures fail, the list still shows and the label column and the suggestions that need them say so. The preview fails on its own.
-- **Saved**: every action confirms with a toast ("Tagged 3 people as Board", "Added Priya Nair") and the list reloads quietly. Adding a person selects them.
+- **Saved**: every action confirms with a toast ("Tagged 3 people as Board", "Added Priya Nair") and the list reloads quietly. Adding a person selects them. If that reload fails, a second toast says so: "Saved, but the list couldn't refresh. Reload the page to see it."
 - **After a touchpoint is logged or undone**, and when the page is returned to after a minute away, the list reloads quietly. A teammate's change shows on the next reload.
 
 ## Left out on purpose

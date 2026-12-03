@@ -70,6 +70,54 @@ describe("buildDonorCsv", () => {
   })
 })
 
+describe("formula guard", () => {
+  const nameCell = (name: string) => buildDonorCsv([row({ name })], []).split("\n")[1].split(",")[2]
+
+  it.each([
+    ["=", "=SUM(A1)"],
+    ["+", "+1"],
+    ["-", "-1"],
+    ["@", "@cmd"],
+    ["tab", "\tx"],
+    ["carriage return", "\rx"],
+  ])("prefixes a name starting with %s", (_label, name) => {
+    const csv = buildDonorCsv([row({ name })], [])
+    expect(csv).toContain(`'${name}`)
+    if (name.startsWith("\r")) expect(csv).toContain(`"'${name}"`)
+    else expect(nameCell(name)).toBe(`'${name}`)
+  })
+  it("guards first, then quotes", () => {
+    const csv = buildDonorCsv([row({ name: '=HYPERLINK("x","y")' })], [])
+    expect(csv).toContain(`,"'=HYPERLINK(""x"",""y"")",`)
+  })
+  it("guards a note starting with -", () => {
+    expect(buildDonorCsv([row({ notes: "-2 follow up" })], []).endsWith(",'-2 follow up")).toBe(true)
+  })
+  it("guards an email starting with +", () => {
+    expect(buildDonorCsv([row({ email: "+x@example.org" })], []).split("\n")[1]).toContain(",'+x@example.org,")
+  })
+  it("guards a custom field value starting with =", () => {
+    const csv = buildDonorCsv([row({ customFields: { k: "=1+1" } })], [{ key: "k", label: "K" }])
+    expect(csv.split("\n")[1].endsWith(",'=1+1")).toBe(true)
+  })
+  it("guards a custom field label starting with @", () => {
+    expect(buildDonorCsv([], [{ key: "k", label: "@Label" }]).split("\n")[0]).toBe(`${HEADER},'@Label`)
+  })
+  it("leaves a negative total giving and a negative last amount untouched", () => {
+    const line = buildDonorCsv([row({ totalLifetimeValue: -50, lastDonationAmount: -5 })], []).split("\n")[1]
+    expect(line).toBe("d1,QB-1,Dana Reyes,dana@example.org,FL,1 Main St,-50,2026-06-12,-5,Likes jazz")
+  })
+  it("leaves a value with the character not at the start untouched", () => {
+    expect(buildDonorCsv([row({ name: "a=b" })], []).split("\n")[1]).toContain(",a=b,")
+  })
+  it("only checks the first character: leading spaces then = is untouched", () => {
+    expect(buildDonorCsv([row({ name: "  =x" })], []).split("\n")[1]).toContain(",  =x,")
+  })
+  it("quotes a cell containing a carriage return", () => {
+    expect(buildDonorCsv([row({ notes: "a\rb" })], []).endsWith(',"a\rb"')).toBe(true)
+  })
+})
+
 describe("csvFileName", () => {
   it("is named by day", () => expect(csvFileName("2026-12-03")).toBe("vantage-donors-2026-12-03.csv"))
 })

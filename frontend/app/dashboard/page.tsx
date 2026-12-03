@@ -5,6 +5,7 @@ import dynamic from "next/dynamic"
 
 import { useAppShell } from "@/components/app-shell"
 import { useNav } from "@/components/nav-context"
+import { DonorsSkeleton } from "@/components/v2/donors/donors-skeleton"
 import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
 import { SettingsView } from "@/components/views/settings-view"
 import { DashboardView } from "@/components/views/dashboard-view"
@@ -27,9 +28,21 @@ function HomeView() {
   return ui === "v2" ? <HomeV2 /> : <DashboardView />
 }
 
+// The Experience v2 donors list, loaded on demand in the same way.
+const DonorsListV2 = dynamic(
+  () => import("@/components/v2/donors/donors-list-v2").then((m) => m.DonorsListV2),
+  { loading: () => <DonorsSkeleton /> }
+)
+
+/** Donors: the v2 list when the organisation's frame is v2, otherwise today's list. */
+function DonorsView() {
+  const { ui } = useAppShell()
+  return ui === "v2" ? <DonorsListV2 /> : <DonorCRMView />
+}
+
 const VIEWS = {
   dashboard: HomeView,
-  "donor-crm": DonorCRMView,
+  "donor-crm": DonorsView,
   donations: DonationsView,
   "donor-map": DonorMapView,
   "saved-reports": SavedReportsView,

@@ -63,3 +63,18 @@ export function meterPercent(m: MeterReading): number {
   if (!(m.capacity > 0)) return 0
   return Math.max(0, Math.min(100, Math.round((m.fill / m.capacity) * 100)))
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/** True for a donor id as the database writes it. An id from the address is checked before it is used in a link. */
+export function isDonorId(value: string): boolean {
+  return UUID.test(value)
+}
+
+const PLAIN_EMAIL = /^[^\s@?&#,;:<>"]+@[^\s@?&#,;:<>"]+$/
+
+/** A mail link for one plain address; null for anything that could add recipients, a subject or a body. */
+export function mailtoHref(email: string): string | null {
+  const address = email.trim()
+  return PLAIN_EMAIL.test(address) ? `mailto:${address}` : null
+}

@@ -23,7 +23,7 @@ import { DonorsTable } from "@/components/v2/donors/donors-table"
 import { ShowMe } from "@/components/v2/donors/show-me"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { CHIP_LABEL, visibleChips } from "@/lib/donors-list/chips"
-import { peopleCount, showingLine } from "@/lib/donors-list/format"
+import { isDonorId, peopleCount, showingLine } from "@/lib/donors-list/format"
 import { DEFAULT_LIST_STATE, LIST_STATE_KEY, parseListState, serialiseListState } from "@/lib/donors-list/list-state"
 import { runQuery } from "@/lib/donors-list/query"
 import { suggestFilters } from "@/lib/donors-list/show-me"
@@ -38,8 +38,11 @@ import {
   type Standing,
 } from "@/lib/donors-list/types"
 
-/** The preview sits beside the list from this width; below it, it opens as a sheet. */
-const BESIDE_QUERY = "(min-width: 1280px)"
+/**
+ * The preview sits beside the list only where the whole table still fits next to it; below
+ * this width the table takes the full width and the preview opens as a sheet.
+ */
+const BESIDE_QUERY = "(min-width: 1600px)"
 const STALE_AFTER_MS = 60_000
 const NO_STANDING: Standing = { firstGifts: {}, monthlyStopped: [], meters: null }
 /** The suggestions that need the figures behind the labels. */
@@ -47,7 +50,7 @@ const NEEDS_STANDING: readonly ChipKey[] = ["first_this_month", "ready_or_close"
 const EMPTY_TICKS: ReadonlySet<string> = new Set()
 
 const COLUMN =
-  "mx-auto flex w-full min-w-0 max-w-[1208px] flex-col gap-7 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
+  "mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-7 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
 
 function subscribeBeside(onChange: () => void): () => void {
   const mq = window.matchMedia(BESIDE_QUERY)
@@ -113,16 +116,17 @@ export function DonorsListV2() {
 
   // ── Loading ───────────────────────────────────────────────────────────────
 
-  const load = React.useCallback(async (silent: boolean) => {
+  /** Resolves to false when the list could not be read (a newer request taking over counts as read). */
+  const load = React.useCallback(async (silent: boolean): Promise<boolean> => {
     const id = ++requestId.current
     // With nothing on screen yet there is nothing to keep: show the failure.
     const quiet = silent && hasData.current
     try {
       const result = await getDonorsListV2({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
-      if (id !== requestId.current) return
+      if (id !== requestId.current) return true
       if (!result.ok) {
         if (!quiet) setFailed(true)
-        return
+        return false
       }
       const next = result.data
       if (!restored.current) {
@@ -143,10 +147,18 @@ export function DonorsListV2() {
       setData(next)
       setFailed(false)
       setListVersion((v) => v + 1)
+      return true
     } catch {
-      if (id === requestId.current && !quiet) setFailed(true)
+      if (id !== requestId.current) return true
+      if (!quiet) setFailed(true)
+      return false
     }
   }, [])
+
+  /** After a save: the change is in, so say so if the list on screen could not be brought up to date. */
+  const reloadAfterSave = React.useCallback(async () => {
+    if (!(await load(true))) toast.error("Saved, but the list couldn't refresh. Reload the page to see it.")
+  }, [load])
 
   const reload = React.useCallback(() => load(true), [load])
 
@@ -204,7 +216,7 @@ export function DonorsListV2() {
 
   React.useEffect(() => {
     if (selectedDonorId) {
-      void Promise.resolve().then(() => setSelectedId(selectedDonorId))
+      if (isDonorId(selectedDonorId)) void Promise.resolve().then(() => setSelectedId(selectedDonorId))
       clearSelectedDonor()
     }
   }, [selectedDonorId, clearSelectedDonor])
@@ -213,7 +225,8 @@ export function DonorsListV2() {
   const donorIdFromUrl = searchParams.get("donorId")
   React.useEffect(() => {
     if (donorIdFromUrl && pathname === "/dashboard") {
-      void Promise.resolve().then(() => setSelectedId(donorIdFromUrl))
+      // Only a real id is selected (it ends up in the Open profile link); the address is cleaned either way.
+      if (isDonorId(donorIdFromUrl)) void Promise.resolve().then(() => setSelectedId(donorIdFromUrl))
       const params = new URLSearchParams(searchParams.toString())
       params.delete("donorId")
       const q = params.toString()
@@ -239,13 +252,17 @@ export function DonorsListV2() {
   // that is no longer in the organisation.
   const chip: ChipKey = !standingOk && NEEDS_STANDING.includes(state.chip) ? "everyone" : state.chip
   const tagId = state.tagId !== null && data?.tags.some((t) => t.id === state.tagId) ? state.tagId : null
+  const owner =
+    state.owner !== null && (state.owner === NO_OWNER || data?.owners.some((o) => o.userId === state.owner))
+      ? state.owner
+      : null
   const members = tagId !== null && tagMembers?.tagId === tagId ? tagMembers.ids : null
   const loadingTag = tagId !== null && members === null
 
   const result = React.useMemo(
     () =>
-      data && ctx ? runQuery(data.rows, { ...state, chip, tagId, q: deferredQ }, ctx, members) : null,
-    [data, ctx, state, chip, tagId, deferredQ, members]
+      data && ctx ? runQuery(data.rows, { ...state, chip, tagId, owner, q: deferredQ }, ctx, members) : null,
+    [data, ctx, state, chip, tagId, owner, deferredQ, members]
   )
 
   // Keep the remembered page equal to the one shown (it clamps when the list gets shorter).
@@ -256,6 +273,10 @@ export function DonorsListV2() {
   }, [shownPage, loadingTag, state.page])
 
   // People of the chosen tag, read again with every list reload.
+  const tagMembersRef = React.useRef(tagMembers)
+  React.useEffect(() => {
+    tagMembersRef.current = tagMembers
+  }, [tagMembers])
   React.useEffect(() => {
     if (tagId === null) return
     let stale = false
@@ -278,6 +299,8 @@ export function DonorsListV2() {
         setTagMembers({ tagId, ids: new Set(ids) })
         return
       }
+      // A passing error on a later reload: keep the people already listed for this tag.
+      if (outcome === "error" && tagMembersRef.current?.tagId === tagId) return
       setState((s) => (s.tagId === tagId ? { ...s, tagId: null, page: 0 } : s))
       if (outcome === "not_found") toast("That tag is no longer here.")
       else toast.error("Couldn't load that tag. Try again.")
@@ -333,7 +356,7 @@ export function DonorsListV2() {
 
   function pickFilter(s: FilterSuggestion) {
     if (s.kind === "tag") change({ tagId: state.tagId === s.tagId ? null : s.tagId, ...(state.tagId === s.tagId ? {} : { q: "" }) })
-    else change({ owner: state.owner === s.owner ? null : s.owner, ...(state.owner === s.owner ? {} : { q: "" }) })
+    else change({ owner: owner === s.owner ? null : s.owner, ...(owner === s.owner ? {} : { q: "" }) })
   }
 
   function goToPage(page: number) {
@@ -359,7 +382,7 @@ export function DonorsListV2() {
   }
 
   async function added(person: { id: string; name: string }) {
-    await reload()
+    await reloadAfterSave()
     setSelectedId(person.id)
   }
 
@@ -368,7 +391,7 @@ export function DonorsListV2() {
   if (data === null || result === null || ctx === null) {
     if (!failed) return <DonorsSkeleton />
     return (
-      <div data-testid="donors-v2" className="mx-auto flex w-full max-w-[1208px] flex-col items-center gap-4 px-4 py-16 text-center text-ink md:px-10">
+      <div data-testid="donors-v2" className="mx-auto flex w-full max-w-[1440px] flex-col items-center gap-4 px-4 py-16 text-center text-ink md:px-10">
         <p className="m-0 text-lg">Couldn&apos;t load this.</p>
         <button type="button" onClick={retry} className={BTN_SECONDARY}>
           Try again
@@ -391,11 +414,11 @@ export function DonorsListV2() {
     const tag = data.tags.find((t) => t.id === tagId)
     if (tag) filters.push({ suggestion: { kind: "tag", tagId, label: `Tagged ${tag.name}` }, on: true })
   }
-  if (state.owner !== null) {
-    filters.push({ suggestion: { kind: "owner", owner: state.owner, label: ownerPillLabel(state.owner, data) }, on: true })
+  if (owner !== null) {
+    filters.push({ suggestion: { kind: "owner", owner, label: ownerPillLabel(owner, data) }, on: true })
   }
   for (const s of suggestFilters(state.q, data.tags, data.owners, data.viewerId)) {
-    const already = s.kind === "tag" ? s.tagId === tagId : s.owner === state.owner
+    const already = s.kind === "tag" ? s.tagId === tagId : s.owner === owner
     if (!already) filters.push({ suggestion: s, on: false })
   }
 
@@ -414,6 +437,7 @@ export function DonorsListV2() {
         standLabel={standLabel}
         meterOn={meterOn}
         canLog={data.features.quickLog}
+        framed={wide}
         reloadKey={reloadKey}
       />
     )
@@ -551,7 +575,7 @@ export function DonorsListV2() {
               onClear={() => setTicked(EMPTY_TICKS)}
               onChanged={() => {
                 setTicked(EMPTY_TICKS)
-                void reload()
+                void reloadAfterSave()
               }}
             />
           )}
@@ -572,7 +596,7 @@ export function DonorsListV2() {
           <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-md">
             <SheetTitle className="sr-only">{selectedRow?.name ?? "Selected person"}</SheetTitle>
             <SheetDescription className="sr-only">A preview of the selected person.</SheetDescription>
-            <div className="p-4">{preview}</div>
+            <div className="px-6 pt-12 pb-6">{preview}</div>
           </SheetContent>
         </Sheet>
       )}

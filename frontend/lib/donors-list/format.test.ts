@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest"
 import {
   givenCell,
   initialsOf,
+  isDonorId,
   lastGiftCell,
+  mailtoHref,
   meterPercent,
   meterText,
   ownerLabel,
@@ -116,5 +118,31 @@ describe("meterText and meterPercent", () => {
     expect(meterPercent({ fill: 300, capacity: 150 })).toBe(100)
     expect(meterPercent({ fill: 0, capacity: 150 })).toBe(0)
     expect(meterPercent({ fill: 10, capacity: 0 })).toBe(0)
+  })
+})
+
+describe("isDonorId", () => {
+  it("accepts a UUID in either case", () => {
+    expect(isDonorId("3f2b8c1e-9a4d-4e6f-8b7a-0c1d2e3f4a5b")).toBe(true)
+    expect(isDonorId("3F2B8C1E-9A4D-4E6F-8B7A-0C1D2E3F4A5B")).toBe(true)
+  })
+
+  it("refuses anything that is not exactly a UUID, so an address cannot steer Open profile elsewhere", () => {
+    for (const bad of ["", "abc", "../../settings", "3f2b8c1e-9a4d-4e6f-8b7a-0c1d2e3f4a5b/../x", " 3f2b8c1e-9a4d-4e6f-8b7a-0c1d2e3f4a5b"]) {
+      expect(isDonorId(bad)).toBe(false)
+    }
+  })
+})
+
+describe("mailtoHref", () => {
+  it("links a plain address", () => {
+    expect(mailtoHref("dana@example.org")).toBe("mailto:dana@example.org")
+    expect(mailtoHref("  dana+gifts@example.org ")).toBe("mailto:dana+gifts@example.org")
+  })
+
+  it("gives no link for an address that would add headers or is not an address", () => {
+    for (const bad of ["", "dana", "a@b.com?bcc=x@y.com", "a@b.com&body=hi", "a b@c.com", "a@b.com#x", "a@@b.com", "a@b.com,c@d.com"]) {
+      expect(mailtoHref(bad)).toBeNull()
+    }
   })
 })

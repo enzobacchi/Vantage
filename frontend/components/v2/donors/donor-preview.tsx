@@ -12,7 +12,7 @@ import { SectionError } from "@/components/v2/home/section-error"
 import { ScoutLine } from "@/components/v2/scout-line"
 import { emailEnabled } from "@/lib/features"
 import { cn } from "@/lib/utils"
-import { initialsOf, meterPercent, meterText, townOf } from "@/lib/donors-list/format"
+import { initialsOf, mailtoHref, meterPercent, meterText, townOf } from "@/lib/donors-list/format"
 import type { DonorPreview as DonorPreviewData, IndexRow } from "@/lib/donors-list/types"
 
 interface DonorPreviewProps {
@@ -22,13 +22,16 @@ interface DonorPreviewProps {
   standLabel: string | null
   meterOn: boolean
   canLog: boolean
+  /** False inside the sheet, which is already its own surface: no second border around the preview. */
+  framed?: boolean
   /** Bumped when the list reloads or a touchpoint is logged: the preview reads again, quietly. */
   reloadKey: number
 }
 
 type Failure = { donorId: string; kind: "not_found" | "error" }
 
-const HALF = cn(BTN_SECONDARY, "h-auto min-h-11 min-w-0 flex-1 px-2 py-2 text-center text-[15px] leading-5")
+/** Side by side where both fit on one line each (the sheet); one above the other beside the list. */
+const HALF = cn(BTN_SECONDARY, "flex-1 whitespace-nowrap")
 const H3 = "m-0 text-sm/5 font-semibold text-ink-2"
 
 function Block({ className }: { className: string }) {
@@ -47,7 +50,7 @@ function PreviewSkeleton() {
   )
 }
 
-export function DonorPreview({ donorId, row, standLabel, meterOn, canLog, reloadKey }: DonorPreviewProps) {
+export function DonorPreview({ donorId, row, standLabel, meterOn, canLog, framed = true, reloadKey }: DonorPreviewProps) {
   const quickLog = useQuickLog()
   const [data, setData] = React.useState<DonorPreviewData | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
@@ -95,6 +98,7 @@ export function DonorPreview({ donorId, row, standLabel, meterOn, canLog, reload
   const name = current?.name ?? row?.name ?? ""
   const headerLine = [row ? townOf(row) : null, standLabel].filter((p): p is string => !!p).join(" · ")
   const email = current?.email?.trim() ?? ""
+  const mailLink = mailtoHref(email)
 
   let body: React.ReactNode
   if (current === null && failed === "not_found") {
@@ -165,7 +169,7 @@ export function DonorPreview({ donorId, row, standLabel, meterOn, canLog, reload
     <section
       aria-label="Preview of the selected person"
       data-testid="donor-preview"
-      className="flex flex-col gap-[22px] rounded-[20px] border border-border bg-background p-7 text-ink"
+      className={cn("flex flex-col gap-[22px] bg-background text-ink", framed && "rounded-[20px] border border-border p-7")}
     >
       <div className="flex items-center gap-4">
         <div
@@ -187,7 +191,7 @@ export function DonorPreview({ donorId, row, standLabel, meterOn, canLog, reload
           Open profile
           <ChevronRight aria-hidden="true" size={18} strokeWidth={1.75} />
         </Link>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           {canLog && quickLog.enabled && (
             <button
               type="button"
@@ -210,12 +214,12 @@ export function DonorPreview({ donorId, row, standLabel, meterOn, canLog, reload
                 <Mail aria-hidden="true" size={18} strokeWidth={1.75} />
                 Write
               </button>
-            ) : (
-              <a data-testid="preview-write" href={`mailto:${email}`} className={HALF}>
+            ) : mailLink ? (
+              <a data-testid="preview-write" href={mailLink} className={HALF}>
                 <Mail aria-hidden="true" size={18} strokeWidth={1.75} />
                 Write
               </a>
-            ))}
+            ) : null)}
         </div>
       </div>
       {emailEnabled && email && current && (

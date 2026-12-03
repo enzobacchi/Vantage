@@ -104,10 +104,12 @@ export function DonorsTable(props: DonorsTableProps) {
   const giftSort = ariaSort(sort, "last_gift_asc", "last_gift_desc")
 
   return (
-    <div className="overflow-x-auto">
+    // `relative`: the hidden labels in the cells ("Nothing logged yet") are absolutely positioned,
+    // and without a positioned scroll box they sit outside it and make the whole page scroll sideways.
+    <div className="relative overflow-x-auto">
       <table
         data-testid="donors-table"
-        className={`w-full table-fixed border-separate border-spacing-0 text-left ${meterOn ? "min-w-[916px]" : "min-w-[768px]"}`}
+        className={`w-full table-fixed border-separate border-spacing-0 text-left ${meterOn ? "min-w-[940px]" : "min-w-[792px]"}`}
       >
         <colgroup>
           <col style={{ width: TICK_W }} />
@@ -117,7 +119,7 @@ export function DonorsTable(props: DonorsTableProps) {
           <col className="w-[152px]" />
           {meterOn && <col className="w-[148px]" />}
           <col className="w-[148px]" />
-          <col className="w-[100px]" />
+          <col className="w-[124px]" />
         </colgroup>
         <thead>
           <tr>
@@ -204,11 +206,11 @@ export function DonorsTable(props: DonorsTableProps) {
                     />
                   </div>
                 </td>
-                <td className={`${STICKY_PERSON} ${cell}`}>
+                <td className={`${STICKY_PERSON} ${cell} py-2`}>
                   <div className="flex items-center gap-3">
                     <div
                       aria-hidden="true"
-                      className="flex size-10 shrink-0 items-center justify-center rounded-full bg-surface-2 text-sm font-bold text-ink"
+                      className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-ink ${selected ? "bg-background" : "bg-surface-2"}`}
                     >
                       {initialsOf(row.name)}
                     </div>
@@ -221,11 +223,12 @@ export function DonorsTable(props: DonorsTableProps) {
                           e.stopPropagation()
                           onSelect(row.id)
                         }}
-                        className={`${LINK_FOCUS} line-clamp-2 min-h-11 text-left font-semibold break-words text-ink`}
+                        // The whole row selects too; `after` gives the name itself a 44px-tall target.
+                        className={`${LINK_FOCUS} relative text-left font-semibold text-ink after:absolute after:inset-x-0 after:-inset-y-2.5 after:content-['']`}
                       >
-                        {row.name}
+                        <span className="line-clamp-2 break-words">{row.name}</span>
                       </button>
-                      {town && <span className="-mt-1.5 truncate text-sm text-ink-2">{town}</span>}
+                      {town && <span className="mt-0.5 truncate text-sm text-ink-2">{town}</span>}
                     </div>
                   </div>
                 </td>

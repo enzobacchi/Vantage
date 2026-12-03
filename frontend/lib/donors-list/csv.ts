@@ -1,4 +1,4 @@
-/** The donors CSV, byte for byte what v1's bulk export writes (components/views/donor-crm-view.tsx). Pure. */
+/** The donors CSV: same columns and order as v1's bulk export (components/views/donor-crm-view.tsx), except that text cells a spreadsheet would run as a formula are prefixed with a single quote. Pure. */
 
 import type { ExportRow } from "./types"
 
@@ -23,31 +23,40 @@ function cell(value: unknown): string {
 }
 
 function escape(val: string): string {
-  if (val.includes(",") || val.includes('"') || val.includes("\n")) {
+  if (val.includes(",") || val.includes('"') || val.includes("\n") || val.includes("\r")) {
     return `"${val.replace(/"/g, '""')}"`
   }
   return val
+}
+
+/** Text a spreadsheet would run as a formula gets a leading single quote. Only the first character is checked. */
+function guard(val: string): string {
+  return /^[=+\-@\t\r]/.test(val) ? `'${val}` : val
+}
+
+function text(val: string): string {
+  return escape(guard(val))
 }
 
 export function buildDonorCsv(
   rows: readonly ExportRow[],
   customDefs: ReadonlyArray<{ key: string; label: string }>
 ): string {
-  const headers = [...HEADERS, ...customDefs.map((c) => c.label)]
+  const headers = [...HEADERS.map(escape), ...customDefs.map((c) => text(c.label))]
   const lines = rows.map((d) => [
-    d.id,
-    d.externalId ?? "",
-    d.name,
-    d.email ?? "",
-    d.state ?? "",
-    d.billingAddress ?? "",
-    String(d.totalLifetimeValue ?? ""),
-    d.lastDonationDate ?? "",
-    String(d.lastDonationAmount ?? ""),
-    d.notes ?? "",
-    ...customDefs.map((c) => cell(d.customFields[c.key])),
+    text(d.id),
+    text(d.externalId ?? ""),
+    text(d.name),
+    text(d.email ?? ""),
+    text(d.state ?? ""),
+    text(d.billingAddress ?? ""),
+    escape(String(d.totalLifetimeValue ?? "")),
+    escape(d.lastDonationDate ?? ""),
+    escape(String(d.lastDonationAmount ?? "")),
+    text(d.notes ?? ""),
+    ...customDefs.map((c) => text(cell(d.customFields[c.key]))),
   ])
-  return [headers.map(escape).join(","), ...lines.map((r) => r.map(escape).join(","))].join("\n")
+  return [headers.join(","), ...lines.map((r) => r.join(","))].join("\n")
 }
 
 export function csvFileName(today: string): string {

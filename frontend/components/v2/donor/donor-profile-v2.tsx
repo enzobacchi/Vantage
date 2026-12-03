@@ -40,8 +40,12 @@ export function DonorProfileV2({ donorId }: { donorId: string }) {
         if (result.ok) {
           setData(result.data)
           setFailure(null)
+        } else if (result.reason === "not_found") {
+          // Also after a quiet reload: a donor deleted or merged elsewhere must not stay on screen.
+          setData(null)
+          setFailure("not_found")
         } else if (!silent) {
-          setFailure(result.reason === "not_found" ? "not_found" : "error")
+          setFailure("error")
         }
       } catch {
         if (id === requestId.current && !silent) setFailure("error")

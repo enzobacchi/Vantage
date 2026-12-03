@@ -104,14 +104,23 @@ export function TimelineSection({
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <p className="m-0 break-words">
                   <span className="font-semibold">{row.title}</span>
-                  {row.who !== null && <span className="text-ink-2"> {row.who}</span>}
+                  {row.who !== null && (
+                    <span data-testid="timeline-who" className="text-ink-2">
+                      {" "}
+                      {row.who}
+                    </span>
+                  )}
                 </p>
                 {row.subject !== null && <p className="m-0 break-words text-ink">{row.subject}</p>}
                 {row.note !== null && (
                   <p className="m-0 max-w-[62ch] break-words whitespace-pre-wrap text-ink-2">{row.note}</p>
                 )}
               </div>
-              {row.effect !== null && <div className="shrink-0 font-semibold tabular-nums">{row.effect}</div>}
+              {row.effect !== null && (
+                <div data-testid="timeline-effect" className="shrink-0 font-semibold tabular-nums">
+                  {row.effect}
+                </div>
+              )}
             </li>
           ))}
         </ol>

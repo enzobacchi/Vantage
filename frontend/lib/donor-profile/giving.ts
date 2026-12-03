@@ -88,7 +88,7 @@ function buildBars(gifts: readonly GiftInput[], today: string): YearBar[] {
     const total = cents / 100
     let heightPct = 0
     if (cents > 0 && tallest > 0) heightPct = Math.max(2, Math.round((cents / tallest) * 100))
-    return { year, total, label: compactAmount(total), heightPct, current: year === currentYear }
+    return { year, total, label: `$${compactAmount(total)}`, heightPct, current: year === currentYear }
   })
 }
 

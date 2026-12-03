@@ -132,6 +132,23 @@ describe("touchpoint rows", () => {
     expect(byKey["touchpoint:d3"].note).toBeNull()
   })
 
+  it("never dates a finished follow-up after today", () => {
+    // A follow-up keeps its due day; nothing records when it was marked done.
+    const t = run({
+      interactions: [
+        touch({ id: "early", type: "task", touchpointType: null, subject: "Call back", date: "2026-12-04T12:00:00Z" }),
+        touch({ id: "late", type: "task", touchpointType: null, subject: "Send card", date: "2026-11-30T12:00:00Z" }),
+        touch({ id: "text", date: "2026-12-02T15:00:00Z" }),
+      ],
+    })
+    expect(t.rows.map((r) => [r.key, r.date])).toEqual([
+      ["touchpoint:early", TODAY],
+      ["touchpoint:text", TODAY],
+      ["touchpoint:late", "2026-11-30"],
+    ])
+    expect(t.rows[0].dateLabel).toBe(t.rows[1].dateLabel)
+  })
+
   it("does not repeat the kind's label as the subject", () => {
     const t = run({ interactions: [touch({ subject: "Text", content: "Said hello" })] })
     expect(t.rows[0]).toMatchObject({ title: "Text", subject: null, note: "Said hello", who: "Dan" })
@@ -179,6 +196,14 @@ describe("gift rows", () => {
   it("shows only the source when the method is QuickBooks", () => {
     const t = run({ gifts: [gift({ paymentMethod: "quickbooks", source: "quickbooks" })] })
     expect(t.rows[0].who).toBe("arrived through QuickBooks")
+  })
+
+  it("leaves out a payment method that says nothing", () => {
+    const who = (source: string | null, paymentMethod: string | null) =>
+      run({ gifts: [gift({ source, paymentMethod })] }).rows[0].who
+    expect(who("quickbooks", "other")).toBe("arrived through QuickBooks")
+    expect(who(null, "other")).toBeNull()
+    expect(who(null, " Other ")).toBeNull()
   })
 
   it("covers other sources and missing values", () => {

@@ -61,11 +61,7 @@ export function WhereThingsStand({ donor, standing, onRetry, onChanged }: WhereT
     const { summary, meter } = standing.data
     body = (
       <div className="flex flex-col gap-6">
-        <ScoutLine
-          dot
-          data-testid="standing-summary"
-          className="[&_p]:max-w-none [&_p]:text-[18px] [&_p]:leading-7 sm:[&_p]:text-[22px] sm:[&_p]:leading-[34px]"
-        >
+        <ScoutLine dot size="summary" data-testid="standing-summary">
           {summary}
         </ScoutLine>
 

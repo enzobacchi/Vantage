@@ -34,9 +34,16 @@ export function MoreAbout({ donor, onChanged }: { donor: ProfileDonor; onChanged
       <div id={regionId} role="region" aria-label={`More about ${donor.shortName}`} hidden={!open}>
         {open && (
           <div className="flex flex-col gap-6">
-            <DonorTagsCard donorId={donor.id} />
-            <DonorPledgesCard donorId={donor.id} />
-            <DonorCustomFieldsCard donorId={donor.id} values={donor.customFields ?? {}} onSaved={onChanged} />
+            {/* The wrappers only name each card for the browser test; the cards themselves are v1's, unchanged. */}
+            <div data-testid="more-tags">
+              <DonorTagsCard donorId={donor.id} />
+            </div>
+            <div data-testid="more-pledges">
+              <DonorPledgesCard donorId={donor.id} />
+            </div>
+            <div data-testid="more-custom-fields">
+              <DonorCustomFieldsCard donorId={donor.id} values={donor.customFields ?? {}} onSaved={onChanged} />
+            </div>
           </div>
         )}
       </div>

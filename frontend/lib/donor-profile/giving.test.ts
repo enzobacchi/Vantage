@@ -124,7 +124,7 @@ describe("buildGiving", () => {
     expect(g.giftCount).toBe(1)
     expect(g.firstGiftYear).toBe(2026)
     expect(g.lastGift).toBe("$250 on March 3, 2026")
-    expect(g.bars).toEqual([{ year: 2026, total: 250, label: "250", heightPct: 100, current: true }])
+    expect(g.bars).toEqual([{ year: 2026, total: 250, label: "$250", heightPct: 100, current: true }])
     expect(g.barsSummary).toBe("Giving by year: $250 so far in 2026.")
   })
 
@@ -139,7 +139,7 @@ describe("buildGiving", () => {
       [2025, 0, 0, false],
       [2026, 500, 50, true],
     ])
-    expect(g.bars[1].label).toBe("0")
+    expect(g.bars[1].label).toBe("$0")
   })
 
   it("starts at the earliest year within six years", () => {
@@ -184,7 +184,7 @@ describe("buildGiving", () => {
     expect(two.barsSummary).toBe("Giving by year: $25,000 in 2025 and $15,000 so far in 2026.")
     const three = build([gift("2024-01-01", 25000), gift("2025-01-01", 100000), gift("2026-01-01", 15000)])
     expect(three.barsSummary).toBe("Giving by year: $25,000 in 2024, $100,000 in 2025, and $15,000 so far in 2026.")
-    expect(three.bars.map((b) => b.label)).toEqual(["25k", "100k", "15k"])
+    expect(three.bars.map((b) => b.label)).toEqual(["$25k", "$100k", "$15k"])
   })
 
   it("sorts open asks and labels them", () => {

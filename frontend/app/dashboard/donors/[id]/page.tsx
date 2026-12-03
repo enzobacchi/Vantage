@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import dynamic from "next/dynamic"
 import { useParams, useRouter } from "next/navigation"
 import { toast } from "sonner"
 import {
@@ -32,7 +33,9 @@ import {
 import { getDonorInteractions, logInteraction, toggleTaskStatus } from "@/app/actions/crm"
 import { updateDonor, type UpdateDonorInput } from "@/app/actions/donors"
 import type { Interaction } from "@/types/database"
+import { useAppShell } from "@/components/app-shell"
 import { EmailComposeDialog } from "@/components/email/email-compose-dialog"
+import { ProfileSkeleton } from "@/components/v2/donor/profile-skeleton"
 import { emailEnabled } from "@/lib/features"
 import { DonorBriefingCard } from "@/components/donors/donor-briefing-card"
 import { DonorCustomFieldsCard } from "@/components/donors/donor-custom-fields-card"
@@ -536,9 +539,9 @@ function LogActivityDialog({
   )
 }
 
-/* ───────── Main Donor Profile Page ───────── */
+/* ───────── Main Donor Profile Page (v1) ───────── */
 
-export default function DonorProfilePage() {
+function DonorProfileV1() {
   const params = useParams()
   const router = useRouter()
   const donorId = params.id as string
@@ -1046,4 +1049,20 @@ export default function DonorProfilePage() {
       )}
     </div>
   )
+}
+
+/* ───────── v1 or Experience v2 ───────── */
+
+// The Experience v2 profile, loaded on demand so v1 organisations download only its small skeleton.
+const DonorProfileV2 = dynamic(
+  () => import("@/components/v2/donor/donor-profile-v2").then((m) => m.DonorProfileV2),
+  { loading: () => <ProfileSkeleton /> }
+)
+
+/** The donor profile: the v2 screen when the organisation's frame is v2, otherwise today's page. */
+export default function DonorProfilePage() {
+  const { ui } = useAppShell()
+  const { id } = useParams<{ id: string }>()
+  // Keyed by donor so the v2 screen starts clean when moving from one donor to another.
+  return ui === "v2" ? <DonorProfileV2 key={id} donorId={id} /> : <DonorProfileV1 />
 }

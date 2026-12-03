@@ -348,7 +348,9 @@ test("timeline: eight rows, then everything; filters; no QuickBooks memo; who lo
 
   await page.getByTestId("timeline-filter-touchpoints").click()
   await expect(timelineRows(page)).toHaveCount(TOUCHPOINTS)
-  for (const row of await timelineRows(page).all()) await expect(row).toContainText(ownerName)
+  for (const row of await timelineRows(page).all()) {
+    await expect(row.getByTestId("timeline-who")).toContainText(ownerName)
+  }
 
   await expect(page.getByTestId("timeline-filter-asks")).toBeVisible()
 })
@@ -356,8 +358,11 @@ test("timeline: eight rows, then everything; filters; no QuickBooks memo; who lo
 test("Log a touchpoint: a new first row and a changed meter, without reloading", async ({ page }) => {
   await openProfile(page, ids.vanessa)
   const before = (await meterCount(page).textContent()) ?? ""
-  let reloads = 0
-  page.on("framenavigated", () => reloads++)
+  // A mark on the page itself: it survives a quiet refresh of the data and is lost only if
+  // the document is loaded again. (`framenavigated` also counts the router's own history updates.)
+  await page.evaluate(() => {
+    ;(window as unknown as { e2eMark?: boolean }).e2eMark = true
+  })
 
   await page.getByTestId("profile-log").click()
   const dialog = page.getByRole("dialog", { name: "Log a touchpoint" })
@@ -370,7 +375,7 @@ test("Log a touchpoint: a new first row and a changed meter, without reloading",
   await expect(timelineRows(page).first()).toContainText(`${PREFIX} quick log`)
   await expect(meterCount(page)).not.toHaveText(before)
   await expect(meterCount(page)).toHaveText(`80 of ${CAPACITY}`)
-  expect(reloads).toBe(0)
+  expect(await page.evaluate(() => (window as unknown as { e2eMark?: boolean }).e2eMark === true)).toBe(true)
 })
 
 test("Record an ask: a row under Asks and a changed meter", async ({ page }) => {
@@ -417,22 +422,24 @@ test("Change what full means: 200 is saved; an out-of-range value is refused", a
 
 test("Notes: a new note is first; with more than four, N more shows the rest", async ({ page }) => {
   await openProfile(page, ids.vanessa)
-  const items = page.getByTestId("note-item")
+  const notes = page.getByTestId("notes")
+  const items = notes.getByTestId("note-item")
   await expect(items).toHaveCount(3)
 
   for (const word of ["four", "five"]) {
     await page.getByTestId("notes-add").click()
-    await page.getByLabel("Note", { exact: true }).fill(`${PREFIX} note ${word}`)
-    await page.getByRole("button", { name: "Save", exact: true }).click()
+    await notes.getByLabel("Note", { exact: true }).fill(`${PREFIX} note ${word}`)
+    await notes.getByRole("button", { name: "Save", exact: true }).click()
     await expect(items.first()).toContainText(`${PREFIX} note ${word}`)
   }
 
   // Five notes, four shown.
   await expect(items).toHaveCount(4)
-  const more = page.getByRole("button", { name: "1 more" })
+  const more = notes.getByTestId("notes-more")
+  await expect(more).toHaveText("1 more")
   await more.click()
   await expect(items).toHaveCount(5)
-  await expect(page.getByRole("button", { name: "Show fewer" })).toBeVisible()
+  await expect(more).toHaveText("Show fewer")
 })
 
 test("Follow-ups: due tomorrow; add one; done with Undo; done again and gone", async ({ page }) => {
@@ -496,9 +503,9 @@ test("More about: tags, pledges and custom fields appear when asked for", async 
   await expect(region).toBeHidden()
   await page.getByTestId("more-about").click()
   await expect(region).toBeVisible()
-  await expect(region.getByText("Tags", { exact: true })).toBeVisible()
-  await expect(region.getByText("Pledges", { exact: true })).toBeVisible()
-  await expect(region.getByText("Custom Fields", { exact: true })).toBeVisible()
+  await expect(region.getByTestId("more-tags").getByText("Tags", { exact: true })).toBeVisible()
+  await expect(region.getByTestId("more-pledges").getByText("Pledges", { exact: true })).toBeVisible()
+  await expect(region.getByTestId("more-custom-fields").getByText("Custom Fields", { exact: true })).toBeVisible()
 })
 
 test("a donor with nothing yet shows the empty lines", async ({ page }) => {
@@ -567,12 +574,33 @@ async function growToContent(page: Page, width: number) {
   }
 }
 
+/** Collects page errors, console errors and failed requests from now on. */
+function watchProblems(page: Page): string[] {
+  const problems: string[] = []
+  page.on("pageerror", (e) => problems.push(`pageerror: ${e.message.split("\n")[0]}`))
+  page.on("console", (m) => {
+    // A failed request is reported below with its address, which the console line leaves out.
+    if (m.type() !== "error" || m.text().startsWith("Failed to load resource")) return
+    // Known and not this page's: the frame's account menu (a Radix dropdown in the dashboard shell)
+    // sometimes hydrates with a different id. Take this line out once that fix is on main.
+    if (m.text().includes("A tree hydrated but some attributes") && m.text().includes("DropdownMenuTrigger")) return
+    problems.push(`console.error: ${m.text().slice(0, 900)}`)
+  })
+  page.on("response", (r) => {
+    const path = new URL(r.url()).pathname
+    // The app's metadata names two favicon files that are not in `public/` (every page, not this one).
+    if (r.status() >= 400 && !path.startsWith("/icon")) problems.push(`${r.status()} ${r.request().method()} ${path}`)
+  })
+  return problems
+}
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`review screenshots, ${scheme}`, () => {
     test.use({ colorScheme: scheme })
 
     test(`Vanessa's profile, ${scheme}, four widths`, async ({ page }) => {
       test.setTimeout(180_000)
+      const problems = watchProblems(page)
       await page.addInitScript((theme) => window.localStorage.setItem("theme", theme), scheme)
       for (const width of [375, 768, 1024, 1440]) {
         await page.setViewportSize({ width, height: 900 })
@@ -582,6 +610,8 @@ for (const scheme of ["light", "dark"] as const) {
         await growToContent(page, width)
         await reviewShot(page, `profile-${scheme}-${width}`, true)
       }
+      // Every load above finished without a page error, a console error or a failed request.
+      expect(problems).toEqual([])
     })
   })
 }

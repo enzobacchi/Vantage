@@ -51,7 +51,10 @@ function touchpointRow(
   i: InteractionInput,
   opts: { kinds: readonly TouchpointKind[]; people: Readonly<Record<string, string>>; timeZone: string; today: string; meterOn: boolean }
 ): SortableRow {
-  const date = dayOf(i.date, opts.timeZone)
+  let date = dayOf(i.date, opts.timeZone)
+  // A follow-up keeps its due day and nothing records when it was marked done, so one finished
+  // ahead of time is shown on today rather than on a day that has not come yet.
+  if (isTask(i) && date !== null && date > opts.today) date = opts.today
   const subject = trimmed(i.subject)
   const content = trimmed(i.content)
   let title: string
@@ -99,7 +102,8 @@ const SOURCE_PHRASES: Record<string, string> = {
 }
 
 function giftWho(g: GiftInput): string | null {
-  const method = paymentMethodLabel(g.paymentMethod)
+  // "Other" says nothing about how the gift was paid, so it is left out.
+  const method = g.paymentMethod?.trim().toLowerCase() === "other" ? null : paymentMethodLabel(g.paymentMethod)
   const phrase = g.source ? (SOURCE_PHRASES[g.source] ?? null) : null
   if (method === "QuickBooks" && g.source === "quickbooks") return phrase
   const parts = [method, phrase].filter((p): p is string => p !== null)

@@ -125,6 +125,7 @@ export function ThingsToRemember({ donorId, notes, onRetry, onChanged }: ThingsT
           <div>
             <button
               type="button"
+              data-testid="notes-more"
               aria-expanded={expanded}
               className={BTN_TEXT}
               onClick={() => setExpanded((v) => !v)}
@@ -138,7 +139,7 @@ export function ThingsToRemember({ donorId, notes, onRetry, onChanged }: ThingsT
   }
 
   return (
-    <section className="h-full rounded-[20px] bg-surface p-6 md:p-7">
+    <section data-testid="notes" className="h-full rounded-[20px] bg-surface p-6 md:p-7">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="m-0 text-xl leading-7 font-bold tracking-[-0.01em]">Things to remember</h2>
         <button

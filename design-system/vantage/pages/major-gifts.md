@@ -97,7 +97,7 @@ Row texts ("Dana looks after this · last: text on Nov 18", "100 of 150 · 50 to
 - One filled indigo button: Plan the ask on the first Ready card. Every other Plan the ask is secondary, like Record an ask. With no one ready the page has no filled button. The Save inside a window is that window's own.
 - A full meter is marigold and says "Ready"; every other meter is indigo with its numbers beside it. Colour is never the only signal.
 - The pill that is on is kept in the address as `?owner=`; anything that is not a current team member's id is ignored and removed.
-- Two columns from 1024px wide (people on the left, asks and portfolios on the right); one column below that, in the order above. The page never scrolls sideways. Names wrap to two lines rather than being cut.
+- Two columns from 1280px wide (people on the left, asks and portfolios on the right); one column below that, in the order above. Not from 1024px: beside the menu the people column would be about 300px there, and every row would stack into three lines. A row is one line when its list is 672px wide or more, and two lines below that: who it is, then the meter and the button. The page never scrolls sideways. Names wrap to two lines rather than being cut.
 - Money uses tabular figures. Totals are added in cents.
 - Open goes to the donor's profile. Reach out opens the quick log for that person when `quick_log` is on, and the profile otherwise.
 

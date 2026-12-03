@@ -499,15 +499,16 @@ export async function loadPeople(
     if (missing.length > 0) Object.assign(meters, await loadMeters(admin, orgId, { donorIds: missing }))
   }
 
-  // Full meters, largest first, so the cap keeps the ones the Ready section shows first.
+  // Full meters in the Ready section's own order (largest first, then by name, then id; see ORDER.ready
+  // in rules.ts), so the cap keeps exactly the ones that section shows first.
   const fullMeters: Record<string, PersonMeter> = {}
   if (meterOn) {
-    const full = keptIds
-      .flatMap((id) => {
-        const m = meters[id]
-        return m && isFull(m) ? [{ id, m }] : []
+    const full = kept
+      .flatMap(({ row }) => {
+        const m = meters[row.id]
+        return m && isFull(m) ? [{ id: row.id, name: row.name, m }] : []
       })
-      .sort((a, b) => b.m.capacity - a.m.capacity || (a.id < b.id ? -1 : 1))
+      .sort((a, b) => b.m.capacity - a.m.capacity || a.name.localeCompare(b.name, "en") || a.id.localeCompare(b.id))
       .slice(0, READY_DETAIL_CEILING)
     for (const { id, m } of full) fullMeters[id] = m
   }

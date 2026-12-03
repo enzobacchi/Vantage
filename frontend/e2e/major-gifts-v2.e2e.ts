@@ -856,7 +856,7 @@ test("with experience_v2 switched off, every action refuses", async ({ page }) =
 
 // ── Everyday behaviour (added by the second half) ──
 
-const WIDTHS = [375, 768, 1024, 1440]
+const WIDTHS = [375, 768, 1024, 1280, 1440]
 const MEASURES = ["In one fiscal year", "In their lifetime", "In a single gift"] as const
 
 /* ───────── Helpers for the everyday tests ───────── */
@@ -1076,7 +1076,23 @@ test("each person is in the group the rules give them, with the right row text",
 /* ───────── 6. Caps ───────── */
 
 test("long groups show ten rows and Ready shows three cards, then Show all opens the rest in place", async ({ page }) => {
-  await openPage(page)
+  try {
+    await openPage(page)
+    // With the default rules only the fixture people are listed, too few to fill a group. The amount
+    // rule at one dollar brings in everyone in the sample organisation who has ever given.
+    await saveRules(page, async (dialog) => {
+      await setSwitch(ruleSwitch(dialog, "Givers over an amount"), true)
+      await dialog.locator("#mg-rule-amount-value").fill("1")
+      await dialog.getByRole("radio", { name: "In their lifetime" }).check()
+    })
+    await expect(page.getByRole("button", { name: /^Show all \d+$/ }).first()).toBeVisible()
+    await capsHold(page)
+  } finally {
+    await deleteRulesRow()
+  }
+})
+
+async function capsHold(page: Page) {
   let checked = 0
 
   const countOf = async (button: Locator): Promise<number> => {
@@ -1116,9 +1132,8 @@ test("long groups show ten rows and Ready shows three cards, then Show all opens
     await expect(readyMore).toHaveCount(0)
     checked++
   }
-  // The sample organisation has hundreds of people nobody has touched, so Out of touch at least is long.
   expect(checked, "no group was long enough to need Show all").toBeGreaterThan(0)
-})
+}
 
 /* ───────── 7. Ready to ask ───────── */
 

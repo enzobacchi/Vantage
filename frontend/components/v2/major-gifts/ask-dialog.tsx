@@ -7,6 +7,7 @@ import type { SearchDonorResult } from "@/app/actions/search"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, INPUT } from "@/components/v2/donor/edit-donor-dialog"
 import { BTN_PRIMARY, BTN_TEXT } from "@/components/v2/home/home-utils"
+import { useReturnFocus } from "@/components/v2/return-focus"
 import { STAGE_LABEL, STAGE_ORDER, stageOf } from "@/lib/major-gifts/asks"
 import { MAX_AMOUNT } from "@/lib/major-gifts/rules"
 import type { AskRow, AskStage, AskStatus } from "@/lib/major-gifts/types"
@@ -45,17 +46,30 @@ export function parseMoney(text: string): number | null {
 }
 
 export function AskDialog({ target, onOpenChange, onDone }: AskDialogProps) {
+  const returnFocus = useReturnFocus()
+  // While a save or delete is on its way, Escape and a click outside do nothing: closing then would
+  // hide the result, and adding the same ask again in that moment would save it twice.
+  const busy = React.useRef(false)
   const editing = target?.mode === "edit"
   return (
-    <Dialog open={target !== null} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="mg-ask-dialog" className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+    <Dialog open={target !== null} onOpenChange={(open) => (open || !busy.current) && onOpenChange(open)}>
+      <DialogContent {...returnFocus} data-testid="mg-ask-dialog" className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-xl leading-7 font-bold">{editing ? "Edit this ask" : "Add an ask"}</DialogTitle>
           <DialogDescription className="text-base text-ink-2">
             {editing ? "Changes show on the page as soon as you save." : "An ask you are planning, or one already made."}
           </DialogDescription>
         </DialogHeader>
-        {target && <AskForm target={target} onOpenChange={onOpenChange} onDone={onDone} />}
+        {target && (
+          <AskForm
+            target={target}
+            onOpenChange={onOpenChange}
+            onDone={onDone}
+            onBusy={(value) => {
+              busy.current = value
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
@@ -63,7 +77,17 @@ export function AskDialog({ target, onOpenChange, onDone }: AskDialogProps) {
 
 type Errors = { person?: string; title?: string; amount?: string; form?: string }
 
-function AskForm({ target, onOpenChange, onDone }: { target: AskTarget; onOpenChange: (open: boolean) => void; onDone: (done: AskDone) => void }) {
+function AskForm({
+  target,
+  onOpenChange,
+  onDone,
+  onBusy,
+}: {
+  target: AskTarget
+  onOpenChange: (open: boolean) => void
+  onDone: (done: AskDone) => void
+  onBusy: (busy: boolean) => void
+}) {
   const existing = target.mode === "edit" ? target.ask : null
   const [donor, setDonor] = React.useState<{ id: string; name: string } | null>(
     existing ? { id: existing.donorId, name: existing.donorName } : target.mode === "add" ? target.donor : null
@@ -136,6 +160,7 @@ function AskForm({ target, onOpenChange, onDone }: { target: AskTarget; onOpenCh
 
     setErrors({})
     setSaving(true)
+    onBusy(true)
     try {
       const expectedDate = expected === "" ? null : expected
       if (existing) {
@@ -165,6 +190,7 @@ function AskForm({ target, onOpenChange, onDone }: { target: AskTarget; onOpenCh
     } catch {
       fail({ form: FAILED })
     } finally {
+      onBusy(false)
       setSaving(false)
     }
   }
@@ -173,6 +199,7 @@ function AskForm({ target, onOpenChange, onDone }: { target: AskTarget; onOpenCh
     if (!existing) return
     setErrors({})
     setSaving(true)
+    onBusy(true)
     try {
       const res = await deleteAskV2({ id: existing.id })
       if (res.ok) {
@@ -189,6 +216,7 @@ function AskForm({ target, onOpenChange, onDone }: { target: AskTarget; onOpenCh
       setConfirmDelete(false)
       fail({ form: "Couldn't delete that. Try again." })
     } finally {
+      onBusy(false)
       setSaving(false)
     }
   }

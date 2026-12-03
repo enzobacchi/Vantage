@@ -4,7 +4,7 @@
 > If that file exists, its rules **override** this Master file.
 > If not, strictly follow the rules below.
 
-> **STATUS: direction approved 2026-11-30; the frame, Home, the donor profile and the donors list are built, the other screens are not.** Tokens, fonts, the menu, the capture bar, the Home screen (`pages/home.md`), the donor profile (`pages/donor-profile.md`) and the donors list (`pages/donors.md`) exist behind the `experience_v2` organisation switch (off by default; see `CLAUDE.md` → Experience v2). Other screens inside the frame still have their v1 layouts. The shipped default is the v1 look in `CLAUDE.md` → UI Conventions. Apply this file only to work behind the switch (see `PROJECT_CONTEXT.md` → Roadmap). Do not restyle v1 screens with these tokens.
+> **STATUS: direction approved 2026-11-30; the frame, Home, the donor profile, the donors list and Major gifts are built, the other screens are not.** Tokens, fonts, the menu, the capture bar, the Home screen (`pages/home.md`), the donor profile (`pages/donor-profile.md`), the donors list (`pages/donors.md`) and Major gifts (`pages/major-gifts.md`) exist behind the `experience_v2` organisation switch (off by default; see `CLAUDE.md` → Experience v2). Other screens inside the frame still have their v1 layouts. The shipped default is the v1 look in `CLAUDE.md` → UI Conventions. Apply this file only to work behind the switch (see `PROJECT_CONTEXT.md` → Roadmap). Do not restyle v1 screens with these tokens.
 
 **Project:** Vantage
 **Scaffolded with:** the `ui-ux-pro-max` skill (`--design-system --persist`), then rewritten by hand to the approved brand. Every later design decision goes through that skill as well.

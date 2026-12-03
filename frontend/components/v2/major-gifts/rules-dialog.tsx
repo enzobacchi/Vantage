@@ -9,6 +9,7 @@ import { RadioList } from "@/components/v2/donors/bulk-dialogs"
 import { Field, INPUT } from "@/components/v2/donor/edit-donor-dialog"
 import { BTN_PRIMARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { parseMoney } from "@/components/v2/major-gifts/ask-dialog"
+import { useReturnFocus } from "@/components/v2/return-focus"
 import { MAX_AMOUNT } from "@/lib/major-gifts/rules"
 import type { AmountMeasure, MajorGiftRules } from "@/lib/major-gifts/types"
 
@@ -29,9 +30,10 @@ const MEASURES: Array<{ value: AmountMeasure; label: string }> = [
 ]
 
 export function RulesDialog(props: RulesDialogProps) {
+  const returnFocus = useReturnFocus()
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent data-testid="mg-rules-dialog" className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent {...returnFocus} data-testid="mg-rules-dialog" className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-xl leading-7 font-bold">Who&apos;s on this list</DialogTitle>
           <DialogDescription className="text-base text-ink-2">

@@ -53,7 +53,8 @@ export function PeopleGroup({
         </h3>
         <p className="m-0 text-sm/5 text-ink-2">{hint}</p>
       </div>
-      <ul className="m-0 flex list-none flex-col p-0">
+      {/* A container, so a row lays itself out by the width of this list, not of the window. */}
+      <ul className="@container m-0 flex list-none flex-col p-0">
         {shown.map((p) => {
           const gift = p.meter && meterOn ? null : lastGiftLine(p, today)
           const profile = `/dashboard/donors/${p.id}`
@@ -64,34 +65,37 @@ export function PeopleGroup({
               data-donor-id={p.id}
               className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-3 border-t border-border py-3"
             >
-              <div
-                aria-hidden="true"
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-indigo-soft text-sm font-bold text-indigo-text"
-              >
-                {initialsOf(p.name)}
-              </div>
-              <div className="flex min-w-0 flex-1 basis-48 flex-col">
-                <span className="font-semibold break-words text-ink">{p.name}</span>
-                <span className="text-sm/5 break-words text-ink-2">
-                  {rowMeta(p, team, viewerId, today, { outOfTouch })}
-                </span>
+              {/* Two lines in a narrow list (who, then meter and button); one line from 672px. */}
+              <div className="flex min-w-0 basis-full items-center gap-4 @2xl:flex-1 @2xl:basis-48">
+                <div
+                  aria-hidden="true"
+                  className="flex size-10 shrink-0 items-center justify-center rounded-full bg-indigo-soft text-sm font-bold text-indigo-text"
+                >
+                  {initialsOf(p.name)}
+                </div>
+                <div className="flex min-w-0 flex-col">
+                  <span className="font-semibold break-words text-ink">{p.name}</span>
+                  <span className="text-sm/5 break-words text-ink-2">
+                    {rowMeta(p, team, viewerId, today, { outOfTouch })}
+                  </span>
+                </div>
               </div>
               {meterOn && p.meter ? (
-                <MeterLine meter={p.meter} className="w-full sm:w-64 sm:shrink-0" />
+                <MeterLine meter={p.meter} className="min-w-40 flex-1 @2xl:w-64 @2xl:flex-none" />
               ) : gift ? (
-                <span className="text-sm/5 text-ink-2 tabular-nums sm:w-64 sm:shrink-0">{gift}</span>
+                <span className="min-w-40 flex-1 text-sm/5 text-ink-2 tabular-nums @2xl:w-64 @2xl:flex-none">{gift}</span>
               ) : null}
               {outOfTouch && canLog ? (
                 <button
                   type="button"
                   onClick={() => onReachOut(p)}
                   aria-label={`Reach out to ${p.name}`}
-                  className={BTN_SECONDARY}
+                  className={`${BTN_SECONDARY} shrink-0`}
                 >
                   Reach out
                 </button>
               ) : (
-                <Link href={profile} aria-label={`${outOfTouch ? "Reach out to" : "Open"} ${p.name}`} className={BTN_SECONDARY}>
+                <Link href={profile} aria-label={`${outOfTouch ? "Reach out to" : "Open"} ${p.name}`} className={`${BTN_SECONDARY} shrink-0`}>
                   {outOfTouch ? "Reach out" : "Open"}
                 </Link>
               )}

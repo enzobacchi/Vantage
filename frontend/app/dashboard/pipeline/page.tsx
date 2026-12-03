@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import dynamic from "next/dynamic"
 import {
   DndContext,
   DragOverEvent,
@@ -75,7 +76,9 @@ const COLUMN_LABELS: Record<OpportunityStatus, string> = {
   closed_lost: "Closed Lost",
 }
 
+import { useAppShell } from "@/components/app-shell"
 import { useNav } from "@/components/nav-context"
+import { MajorGiftsSkeleton } from "@/components/v2/major-gifts/major-gifts-skeleton"
 import { formatCurrency } from "@/lib/format"
 
 function formatDate(value: string | null): string {
@@ -171,7 +174,7 @@ function KanbanColumn({
   )
 }
 
-export default function PipelinePage() {
+function PipelineV1() {
   const { openDonor } = useNav()
   const [opportunities, setOpportunities] = React.useState<PipelineOpportunity[]>([])
   const [loading, setLoading] = React.useState(true)
@@ -756,4 +759,18 @@ export default function PipelinePage() {
       )}
     </div>
   )
+}
+
+/* ───────── v1 or Experience v2 ───────── */
+
+// The Experience v2 Major gifts screen, loaded on demand so v1 organisations download only its small skeleton.
+const MajorGiftsV2 = dynamic(
+  () => import("@/components/v2/major-gifts/major-gifts-v2").then((m) => m.MajorGiftsV2),
+  { loading: () => <MajorGiftsSkeleton /> }
+)
+
+/** Major gifts: the v2 screen when the organisation's frame is v2, otherwise today's pipeline board. */
+export default function PipelinePage() {
+  const { ui } = useAppShell()
+  return ui === "v2" ? <MajorGiftsV2 /> : <PipelineV1 />
 }

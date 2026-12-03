@@ -19,7 +19,7 @@ export function MajorGiftsSkeleton() {
         </div>
       </div>
       <Block className="h-7 w-full max-w-[640px]" />
-      <div className="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid min-w-0 gap-8 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-8">
           <Block className="h-44 w-full rounded-[20px]" />
           {[0, 1].map((g) => (

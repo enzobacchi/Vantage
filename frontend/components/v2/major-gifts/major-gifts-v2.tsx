@@ -380,7 +380,7 @@ export function MajorGiftsV2() {
         </ScoutLine>
       )}
 
-      <div className="grid min-w-0 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid min-w-0 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex min-w-0 flex-col gap-8">{left}</div>
         <div className="flex min-w-0 flex-col gap-8">
           {data.asks.ok ? (

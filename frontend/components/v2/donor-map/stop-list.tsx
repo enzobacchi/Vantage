@@ -54,8 +54,8 @@ export function StopList({ trip, people, today, meterOn, selectedId, onSelect }:
               >
                 {person.name}
               </button>
-              {town !== null && <span className="text-sm/5 text-ink-2">{town}</span>}
               <span className="text-sm/5 text-ink-2">
+                {town !== null && <>{town} · </>}
                 {legLine({
                   order: stop.order,
                   minutes: stop.minutesFromPrevious,
@@ -63,15 +63,18 @@ export function StopList({ trip, people, today, meterOn, selectedId, onSelect }:
                   place,
                 })}
               </span>
-            </div>
-            <div className="flex shrink-0 flex-col pt-2.5 text-right text-sm/5 tabular-nums">
-              <span className="text-ink">{lastGiftCell(person.lastGiftAmount, person.lastGiftDate, today)}</span>
-              {meterOn &&
-                (person.meter !== null ? (
-                  <span className={full ? "font-semibold text-marigold-ink" : "text-ink-2"}>{meterText(person.meter)}</span>
-                ) : (
-                  <span className="text-ink-2">Nothing logged yet</span>
-                ))}
+              <span className="text-sm/5 text-ink-2 tabular-nums">
+                <span className="text-ink">{lastGiftCell(person.lastGiftAmount, person.lastGiftDate, today)}</span>
+                {meterOn &&
+                  (person.meter !== null ? (
+                    <>
+                      {" · "}
+                      <span className={full ? "font-semibold text-marigold-ink" : undefined}>{meterText(person.meter)}</span>
+                    </>
+                  ) : (
+                    <> · Nothing logged yet</>
+                  ))}
+              </span>
             </div>
           </li>
         )

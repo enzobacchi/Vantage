@@ -51,7 +51,7 @@ test("the frame: v2 scope, menu in order, Home current, nothing from v1", async 
   await loaded(page, "/dashboard")
   await expect(page.locator("html")).toHaveAttribute("data-ui", "v2")
   await expect(main(page).getByRole("link")).toHaveText([
-    "Home", "Donors", "Map", "Tasks", "Major gifts", "Giving", "Log a gift", "Reports",
+    "Home", "Donors", "Tasks", "Major gifts", "Giving", "Log a gift", "Reports",
   ])
   await expect(setup(page).getByRole("link")).toHaveText(["Connections", "Settings"])
   await expect(main(page).getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page")
@@ -64,7 +64,6 @@ test("the frame: v2 scope, menu in order, Home current, nothing from v1", async 
 
 const ITEMS: { name: string; nav: "Main" | "Setup"; path: string }[] = [
   { name: "Donors", nav: "Main", path: "/dashboard?view=donor-crm" },
-  { name: "Map", nav: "Main", path: "/dashboard?view=donor-map" },
   { name: "Tasks", nav: "Main", path: "/dashboard?view=tasks" },
   { name: "Major gifts", nav: "Main", path: "/dashboard/pipeline" },
   { name: "Giving", nav: "Main", path: "/dashboard?view=donations" },

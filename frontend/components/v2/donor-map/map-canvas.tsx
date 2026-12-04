@@ -44,6 +44,8 @@ interface Colours {
 }
 
 type Move = { kind: "bounds"; bounds: Bounds; padding: number; maxZoom?: number } | { kind: "person"; id: string }
+/** Moves waiting for the map to load or be shown: a fit and a person are kept apart so neither overwrites the other. */
+type Pending = { bounds: Extract<Move, { kind: "bounds" }> | null; person: Extract<Move, { kind: "person" }> | null }
 
 const TOKEN = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN || process.env.NEXT_PUBLIC_MAPBOX_TOKEN
 const MAX_READY_BUTTONS = 100
@@ -149,7 +151,7 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
 
   const loadedRef = React.useRef(false)
   const activeRef = React.useRef(active)
-  const pendingRef = React.useRef<Move | null>(null)
+  const pendingRef = React.useRef<Pending>({ bounds: null, person: null })
   const peopleRef = React.useRef(people)
   React.useEffect(() => {
     peopleRef.current = people
@@ -172,7 +174,13 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
     const map = mapRef.current
     if (!map) return
     if (move.kind === "bounds") {
-      map.fitBounds(move.bounds, { padding: move.padding, maxZoom: move.maxZoom, duration: duration() })
+      // Mapbox ignores a fit whose maxZoom is present but undefined (no move, no warning), so the
+      // option is passed only when the move has one.
+      map.fitBounds(move.bounds, {
+        padding: move.padding,
+        duration: duration(),
+        ...(move.maxZoom !== undefined ? { maxZoom: move.maxZoom } : {}),
+      })
       return
     }
     const person = peopleRef.current.find((p) => p.id === move.id)
@@ -195,10 +203,12 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
   const request = React.useCallback(
     (move: Move) => {
       if (activeRef.current && loadedRef.current) {
-        pendingRef.current = null
+        pendingRef.current = { bounds: null, person: null }
         run(move)
+      } else if (move.kind === "bounds") {
+        pendingRef.current = { ...pendingRef.current, bounds: move }
       } else {
-        pendingRef.current = move
+        pendingRef.current = { ...pendingRef.current, person: move }
       }
     },
     [run]
@@ -215,15 +225,22 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
     if (selectedId) request({ kind: "person", id: selectedId })
   }, [selectedId, request])
 
-  // Shown again, or just loaded: size the map, then make the move that was waiting.
+  // Shown again, or just loaded: size the map, then make the moves that were waiting (the fit
+  // first; a selected person is checked once it has finished, against the fitted view).
   React.useEffect(() => {
     loadedRef.current = loaded
     if (!active || !loaded) return
     const frame = requestAnimationFrame(() => {
-      mapRef.current?.resize()
-      const move = pendingRef.current
-      pendingRef.current = null
-      if (move) run(move)
+      const map = mapRef.current
+      map?.resize()
+      const { bounds, person } = pendingRef.current
+      pendingRef.current = { bounds: null, person: null }
+      if (bounds) {
+        if (person) map?.once("moveend", () => run(person))
+        run(bounds)
+      } else if (person) {
+        run(person)
+      }
     })
     return () => cancelAnimationFrame(frame)
   }, [active, loaded, run])
@@ -319,8 +336,13 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
     "data-placed": people.length,
     "data-on-layer": layerPeople.length,
     // Mapbox's zoom buttons are 29px; here every control is 44px (important, since Mapbox's own
-    // stylesheet is outside Tailwind's layers and would otherwise win).
-    className: "relative size-full [&_.mapboxgl-ctrl-group_button]:size-11!",
+    // stylesheet is outside Tailwind's layers and would otherwise win). Their box takes the page's
+    // background and border, and in dark mode the icons are inverted, so they are not a white block.
+    className: [
+      "relative size-full [&_.mapboxgl-ctrl-group_button]:size-11!",
+      "[&_.mapboxgl-ctrl-group]:border [&_.mapboxgl-ctrl-group]:border-border [&_.mapboxgl-ctrl-group]:bg-background! [&_.mapboxgl-ctrl-group]:shadow-sm!",
+      "[&_.mapboxgl-ctrl-group_button+button]:border-border! dark:[&_.mapboxgl-ctrl-icon]:invert",
+    ].join(" "),
   }
   if (!TOKEN || failed) {
     return (
@@ -421,8 +443,9 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
             refreshColours()
             // Mounted while the view was hidden: the opening fit was worked out for a box with no
             // size, so do it again when the view is shown (unless a trip or a person already waits).
-            if (!activeRef.current && pendingRef.current === null && initialBounds) {
-              pendingRef.current = { kind: "bounds", bounds: initialBounds, padding: 48, maxZoom: 12 }
+            const waiting = pendingRef.current
+            if (!activeRef.current && waiting.bounds === null && waiting.person === null && initialBounds) {
+              pendingRef.current = { bounds: { kind: "bounds", bounds: initialBounds, padding: 48, maxZoom: 12 }, person: null }
             }
             setLoaded(true)
           }}

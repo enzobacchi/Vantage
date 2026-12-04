@@ -694,7 +694,23 @@ test("a trip at the defaults: the place, the stops, the counts, and the dashed l
   await expect(filled(page)).toHaveCount(1)
   await expect(filled(page)).toHaveAttribute("data-testid", "trip-google")
 
-  if (ready) await expect(page.getByTestId("map-ring-pill")).toHaveText("Dashed line: 25 miles")
+  if (ready) {
+    await expect(page.getByTestId("map-ring-pill")).toHaveText("Dashed line: 25 miles")
+    // The map zooms to the circle: the stops (all within 25 miles) are spread out, not one heap
+    // as they are when the whole country is in view.
+    await expect(async () => {
+      const boxes = await page.locator("[data-testid^='map-pin-'][data-stop]").evaluateAll((els) =>
+        els.map((e) => {
+          const r = e.getBoundingClientRect()
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+        })
+      )
+      expect(boxes.length).toBe(want.stops.length)
+      let widest = 0
+      for (const a of boxes) for (const b of boxes) widest = Math.max(widest, Math.hypot(a.x - b.x, a.y - b.y))
+      expect(widest).toBeGreaterThan(60)
+    }).toPass({ timeout: 10_000 })
+  }
 })
 
 /* ───────── 5. Within ───────── */

@@ -15,6 +15,7 @@ import { useChatOverlay } from "@/components/chat/chat-provider"
 import { useNav } from "@/components/nav-context"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
+import { ViewToggle } from "@/components/v2/donor-map/view-toggle"
 import { AddPersonDialog } from "@/components/v2/donors/add-person-dialog"
 import { BulkBar } from "@/components/v2/donors/bulk-bar"
 import { DonorPreview } from "@/components/v2/donors/donor-preview"
@@ -392,6 +393,7 @@ export function DonorsListV2() {
     if (!failed) return <DonorsSkeleton />
     return (
       <div data-testid="donors-v2" className="mx-auto flex w-full max-w-[1440px] flex-col items-center gap-4 px-4 py-16 text-center text-ink md:px-10">
+        <ViewToggle current="list" />
         <p className="m-0 text-lg">Couldn&apos;t load this.</p>
         <button type="button" onClick={retry} className={BTN_SECONDARY}>
           Try again
@@ -538,10 +540,13 @@ export function DonorsListV2() {
             {peopleCount(data.rows.length)}
           </p>
         </div>
-        <button type="button" data-testid="add-person" onClick={() => setAdding(true)} className={BTN_SECONDARY}>
-          <Plus aria-hidden="true" size={18} strokeWidth={1.75} />
-          Add a person
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          <ViewToggle current="list" />
+          <button type="button" data-testid="add-person" onClick={() => setAdding(true)} className={BTN_SECONDARY}>
+            <Plus aria-hidden="true" size={18} strokeWidth={1.75} />
+            Add a person
+          </button>
+        </div>
       </header>
 
       <section aria-label="Find people">

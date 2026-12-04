@@ -68,7 +68,7 @@ The trip, once found:
 - "Near Winter Park, Florida" (what the place was understood as), small, `--ink-2`.
 - A `--surface` box: "**7 people**" then "About 2 hours 10 minutes of driving from Winter Park, in this order". One stop: "About 25 minutes from Winter Park". When more than ten match, a second line: "23 people match. These are the 10 to see first: ready to ask, then the largest gifts." (meter off: "These are the 10 with the largest gifts.")
 - When Mapbox gave no driving times: "In straight-line order. Driving times aren't available right now." with Try again; each stop then shows miles instead of minutes.
-- **The stops**, an ordered list: number, name (a button that selects the person and brings their pin into view), town; on the right the last gift ("$15,000 · Jun 12") and the meter ("100 of 150", "80 of 80 · Ready", "Nothing logged yet"; no meter line when the meter is off); under the town "9 minutes from Winter Park" for the first and "12 minutes from the last stop" for the rest. The selected stop is `--indigo-soft`.
+- **The stops**, an ordered list, one column so nothing wraps into a narrow strip in the 360px panel: number, then the name (a button that selects the person and brings their pin into view); under it the town and the leg ("Winter Park · 9 minutes from Winter Park" for the first, "· 12 minutes from the last stop" for the rest); under that the last gift and the meter ("$15,000 · Jun 12 · 100 of 150", "· 80 of 80 · Ready" in marigold, "· Nothing logged yet"; no meter part when the meter is off). The selected stop is `--indigo-soft`.
 - "5 more people are within 25 miles and not on this trip."
 - **Open in Google Maps** (opens a new tab) and **Copy link** (toast "Link copied").
 

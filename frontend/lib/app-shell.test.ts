@@ -118,10 +118,10 @@ describe("V2_MENU", () => {
     expect(V2_MENU.setup.map((item) => item.id)).toEqual(["connections", "settings"])
   })
 
-  it("nests Map and Tasks under Donors and Log a gift under Giving", () => {
+  it("nests Tasks under Donors and Log a gift under Giving; the map is not a menu item", () => {
     const donors = V2_MENU.main[1][0]
     const giving = V2_MENU.main[2][0]
-    expect(donors.children?.map((c) => c.id)).toEqual(["map", "tasks"])
+    expect(donors.children?.map((c) => c.id)).toEqual(["tasks"])
     expect(giving.children?.map((c) => c.id)).toEqual(["log-gift"])
   })
 
@@ -130,7 +130,7 @@ describe("V2_MENU", () => {
     const byId = Object.fromEntries(flat.map((item) => [item.id, item]))
     expect(byId.home).toMatchObject({ label: "Home", view: "dashboard" })
     expect(byId.donors).toMatchObject({ label: "Donors", view: "donor-crm" })
-    expect(byId.map).toMatchObject({ label: "Map", view: "donor-map" })
+    expect(byId.map).toBeUndefined()
     expect(byId.tasks).toMatchObject({ label: "Tasks", view: "tasks" })
     expect(byId["major-gifts"]).toMatchObject({ label: "Major gifts", href: "/dashboard/pipeline" })
     expect(byId.giving).toMatchObject({ label: "Giving", view: "donations" })
@@ -139,7 +139,7 @@ describe("V2_MENU", () => {
     expect(byId.reports).toMatchObject({ label: "Reports", view: "saved-reports" })
     expect(byId.connections).toMatchObject({ label: "Connections", href: "/settings?tab=integrations" })
     expect(byId.settings).toMatchObject({ label: "Settings", href: "/settings" })
-    expect(flat).toHaveLength(11)
+    expect(flat).toHaveLength(10)
   })
 
   it("gives every item exactly one target", () => {
@@ -160,7 +160,7 @@ describe("v2ActiveItem", () => {
     ["/dashboard", "?view=dashboard", "home"],
     ["/dashboard", "?view=donor-crm", "donors"],
     ["/dashboard", "view=donor-crm&donorId=abc", "donors"],
-    ["/dashboard", "?view=donor-map", "map"],
+    ["/dashboard", "?view=donor-map", "donors"],
     ["/dashboard", "?view=tasks", "tasks"],
     ["/dashboard", "?view=donations", "giving"],
     ["/dashboard", "?view=saved-reports", "reports"],

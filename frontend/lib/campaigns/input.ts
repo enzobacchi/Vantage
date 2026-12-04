@@ -35,9 +35,10 @@ function parseName(value: string | null): { value: string } | { error: string } 
 function parseGoal(value: string | null): { value: number | null } | { error: string } {
   if (value === null) return { error: MESSAGES.goalInvalid }
   if (value === "") return { value: null }
-  const plain = value.replace(/[$,\s]/g, "")
-  if (!/^\d+(\.\d{1,2})?$/.test(plain)) return { error: MESSAGES.goalInvalid }
-  const n = Number(plain)
+  const amount = value.replace(/^\$\s*/, "")
+  const validAmount = /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,3}(?: \d{3})+)(?:\.\d{1,2})?$/
+  if (!validAmount.test(amount)) return { error: MESSAGES.goalInvalid }
+  const n = Number(amount.replace(/[, ]/g, ""))
   if (!(n > 0)) return { error: MESSAGES.goalInvalid }
   if (n >= GOAL_LIMIT) return { error: MESSAGES.goalLarge }
   return { value: Math.round(n * 100) / 100 }

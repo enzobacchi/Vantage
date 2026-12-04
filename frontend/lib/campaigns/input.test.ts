@@ -45,7 +45,7 @@ describe("goal", () => {
   ])("accepts %s", (text, expected) => {
     expect(values({ goal: text }).goal).toBe(expected)
   })
-  it.each(["0", "0.00", "-5", "abc", "12.345", "1e5", "25000.", ".5", "10%"])("rejects %s", (text) => {
+  it.each(["0", "0.00", "-5", "abc", "12.345", "1e5", "25000.", ".5", "10%", "25,50", "1$2", "2 50", "1,000 000"])("rejects %s", (text) => {
     expect(errors({ goal: text })).toEqual({ goal: "Enter the goal as an amount above zero, like 25000." })
   })
   it("rejects a goal that is too large", () => {

@@ -52,10 +52,7 @@ export const V2_MENU: { main: readonly (readonly V2MenuItem[])[]; setup: readonl
         id: "donors",
         label: "Donors",
         view: "donor-crm",
-        children: [
-          { id: "map", label: "Map", view: "donor-map" },
-          { id: "tasks", label: "Tasks", view: "tasks" },
-        ],
+        children: [{ id: "tasks", label: "Tasks", view: "tasks" }],
       },
       { id: "major-gifts", label: "Major gifts", href: "/dashboard/pipeline" },
     ],
@@ -79,7 +76,7 @@ export const V2_MENU: { main: readonly (readonly V2MenuItem[])[]; setup: readonl
 const V2_VIEW_ITEM: Record<NavView, string | null> = {
   dashboard: "home",
   "donor-crm": "donors",
-  "donor-map": "map",
+  "donor-map": "donors", // the map is the Donors screen's other view (its List / Map switch)
   tasks: "tasks",
   donations: "giving",
   "saved-reports": "reports",

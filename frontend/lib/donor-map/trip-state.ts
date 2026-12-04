@@ -29,3 +29,14 @@ export function parseTripState(raw: string | null): TripState {
 export function serialiseTripState(s: TripState): string {
   return JSON.stringify(s)
 }
+
+/**
+ * Set when Open profile is pressed on the map. A fresh visit to the map opens on everyone and only fills the
+ * remembered fields in; coming Back from that profile (the next time the map loads) also plans the trip again.
+ */
+export const TRIP_RETURN_KEY = "vantage:v2:donor-map-return"
+
+/** Whether the map should plan the remembered trip again on this load: only when the flag is there. */
+export function shouldReplan(returnFlag: string | null, saved: TripState): boolean {
+  return returnFlag !== null && saved.where.trim() !== ""
+}

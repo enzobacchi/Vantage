@@ -2,7 +2,8 @@
 
 /**
  * The Mapbox map of the v2 donor map: pins that are real buttons (trip stops, ready people, the selected
- * person), everyone else on one clustered canvas layer, the trip's dashed ring, and the camera.
+ * person), everyone else as one dot each on a canvas layer (never grouped: coloured and sized by lifetime
+ * giving, see `lib/donor-map/bands.ts`), the trip's dashed ring, the legend's corner, and the camera.
  *
  * Three things a later reader must not undo:
  * 1. Colours are re-read whenever `class` or `data-ui` changes on <html> and on the map's `style.load`, never
@@ -14,11 +15,13 @@
 
 import * as React from "react"
 import { useTheme } from "next-themes"
-import type { GeoJSONSource } from "mapbox-gl"
 import Map, { Layer, Marker, NavigationControl, Source } from "react-map-gl/mapbox"
+import type { ExpressionSpecification } from "mapbox-gl"
 import type { ErrorEvent, LayerProps, MapMouseEvent, MapRef } from "react-map-gl/mapbox"
 
 import { MapUnavailable } from "@/components/v2/donor-map/map-unavailable"
+import { BAND_COLOURS, BAND_RADIUS, bandOf } from "@/lib/donor-map/bands"
+import type { BandColours, Breaks } from "@/lib/donor-map/bands"
 import { boundsOf, circleBounds, circleRing } from "@/lib/donor-map/geo"
 import type { Bounds } from "@/lib/donor-map/geo"
 import { mapLabel, pinLabel, placeShortName, townLabel, withinLabel } from "@/lib/donor-map/format"
@@ -33,14 +36,15 @@ export interface MapCanvasProps {
   meterOn: boolean
   /** True while the dashboard shows this view. Hidden views stay mounted with display:none. */
   active: boolean
+  /** Where the giving bands start; the dots follow them. */
+  breaks: Breaks
+  /** Drawn in the map's top-left corner, above the dashed-line pill. */
+  legend?: React.ReactNode
   onSelect: (id: string | null) => void
 }
 
 interface Colours {
-  bg: string
-  ink: string
   ink3: string
-  borderStrong: string
 }
 
 type Move = { kind: "bounds"; bounds: Bounds; padding: number; maxZoom?: number } | { kind: "person"; id: string }
@@ -49,23 +53,19 @@ type Pending = { bounds: Extract<Move, { kind: "bounds" }> | null; person: Extra
 
 const TOKEN = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN || process.env.NEXT_PUBLIC_MAPBOX_TOKEN
 const MAX_READY_BUTTONS = 100
-const CLUSTERS = "donor-clusters"
 const POINTS = "donor-points"
-const INTERACTIVE = [CLUSTERS, POINTS]
+/** An invisible, wider circle over every dot, so a small dot is easy to press. */
+const HITS = "donor-hits"
+const HIT_RADIUS = 11
+const INTERACTIVE = [HITS]
 const FALLBACK_VIEW = { longitude: -98.5, latitude: 39.5, zoom: 3.2 }
 
 function readColours(): Colours | null {
-  const next = {
-    bg: cssColor("--bg"),
-    ink: cssColor("--ink"),
-    ink3: cssColor("--ink-3"),
-    borderStrong: cssColor("--border-strong"),
-  }
-  return next.bg && next.ink && next.ink3 && next.borderStrong ? next : null
+  const ink3 = cssColor("--ink-3")
+  return ink3 ? { ink3 } : null
 }
 
-const sameColours = (a: Colours | null, b: Colours | null): boolean =>
-  a === b || (a !== null && b !== null && a.bg === b.bg && a.ink === b.ink && a.ink3 === b.ink3 && a.borderStrong === b.borderStrong)
+const sameColours = (a: Colours | null, b: Colours | null): boolean => a === b || (a !== null && b !== null && a.ink3 === b.ink3)
 
 const duration = (): number => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 400)
 
@@ -86,10 +86,12 @@ interface PinProps {
   ready: boolean
   selected: boolean
   tripPlanned: boolean
+  /** The person's band colour, for a pin that is not a stop. */
+  fill: string
   onSelect: (id: string | null) => void
 }
 
-function Pin({ person, order, ready, selected, tripPlanned, onSelect }: PinProps) {
+function Pin({ person, order, ready, selected, tripPlanned, fill, onSelect }: PinProps) {
   const ring = selected
     ? "ring-[3px] ring-indigo ring-offset-4 ring-offset-background"
     : ready
@@ -114,7 +116,7 @@ function Pin({ person, order, ready, selected, tripPlanned, onSelect }: PinProps
           {order}
         </span>
       ) : (
-        <span className={`size-3 rounded-full border-[2.5px] border-ink-3 bg-background ${ring}`} />
+        <span className={`size-3.5 rounded-full border-2 border-background ${ring}`} style={{ backgroundColor: fill }} />
       )}
       {ready ? (
         <span
@@ -128,8 +130,9 @@ function Pin({ person, order, ready, selected, tripPlanned, onSelect }: PinProps
   )
 }
 
-export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect }: MapCanvasProps) {
+export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, legend, onSelect }: MapCanvasProps) {
   const { resolvedTheme } = useTheme()
+  const ramp: BandColours = BAND_COLOURS[resolvedTheme === "dark" ? "dark" : "light"]
   const mapRef = React.useRef<MapRef | null>(null)
   const [failed, setFailed] = React.useState(false)
   const [loaded, setLoaded] = React.useState(false)
@@ -274,16 +277,16 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
     }
   }, [people, trip, meterOn, selectedId])
 
-  const points = React.useMemo<GeoJSON.FeatureCollection<GeoJSON.Point, { id: string }>>(
+  const points = React.useMemo<GeoJSON.FeatureCollection<GeoJSON.Point, { id: string; band: number }>>(
     () => ({
       type: "FeatureCollection",
       features: layerPeople.map((p) => ({
         type: "Feature",
-        properties: { id: p.id },
+        properties: { id: p.id, band: bandOf(p.lifetimeGiving, breaks) },
         geometry: { type: "Point", coordinates: [p.lng, p.lat] },
       })),
     }),
-    [layerPeople]
+    [layerPeople, breaks]
   )
   const ring = React.useMemo<GeoJSON.Feature<GeoJSON.LineString> | null>(
     () =>
@@ -304,20 +307,10 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
   const onMapClick = (e: MapMouseEvent) => {
     const target = e.originalEvent.target
     if (target instanceof Element && target.closest("button")) return
+    // Where dots overlap, the topmost (the larger giver) is the one pressed.
     const feature = e.features?.[0]
     if (!feature) {
       onSelect(null)
-      return
-    }
-    if (feature.layer?.id === CLUSTERS) {
-      const clusterId = feature.properties?.cluster_id
-      const source = mapRef.current?.getMap().getSource("donors") as GeoJSONSource | undefined
-      if (typeof clusterId !== "number" || !source || feature.geometry.type !== "Point") return
-      const [lng, lat] = feature.geometry.coordinates
-      source.getClusterExpansionZoom(clusterId, (err, zoom) => {
-        if (err || zoom == null) return
-        mapRef.current?.easeTo({ center: [lng, lat], zoom, duration: duration() })
-      })
       return
     }
     const id = feature.properties?.id
@@ -352,39 +345,35 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
     )
   }
 
-  const clusterLayer: LayerProps | null = colours && {
-    id: CLUSTERS,
-    type: "circle",
-    filter: ["has", "point_count"],
-    paint: {
-      "circle-color": colours.bg,
-      "circle-radius": ["step", ["get", "point_count"], 16, 25, 20, 100, 24],
-      "circle-stroke-width": 1.5,
-      "circle-stroke-color": colours.borderStrong,
-    },
-  }
-  const countLayer: LayerProps | null = colours && {
-    id: "donor-cluster-count",
-    type: "symbol",
-    filter: ["has", "point_count"],
-    layout: {
-      "text-field": ["get", "point_count_abbreviated"],
-      "text-size": 13,
-      "text-font": ["DIN Pro Medium", "Arial Unicode MS Regular"],
-      "text-allow-overlap": true,
-    },
-    paint: { "text-color": colours.ink },
-  }
-  const pointLayer: LayerProps | null = colours && {
+  const bandMatch = (values: readonly (string | number)[]): ExpressionSpecification => [
+    "match",
+    ["get", "band"],
+    0,
+    values[0],
+    1,
+    values[1],
+    2,
+    values[2],
+    values[3],
+  ]
+  const pointLayer: LayerProps = {
     id: POINTS,
     type: "circle",
-    filter: ["!", ["has", "point_count"]],
+    // Larger givers are drawn last, on top.
+    layout: { "circle-sort-key": ["get", "band"] },
     paint: {
-      "circle-color": colours.bg,
-      "circle-radius": 4.75,
-      "circle-stroke-width": 2.5,
-      "circle-stroke-color": colours.ink3,
+      "circle-color": bandMatch(ramp.fill),
+      "circle-radius": bandMatch(BAND_RADIUS),
+      "circle-stroke-width": 1,
+      "circle-stroke-color": ramp.stroke,
+      "circle-opacity": 0.92,
     },
+  }
+  const hitLayer: LayerProps = {
+    id: HITS,
+    type: "circle",
+    layout: { "circle-sort-key": ["get", "band"] },
+    paint: { "circle-radius": HIT_RADIUS, "circle-color": "#000000", "circle-opacity": 0 },
   }
   const ringLayer: LayerProps | null = colours && {
     id: "donor-ring",
@@ -408,6 +397,7 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
           ready={ready}
           selected={p.id === selectedId}
           tripPlanned={trip !== null}
+          fill={ramp.fill[bandOf(p.lifetimeGiving, breaks)]}
           onSelect={onSelect}
         />
       </Marker>
@@ -451,20 +441,10 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
           }}
         >
           <NavigationControl position="top-right" showCompass={false} />
-          {colours && clusterLayer && countLayer && pointLayer ? (
-            <Source
-              id="donors"
-              type="geojson"
-              data={points}
-              cluster={true}
-              clusterRadius={44}
-              clusterMaxZoom={13}
-            >
-              <Layer {...clusterLayer} />
-              <Layer {...countLayer} />
-              <Layer {...pointLayer} />
-            </Source>
-          ) : null}
+          <Source id="donors" type="geojson" data={points}>
+            <Layer {...pointLayer} />
+            <Layer {...hitLayer} />
+          </Source>
           {ring && ringLayer ? (
             <Source id="donor-ring" type="geojson" data={ring}>
               <Layer {...ringLayer} />
@@ -475,12 +455,18 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, onSelect 
           {buttons.extra ? pin(buttons.extra, null) : null}
         </Map>
       </MapBoundary>
-      {trip ? (
-        <div
-          data-testid="map-ring-pill"
-          className="pointer-events-none absolute top-3 left-3 rounded-full border border-border bg-background px-3 text-sm/8 font-medium text-ink-2"
-        >
-          {`Dashed line: ${withinLabel(trip.within)}`}
+      {legend || trip ? (
+        // Top-left, clear of the zoom buttons (top-right) and Mapbox's logo and credits (bottom corners).
+        <div className="pointer-events-none absolute top-3 left-3 flex max-w-[calc(100%-5.5rem)] flex-col items-start gap-2">
+          {legend ? <div className="pointer-events-auto max-w-full">{legend}</div> : null}
+          {trip ? (
+            <div
+              data-testid="map-ring-pill"
+              className="rounded-full border border-border bg-background px-3 text-sm/8 font-medium text-ink-2"
+            >
+              {`Dashed line: ${withinLabel(trip.within)}`}
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

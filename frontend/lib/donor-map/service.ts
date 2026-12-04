@@ -27,7 +27,7 @@ import type { MapPerson, NotOnMap } from "./types"
 type Admin = ReturnType<typeof createAdminClient>
 
 const MAP_COLUMNS =
-  "id, display_name, city, state, billing_address, zip, last_donation_date, last_donation_amount, location_lat, location_lng"
+  "id, display_name, city, state, billing_address, zip, last_donation_date, last_donation_amount, total_lifetime_value, location_lat, location_lng"
 
 type MapDbRow = {
   id: string
@@ -38,6 +38,7 @@ type MapDbRow = {
   zip: string | null
   last_donation_date: string | null
   last_donation_amount: unknown
+  total_lifetime_value: unknown
   location_lat: unknown
   location_lng: unknown
 }
@@ -106,6 +107,7 @@ export async function loadMapPeople(
       lng: at.lng,
       lastGiftDate: toDay(r.last_donation_date),
       lastGiftAmount: numOrNull(r.last_donation_amount),
+      lifetimeGiving: Math.max(0, numOrNull(r.total_lifetime_value) ?? 0),
       meter: opts.meterOn ? (meters[r.id] ?? null) : null,
     })
   }

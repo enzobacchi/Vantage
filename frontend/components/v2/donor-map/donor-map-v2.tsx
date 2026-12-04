@@ -10,17 +10,23 @@
  *   "Open in Google Maps".
  * - The stop list is the map's text alternative; the map box only gets a size.
  * - No AI model is called; the one Scout line is the donors list preview's.
+ * - A fresh visit opens on everyone: the remembered trip only fills the fields in. It is planned again only
+ *   when the visit is the way Back from a profile opened from this map with a trip on screen.
+ * - From 1024px the map column is sticky inside the shell's scrolling box, so a long stop list scrolls
+ *   beside a map that stays in view.
  */
 
 import * as React from "react"
 import dynamic from "next/dynamic"
 import { Plus } from "lucide-react"
+import { useTheme } from "next-themes"
 import { toast } from "sonner"
 
 import { getDonorMapV2, planTripV2 } from "@/app/actions/donor-map"
 import { useNav } from "@/components/nav-context"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
 import { DonorMapSkeleton } from "@/components/v2/donor-map/donor-map-skeleton"
+import { GivingLegend } from "@/components/v2/donor-map/giving-legend"
 import { MapUnavailable } from "@/components/v2/donor-map/map-unavailable"
 import { NotOnMap } from "@/components/v2/donor-map/not-on-map"
 import { PersonCard } from "@/components/v2/donor-map/person-card"
@@ -29,8 +35,17 @@ import { ViewToggle } from "@/components/v2/donor-map/view-toggle"
 import { AddPersonDialog } from "@/components/v2/donors/add-person-dialog"
 import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
+import { BAND_COLOURS, DEFAULT_BREAKS, bandsKey, countByBand, parseBreaks, serialiseBreaks } from "@/lib/donor-map/bands"
+import type { Breaks } from "@/lib/donor-map/bands"
 import { retryResultLine } from "@/lib/donor-map/format"
-import { DEFAULT_TRIP_STATE, TRIP_STATE_KEY, parseTripState, serialiseTripState } from "@/lib/donor-map/trip-state"
+import {
+  DEFAULT_TRIP_STATE,
+  TRIP_RETURN_KEY,
+  TRIP_STATE_KEY,
+  parseTripState,
+  serialiseTripState,
+  shouldReplan,
+} from "@/lib/donor-map/trip-state"
 import type { DonorMapData, MapPerson, TripPlan, TripState } from "@/lib/donor-map/types"
 import { peopleCount } from "@/lib/donors-list/format"
 
@@ -102,6 +117,31 @@ function claimQuietRetry(viewerId: string): boolean {
   }
 }
 
+function readBreaks(viewerId: string): Breaks {
+  try {
+    return parseBreaks(window.localStorage.getItem(bandsKey(viewerId)))
+  } catch {
+    return DEFAULT_BREAKS
+  }
+}
+
+function saveBreaks(viewerId: string, breaks: Breaks) {
+  try {
+    window.localStorage.setItem(bandsKey(viewerId), serialiseBreaks(breaks))
+  } catch {
+    // Not saved; the bands still apply for this visit.
+  }
+}
+
+/** Below 1024px the trip panel is under the map: bring the map back into view when a stop is picked there. */
+function revealMap(box: HTMLElement | null) {
+  if (!box || window.matchMedia("(min-width: 1024px)").matches) return
+  const r = box.getBoundingClientRect()
+  if (r.top >= 0 && r.bottom <= window.innerHeight) return
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  box.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" })
+}
+
 function rememberTrip(fields: TripState) {
   try {
     window.sessionStorage.setItem(TRIP_STATE_KEY, serialiseTripState(fields))
@@ -113,6 +153,7 @@ function rememberTrip(fields: TripState) {
 export function DonorMapV2() {
   const quickLog = useQuickLog()
   const { activeView } = useNav()
+  const { resolvedTheme } = useTheme()
 
   const [data, setData] = React.useState<DonorMapData | null>(null)
   const [failed, setFailed] = React.useState(false)
@@ -125,6 +166,7 @@ export function DonorMapV2() {
   const [placing, setPlacing] = React.useState<"quiet" | "manual" | "done">("done")
   const [retryUsed, setRetryUsed] = React.useState(false)
   const [retryResult, setRetryResult] = React.useState<string | null>(null)
+  const [breaks, setBreaks] = React.useState<Breaks>(DEFAULT_BREAKS)
 
   const requestId = React.useRef(0)
   const hasData = React.useRef(false)
@@ -139,6 +181,9 @@ export function DonorMapV2() {
   /** The fields of the plan the user asked for that has not answered yet. */
   const inFlight = React.useRef<TripState | null>(null)
   const peopleRef = React.useRef<readonly MapPerson[]>(NO_PEOPLE)
+  /** The remembered place, kept when Within or Giving at least change before any trip is planned. */
+  const rememberedWhere = React.useRef("")
+  const mapBoxRef = React.useRef<HTMLDivElement | null>(null)
 
   const overMap = React.useSyncExternalStore(subscribeOverMap, overMapNow, overMapOnServer)
 
@@ -186,7 +231,7 @@ export function DonorMapV2() {
     setFields(next)
     const own = planned.current
     // Only a place that was actually planned is remembered, never half-typed text.
-    rememberTrip({ where: own?.where ?? "", within: next.within, atLeast: next.atLeast })
+    rememberTrip({ where: own?.where ?? rememberedWhere.current, within: next.within, atLeast: next.atLeast })
     if (next.where !== fields.where && status === "place_not_found") setStatus("idle")
     const changedChoice = next.within !== fields.within || next.atLeast !== fields.atLeast
     // A choice changed while a plan is still on its way plans again for the place being planned,
@@ -227,14 +272,19 @@ export function DonorMapV2() {
         if (!restored.current) {
           restored.current = true
           if (next.notOnMap.unplaced > 0 && claimQuietRetry(next.viewerId)) setPlacing("quiet")
+          setBreaks(readBreaks(next.viewerId))
           let saved: TripState = DEFAULT_TRIP_STATE
+          let back: string | null = null
           try {
             saved = parseTripState(window.sessionStorage.getItem(TRIP_STATE_KEY))
+            back = window.sessionStorage.getItem(TRIP_RETURN_KEY)
+            window.sessionStorage.removeItem(TRIP_RETURN_KEY)
           } catch {
             // Storage can throw (private mode, blocked): start from the default.
           }
+          rememberedWhere.current = saved.where
           setFields(saved)
-          if (saved.where.trim() !== "") void runPlan(saved, false)
+          if (shouldReplan(back, saved)) void runPlan(saved, false)
         } else if (quiet && planned.current !== null) {
           void runPlan(planned.current, true)
         }
@@ -319,8 +369,26 @@ export function DonorMapV2() {
     setSelectedId((prev) => (id === null || id === prev ? null : id))
   }, [])
 
+  /** A stop picked in the trip panel: as `select`, and below 1024px the map is brought back into view. */
+  const selectStop = React.useCallback(
+    (id: string | null) => {
+      select(id)
+      if (id !== null) revealMap(mapBoxRef.current)
+    },
+    [select]
+  )
+
+  const changeBreaks = React.useCallback(
+    (next: Breaks) => {
+      setBreaks(next)
+      if (data) saveBreaks(data.viewerId, next)
+    },
+    [data]
+  )
+
   const people = data?.people ?? NO_PEOPLE
   const byId = React.useMemo(() => new Map(people.map((p) => [p.id, p])), [people])
+  const bandCounts = React.useMemo(() => countByBand(people.map((p) => p.lifetimeGiving), breaks), [people, breaks])
 
   // ── Not ready ─────────────────────────────────────────────────────────────
 
@@ -350,6 +418,15 @@ export function DonorMapV2() {
         today={data.today}
         meterOn={data.features.meter}
         reloadKey={reloadKey}
+        onOpenProfile={() => {
+          // Coming Back from this profile plans the trip on screen again (see the header).
+          if (trip === null) return
+          try {
+            window.sessionStorage.setItem(TRIP_RETURN_KEY, "1")
+          } catch {
+            // Back then opens on everyone, like a fresh visit.
+          }
+        }}
         onClose={() => setSelectedId(null)}
       />
     )
@@ -373,8 +450,12 @@ export function DonorMapV2() {
       </header>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-        <div className="flex min-w-0 flex-col gap-4">
-          <div className="relative h-[56vh] min-h-[360px] overflow-hidden rounded-[20px] border border-border md:h-[min(72vh,760px)] md:min-h-[420px]">
+        <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4">
+          <div
+            ref={mapBoxRef}
+            data-testid="map-box"
+            className="relative h-[56vh] min-h-[360px] scroll-mt-4 overflow-hidden rounded-[20px] border border-border md:h-[min(72vh,760px)] md:min-h-[420px] lg:h-[min(calc(100svh-15rem),860px)] lg:min-h-[420px]"
+          >
             {people.length === 0 ? (
               <div
                 data-testid="map-empty"
@@ -407,6 +488,15 @@ export function DonorMapV2() {
                   selectedId={selectedId}
                   meterOn={data.features.meter}
                   active={activeView === "donor-map"}
+                  breaks={breaks}
+                  legend={
+                    <GivingLegend
+                      breaks={breaks}
+                      counts={bandCounts}
+                      fills={BAND_COLOURS[resolvedTheme === "dark" ? "dark" : "light"].fill}
+                      onChange={changeBreaks}
+                    />
+                  }
                   onSelect={select}
                 />
               </MapBoundary>
@@ -437,7 +527,7 @@ export function DonorMapV2() {
           today={data.today}
           meterOn={data.features.meter}
           selectedId={selectedId}
-          onSelect={select}
+          onSelect={selectStop}
           onRetry={retryTrip}
         />
       </div>

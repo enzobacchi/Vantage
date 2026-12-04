@@ -39,6 +39,7 @@ function person(id: string, milesNorth: number, extra: Partial<MapPerson> = {}):
     lng: CENTRE.lng,
     lastGiftDate: "2026-03-01",
     lastGiftAmount: 100,
+    lifetimeGiving: 100,
     meter: null,
     ...extra,
   }

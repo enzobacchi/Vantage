@@ -26,6 +26,7 @@ interface Row {
   zip: string | null
   last_donation_date: string | null
   last_donation_amount: unknown
+  total_lifetime_value: unknown
   location_lat: unknown
   location_lng: unknown
   email?: string | null
@@ -41,6 +42,7 @@ function row(id: string, over: Partial<Row> = {}): Row {
     zip: null,
     last_donation_date: null,
     last_donation_amount: null,
+    total_lifetime_value: null,
     location_lat: 28.6,
     location_lng: -81.35,
     ...over,
@@ -172,7 +174,7 @@ describe("loadMapPeople: what leaves", () => {
     ])
     const out = await loadMapPeople(f.admin, ORG, { meterOn: false })
     expect(Object.keys(out.people[0]).sort()).toEqual(
-      ["id", "name", "city", "state", "lat", "lng", "lastGiftDate", "lastGiftAmount", "meter"].sort()
+      ["id", "name", "city", "state", "lat", "lng", "lastGiftDate", "lastGiftAmount", "lifetimeGiving", "meter"].sort()
     )
     expect(out.people[0]).toMatchObject({ city: "Orlando", state: "FL" })
   })
@@ -181,14 +183,14 @@ describe("loadMapPeople: what leaves", () => {
     const f = fake([
       row("n1", { display_name: null }),
       row("n2", { display_name: "   " }),
-      row("n3", { display_name: "  Ada  ", last_donation_date: "2026-03-01T14:30:00+00:00", last_donation_amount: "125.50" }),
+      row("n3", { display_name: "  Ada  ", last_donation_date: "2026-03-01T14:30:00+00:00", last_donation_amount: "125.50", total_lifetime_value: "5400.25" }),
       row("n4", { last_donation_amount: null, last_donation_date: null }),
     ])
     const { people } = await loadMapPeople(f.admin, ORG, { meterOn: false })
     expect(people[0].name).toBe(UNNAMED_DONOR)
     expect(people[1].name).toBe(UNNAMED_DONOR)
-    expect(people[2]).toMatchObject({ name: "Ada", lastGiftDate: "2026-03-01", lastGiftAmount: 125.5 })
-    expect(people[3]).toMatchObject({ lastGiftDate: null, lastGiftAmount: null })
+    expect(people[2]).toMatchObject({ name: "Ada", lastGiftDate: "2026-03-01", lastGiftAmount: 125.5, lifetimeGiving: 5400.25 })
+    expect(people[3]).toMatchObject({ lastGiftDate: null, lastGiftAmount: null, lifetimeGiving: 0 })
   })
 })
 

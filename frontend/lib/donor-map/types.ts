@@ -53,6 +53,8 @@ export interface MapPerson {
   lng: number
   lastGiftDate: string | null
   lastGiftAmount: number | null
+  /** Lifetime giving in dollars (the cached `total_lifetime_value`, as v1's map uses); 0 when none. Colours the dot. */
+  lifetimeGiving: number
   /** Null when `touchpoint_meter` is off or nothing has been logged. */
   meter: MeterReading | null
 }

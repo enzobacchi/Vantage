@@ -25,6 +25,8 @@ interface PersonCardProps {
   /** Bumped when the page reloads or a touchpoint is logged: the card reads again, quietly. */
   reloadKey: number
   onClose: () => void
+  /** Called as Open profile is pressed, before the profile opens. */
+  onOpenProfile?: () => void
 }
 
 type Failure = { donorId: string; kind: "not_found" | "error" }
@@ -55,7 +57,7 @@ function whereLine(person: MapPerson, trip: TripPlan | null): string {
   return town === null ? second : `${town} · ${second}`
 }
 
-export function PersonCard({ person, trip, today, meterOn, reloadKey, onClose }: PersonCardProps) {
+export function PersonCard({ person, trip, today, meterOn, reloadKey, onClose, onOpenProfile }: PersonCardProps) {
   const donorId = person.id
   const [preview, setPreview] = React.useState<DonorPreview | null>(null)
   const [given, setGiven] = React.useState<Given | null>(null)
@@ -198,7 +200,12 @@ export function PersonCard({ person, trip, today, meterOn, reloadKey, onClose }:
       </div>
       {body}
       {isDonorId(person.id) && (
-        <Link data-testid="map-card-open" href={`/dashboard/donors/${person.id}`} className={`${BTN_SECONDARY} w-full`}>
+        <Link
+          data-testid="map-card-open"
+          href={`/dashboard/donors/${person.id}`}
+          onClick={onOpenProfile}
+          className={`${BTN_SECONDARY} w-full`}
+        >
           Open profile
           <ChevronRight aria-hidden="true" size={18} strokeWidth={1.75} />
         </Link>

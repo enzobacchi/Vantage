@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 
-import { DEFAULT_TRIP_STATE, TRIP_STATE_KEY, parseTripState, serialiseTripState } from "./trip-state"
+import {
+  DEFAULT_TRIP_STATE,
+  TRIP_RETURN_KEY,
+  TRIP_STATE_KEY,
+  parseTripState,
+  serialiseTripState,
+  shouldReplan,
+} from "./trip-state"
 import type { TripState } from "./types"
 
 describe("defaults", () => {
@@ -38,5 +45,19 @@ describe("parseTripState", () => {
   })
   it("returns a fresh object", () => {
     expect(parseTripState(null)).not.toBe(DEFAULT_TRIP_STATE)
+  })
+})
+
+describe("coming back from a profile", () => {
+  const saved: TripState = { where: "Winter Park", within: 25, atLeast: 1000 }
+
+  it("plans the remembered trip again only when Open profile left the flag", () => {
+    expect(TRIP_RETURN_KEY).toBe("vantage:v2:donor-map-return")
+    expect(shouldReplan("1", saved)).toBe(true)
+    expect(shouldReplan(null, saved)).toBe(false)
+  })
+
+  it("never plans an empty place", () => {
+    expect(shouldReplan("1", { ...saved, where: "  " })).toBe(false)
   })
 })

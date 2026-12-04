@@ -184,6 +184,7 @@ for (const scheme of ["light", "dark"] as const) {
       ["pipeline", () => "/dashboard/pipeline"],
       ["tasks", () => "/dashboard?view=tasks"],
       ["reports", () => "/dashboard?view=saved-reports"],
+      ["route-planner", () => "/dashboard/routes"],
       ["settings-integrations", () => "/settings?tab=integrations"],
       ["settings-team", () => "/settings?tab=team"],
       ["settings-billing", () => "/settings?tab=billing"],

@@ -42,6 +42,10 @@ import {
   FilePlus,
 } from "lucide-react"
 
+import { useAppShell } from "@/components/app-shell"
+import { DonorMapSkeleton } from "@/components/v2/donor-map/donor-map-skeleton"
+import { viewHref } from "@/lib/app-shell"
+
 const RECENT_ROUTES_KEY = "vantage-recent-routes"
 const MAX_RECENT_ROUTES = 10
 const DONORS_PER_PAGE = 9
@@ -130,7 +134,8 @@ function generateGoogleMapsUrl(
   return `https://www.google.com/maps/dir/?${params.toString()}`
 }
 
-export default function RoutesPage() {
+/** The route planner as it has always been: v1 organisations, and the v2 switch off. */
+function RoutePlannerV1() {
   const router = useRouter()
   const [startLocation, setStartLocation] = React.useState("")
   const [radius, setRadius] = React.useState(15)
@@ -677,4 +682,14 @@ export default function RoutesPage() {
       </div>
     </div>
   )
+}
+
+/** In Experience v2, trips are planned on the donors map, so this address sends people there. */
+export default function RoutesPage() {
+  const { ui } = useAppShell()
+  const router = useRouter()
+  React.useEffect(() => {
+    if (ui === "v2") router.replace(viewHref("donor-map"))
+  }, [ui, router])
+  return ui === "v2" ? <DonorMapSkeleton /> : <RoutePlannerV1 />
 }

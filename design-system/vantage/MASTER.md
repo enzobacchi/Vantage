@@ -13,6 +13,7 @@
 > - donors list (`pages/donors.md`)
 > - Major gifts (`pages/major-gifts.md`)
 > - Giving, All gifts and Trends (`pages/giving.md`)
+> - donors map and Plan a trip (`pages/donor-map.md`)
 
 **Project:** Vantage
 **Scaffolded with:** the `ui-ux-pro-max` skill (`--design-system --persist`), then rewritten by hand to the approved brand. Every later design decision goes through that skill as well.

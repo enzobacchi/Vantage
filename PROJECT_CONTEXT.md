@@ -158,7 +158,7 @@ Verified absent from the codebase. Not current stack — do not describe these a
 The rest was scoped against the design canvas on 2026-12-03 and split into slices planned side by side (rules for working on several at once: `CLAUDE.md` → Experience v2 → "Several slices at once"). One line per slice; tick your own line and leave the others as they are:
 
 - [ ] Slice 7 — Giving: the v2 Giving screen with All gifts and Trends, and Log a gift (release 1, All gifts and Trends: 2026-12-04, PR #42; migration `20261205000000_giving_trends` was applied to production by hand on 2026-12-04, with no migration-history entry. Release 2, "Add a gift by hand", not started. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/giving.md`)
-- [x] Slice 8 — Donors on a map: List / Map toggle on the donors list, Plan a trip (2026-12-03; replaces the v1 map and route planner for v2 organisations only; no schema change. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donor-map.md`)
+- [x] Slice 8 — Donors on a map: List / Map toggle on the donors list, Plan a trip, dots coloured by lifetime giving, Show me (2026-12-04, PR #41; replaces the v1 map and route planner for v2 organisations only; no schema change. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donor-map.md`)
 - [ ] Slice 9 — Campaigns: goals, dates and pace (needs a schema change; earlier proposal in `docs/plans/2026-11-campaign-goal-view.md`)
 - [ ] Slice 10 — Grants: grants, what is due, money received, documents (new tables; file storage)
 - [ ] Slice 11 — Mailings: thank-yous Scout drafts for approval, year-end statements, appeals (first v2 screen that calls an AI model)

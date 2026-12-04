@@ -12,8 +12,9 @@
  * - No AI model is called; the one Scout line is the donors list preview's.
  * - A fresh visit opens on everyone: the remembered trip only fills the fields in. It is planned again only
  *   when the visit is the way Back from a profile opened from this map with a trip on screen.
- * - From 1024px the map column is sticky inside the shell's scrolling box, so a long stop list scrolls
- *   beside a map that stays in view.
+ * - From 1024px the map fits the window and the trip panel beside it is exactly as tall as the map column,
+ *   scrolling its stops inside itself, so the page never scrolls past the map. (Sticky cannot do this: the
+ *   document scrolls, and the shell's overflow box around the page only grows.)
  */
 
 import * as React from "react"
@@ -207,6 +208,7 @@ export function DonorMapV2() {
       if (result.ok) {
         const used: TripState = { where, within: f.within, atLeast: f.atLeast }
         planned.current = used
+        rememberedWhere.current = where
         setTrip(result.trip)
         rememberTrip(used)
         next = "idle"
@@ -284,7 +286,7 @@ export function DonorMapV2() {
           }
           rememberedWhere.current = saved.where
           setFields(saved)
-          if (shouldReplan(back, saved)) void runPlan(saved, false)
+          if (shouldReplan(back, saved, Date.now())) void runPlan(saved, false)
         } else if (quiet && planned.current !== null) {
           void runPlan(planned.current, true)
         }
@@ -372,10 +374,11 @@ export function DonorMapV2() {
   /** A stop picked in the trip panel: as `select`, and below 1024px the map is brought back into view. */
   const selectStop = React.useCallback(
     (id: string | null) => {
+      // Only when it selects someone new (pressing the selected stop again clears it).
+      if (id !== null && id !== selectedId) revealMap(mapBoxRef.current)
       select(id)
-      if (id !== null) revealMap(mapBoxRef.current)
     },
-    [select]
+    [select, selectedId]
   )
 
   const changeBreaks = React.useCallback(
@@ -418,11 +421,12 @@ export function DonorMapV2() {
         today={data.today}
         meterOn={data.features.meter}
         reloadKey={reloadKey}
-        onOpenProfile={() => {
-          // Coming Back from this profile plans the trip on screen again (see the header).
-          if (trip === null) return
+        onOpenProfile={(e) => {
+          // Coming Back from this profile plans the trip on screen again (see the header). Not for a
+          // profile opened in another tab: this map stays as it is, and the flag would outlive the visit.
+          if (trip === null || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
           try {
-            window.sessionStorage.setItem(TRIP_RETURN_KEY, "1")
+            window.sessionStorage.setItem(TRIP_RETURN_KEY, String(Date.now()))
           } catch {
             // Back then opens on everyone, like a fresh visit.
           }
@@ -450,7 +454,7 @@ export function DonorMapV2() {
       </header>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start">
-        <div className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <div
             ref={mapBoxRef}
             data-testid="map-box"
@@ -517,19 +521,21 @@ export function DonorMapV2() {
             onRetry={() => void placeAgain()}
           />
         </div>
-        <TripPanel
-          fields={fields}
-          onFieldsChange={changeFields}
-          onPlan={plan}
-          status={status}
-          trip={trip}
-          people={byId}
-          today={data.today}
-          meterOn={data.features.meter}
-          selectedId={selectedId}
-          onSelect={selectStop}
-          onRetry={retryTrip}
-        />
+        <div className="min-w-0 lg:relative lg:self-stretch">
+          <TripPanel
+            fields={fields}
+            onFieldsChange={changeFields}
+            onPlan={plan}
+            status={status}
+            trip={trip}
+            people={byId}
+            today={data.today}
+            meterOn={data.features.meter}
+            selectedId={selectedId}
+            onSelect={selectStop}
+            onRetry={retryTrip}
+          />
+        </div>
       </div>
 
       <AddPersonDialog open={adding} onOpenChange={setAdding} onAdded={(person) => void added(person)} />

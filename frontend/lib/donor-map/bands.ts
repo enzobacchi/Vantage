@@ -92,6 +92,6 @@ export interface BandColours {
 }
 
 export const BAND_COLOURS: Record<"light" | "dark", BandColours> = {
-  light: { fill: ["#A9A6E4", "#7A75D2", "#5049B3", "#312E81"], stroke: "#FFFFFF" },
-  dark: { fill: ["#4F4C93", "#716DCB", "#A5A3F7", "#E2E1FF"], stroke: "#14132E" },
+  light: { fill: ["#8F8BDB", "#7A75D2", "#5049B3", "#312E81"], stroke: "#FFFFFF" },
+  dark: { fill: ["#625FB2", "#8480DD", "#A5A3F7", "#E2E1FF"], stroke: "#14132E" },
 }

@@ -14,24 +14,33 @@ Who is near where I am going, and in what order do I see them? The page shows wh
 2. **Map** — one hairline box, 20px radius. Everyone who has been placed is on it.
 3. **Selected person** — a card over the map's bottom-left corner (in the page under the map below 768px), only while someone is selected.
 4. **Not on the map** — one quiet line under the map.
-5. **Plan a trip** — a hairline panel, 360px wide beside the map from 1024px, full width under it below that: three fields, then the trip.
+5. **Plan a trip** — a hairline panel, 360px wide beside the map from 1024px, full width under it below that: three fields, then the trip. Beside the map it is exactly as tall as the map column and scrolls its stops inside itself, so a long trip never pushes the page past the map (2026-12-04, owner's feedback). Below 1024px, picking a stop brings the map back into view.
 
 ## The map
 
 - Mapbox's light style in the light theme and dark style in the dark theme (`light-v11`, `dark-v11`), swapped with the theme. Mapbox paint cannot take `var()`: every colour is read from the v2 tokens with `cssColor()` and read again when the theme changes.
-- Height: `min(72vh, 760px)`, never under 420px; on a phone `56vh`, never under 360px. Zoom buttons top-right, 44px each. No other map controls.
-- Opens fitted to everyone placed. A planned trip fits the map to its circle.
+- Height: `min(72vh, 760px)`, never under 420px; from 1024px the window's height less the header (`min(100svh - 15rem, 860px)`, never under 420px), so the whole map is in view; on a phone `56vh`, never under 360px. Zoom buttons top-right, 44px each. No other map controls.
+- Opens fitted to everyone placed: for an organisation across the country, the whole country. A planned trip fits the map to its circle.
 
 | Pin | Means | Drawn as |
 |---|---|---|
 | Numbered, filled | A stop on the trip, in order | A 32px `--indigo` disc with the number in `--on-indigo`; a real button with a 44px target |
-| Small, hollow | Someone not on the trip | A 12px circle, `--bg` fill, 2.5px `--ink-3` outline, on the map's own layer |
-| Counted circle | Several people too close to tell apart at this zoom | `--bg` fill, 1.5px `--border-strong` outline, the count in `--ink`; pressing it zooms in |
+| Numbered, filled (ring) | — | The stop disc also has a 2px `--bg` ring, so it stands out from the darkest dots |
+| Dot | Everyone else, one dot each, never grouped | Coloured **and** sized by lifetime giving in four bands (see Legend), with a 1px outline; on the map's own layer. While a trip is on screen they fade to 50% so the stops stand out |
 | "Ready" tag | A full meter | A `--marigold-soft` pill reading "Ready" in `--marigold-ink` under the pin, and a 3px `--marigold` ring around it. Only with `touchpoint_meter` |
 | Ringed | The selected person | A 3px `--indigo` ring outside a 4px `--bg` gap |
 
-- People with a full meter are always drawn as real buttons (hollow or numbered) so the tag is real text; the first 100 by name when there are more, the rest fall back to the hollow layer.
-- Pins do not vary by amount given (the board varies their size without a legend; a size nobody can read is noise).
+- People with a full meter are always drawn as real buttons (a band-coloured dot or numbered) so the tag is real text; the first 100 by name when there are more, the rest fall back to the dot layer.
+- Where dots overlap, the larger givers are drawn on top, and a press picks the topmost. Each dot has an invisible press area 4px wider than itself (at least 8px). Dots are 85% of their size at country zoom and grow to 135% zoomed right in.
+
+## Legend (2026-12-04, from the first design partner's feedback)
+
+A hairline box over the map's top-left corner (the dashed-line pill sits under it), titled **Lifetime giving**, 44px title row that folds and unfolds it. Open from 768px, folded to its title (with the four swatches) on a phone.
+
+- Four rows: a swatch at the band's real dot size and colour, the range, and how many placed people are in it ("Under $500 · 2,285", "$500 to $4,999", "$5,000 to $19,999", "$20,000 and up"). The counts add up to everyone on the map. Screen readers get one sentence with every count instead of the rows.
+- **Change bands** (text button) opens a small window: "Second band starts at", "Third band starts at", "Top band starts at", each a dollar field. A change applies as it is typed, once all three are whole amounts from $1, each more than the one before; otherwise the field being typed in says why ("Must be less than $5,000.") and nothing changes. **Reset** goes back to $500 / $5,000 / $20,000 (v1's bands); **Done** closes.
+- Saved per user in this browser, like v1's bands. Lifetime giving is the donor's cached `total_lifetime_value`, as v1's map uses.
+- Colours: one indigo ramp per theme, never marigold (kept for Ready). Light: `#8F8BDB`, `#7A75D2`, `#5049B3`, `#312E81` (= `--indigo`), white outline. Dark: `#625FB2`, `#8480DD`, `#A5A3F7` (= `--indigo`), `#E2E1FF`, `#14132E` outline. Dot radius 3.5 / 5 / 6.5 / 8.5px, so the bands are told apart by size as well as colour. Literals in `lib/donor-map/bands.ts` because Mapbox paint cannot take `var()`.
 - After a trip is planned: a dashed 2px `--ink-3` ring at the distance chosen, and a pill top-left reading "Dashed line: 25 miles".
 - Moving the map to a person or a trip is animated for 200–600ms, and instant under `prefers-reduced-motion`.
 - Labels: stop pins read "Stop 1: Vanessa Hart, Winter Park, FL, ready to ask"; other real pins "Not on this trip: Daniel Okoye, Sanford, FL" (or just name and town when no trip is planned). The map region is labelled "Map of donors" or "Map of donors near Winter Park".
@@ -83,7 +92,7 @@ One line, `--ink-2`, with real counts: "212 people are not on the map: 180 have 
 - One filled indigo button: "Find people" until a trip is on screen, then "Open in Google Maps" (Find people becomes secondary). Everything else is secondary or text.
 - **The stop list is the map's text alternative.** It carries everything the numbered pins do, and every stop is a button. If the map cannot start (no WebGL, no key, it crashes) the map box says "The map can't be shown here. You can still plan a trip and open it in Google Maps." and the rest of the page works. People in a counted circle or on a hollow pin cannot be reached with the keyboard on the map; they are in the List.
 - Selecting from a pin or from the stop list selects the same person; selecting again or pressing Close clears it.
-- Where, Within and Giving at least are remembered for the browser tab (never a name or an id), so Open profile then back shows the same trip, planned again.
+- Where, Within and Giving at least are remembered for the browser tab (never a name or an id). A fresh visit opens on everyone with those fields filled in but no trip planned (owner's feedback, 2026-12-04: it should not open on the last town). Only the way Back from a profile opened with Open profile while a trip was on screen (a plain click, within half an hour) plans the same trip again.
 - The page reloads quietly after a touchpoint is logged or undone, after a person is added, and when returned to after a minute away.
 - The page itself never scrolls sideways at any width. All controls are 44px.
 - Addresses never reach the browser on this page: only towns and map positions.
@@ -110,7 +119,7 @@ Nothing is on screen that is not real. These wait for the feature behind them:
 - "See who" for the people not on the map: it needs a new suggestion on the donors list.
 - A route line on the map: the driving times come without a road shape, and a straight line would mislead.
 
-Not carried over from the v1 map and planner (owner's decision, 2026-12-03): the active/lapsed, assigned-to and lifetime-giving filters; the adjustable giving colour bands and their legend; the find-a-donor box; drawing a shape to pick people for a report; the AI Briefing button on a pin (the briefing is on the profile); Export CSV, Save as Report and Pin to recent; the 5 to 100 mile slider and the typed minimum by lifetime giving.
+Not carried over from the v1 map and planner (owner's decision, 2026-12-03; the giving colour bands and their legend came back on 2026-12-04, above): the active/lapsed, assigned-to and lifetime-giving filters; the find-a-donor box; drawing a shape to pick people for a report; the AI Briefing button on a pin (the briefing is on the profile); Export CSV, Save as Report and Pin to recent; the 5 to 100 mile slider and the typed minimum by lifetime giving.
 
 ## What leaves Vantage
 

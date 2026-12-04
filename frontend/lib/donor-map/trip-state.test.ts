@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   DEFAULT_TRIP_STATE,
   TRIP_RETURN_KEY,
+  TRIP_RETURN_MS,
   TRIP_STATE_KEY,
   parseTripState,
   serialiseTripState,
@@ -51,13 +52,21 @@ describe("parseTripState", () => {
 describe("coming back from a profile", () => {
   const saved: TripState = { where: "Winter Park", within: 25, atLeast: 1000 }
 
-  it("plans the remembered trip again only when Open profile left the flag", () => {
+  const now = 1_800_000_000_000
+
+  it("plans the remembered trip again only when Open profile left a recent flag", () => {
     expect(TRIP_RETURN_KEY).toBe("vantage:v2:donor-map-return")
-    expect(shouldReplan("1", saved)).toBe(true)
-    expect(shouldReplan(null, saved)).toBe(false)
+    expect(shouldReplan(String(now - 5_000), saved, now)).toBe(true)
+    expect(shouldReplan(null, saved, now)).toBe(false)
+  })
+
+  it("ignores a flag older than half an hour, from the future, or not a time", () => {
+    expect(shouldReplan(String(now - TRIP_RETURN_MS - 1), saved, now)).toBe(false)
+    expect(shouldReplan(String(now + 60_000), saved, now)).toBe(false)
+    expect(shouldReplan("yes", saved, now)).toBe(false)
   })
 
   it("never plans an empty place", () => {
-    expect(shouldReplan("1", { ...saved, where: "  " })).toBe(false)
+    expect(shouldReplan(String(now), { ...saved, where: "  " }, now)).toBe(false)
   })
 })

@@ -36,7 +36,15 @@ export function serialiseTripState(s: TripState): string {
  */
 export const TRIP_RETURN_KEY = "vantage:v2:donor-map-return"
 
-/** Whether the map should plan the remembered trip again on this load: only when the flag is there. */
-export function shouldReplan(returnFlag: string | null, saved: TripState): boolean {
-  return returnFlag !== null && saved.where.trim() !== ""
+/** How long the flag counts: the way Back, not a visit much later. */
+export const TRIP_RETURN_MS = 30 * 60_000
+
+/**
+ * Whether the map should plan the remembered trip again on this load: only when the flag (the time Open
+ * profile was pressed) is there and recent, and there is a place to plan.
+ */
+export function shouldReplan(returnFlag: string | null, saved: TripState, now: number): boolean {
+  if (returnFlag === null || saved.where.trim() === "") return false
+  const at = Number(returnFlag)
+  return Number.isFinite(at) && at <= now && now - at <= TRIP_RETURN_MS
 }

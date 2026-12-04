@@ -54,9 +54,9 @@ type Pending = { bounds: Extract<Move, { kind: "bounds" }> | null; person: Extra
 const TOKEN = process.env.NEXT_PUBLIC_MAPBOX_ACCESS_TOKEN || process.env.NEXT_PUBLIC_MAPBOX_TOKEN
 const MAX_READY_BUTTONS = 100
 const POINTS = "donor-points"
-/** An invisible, wider circle over every dot, so a small dot is easy to press. */
+/** An invisible, wider circle over every dot, so a small dot is easy to press; it grows with the dot. */
 const HITS = "donor-hits"
-const HIT_RADIUS = 11
+const HIT_RADIUS = BAND_RADIUS.map((r) => Math.max(r + 4, 8))
 const INTERACTIVE = [HITS]
 const FALLBACK_VIEW = { longitude: -98.5, latitude: 39.5, zoom: 3.2 }
 
@@ -371,7 +371,7 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
         ["linear"],
         ["zoom"],
         3,
-        bandMatch(BAND_RADIUS.map((r) => r * 0.7)),
+        bandMatch(BAND_RADIUS.map((r) => r * 0.85)),
         9,
         bandMatch(BAND_RADIUS),
         14,
@@ -380,15 +380,15 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
       "circle-stroke-width": 1,
       "circle-stroke-color": ramp.stroke,
       // With a trip on screen everyone else steps back, so the numbered stops stand out.
-      "circle-opacity": trip ? 0.35 : 0.92,
-      "circle-stroke-opacity": trip ? 0.35 : 1,
+      "circle-opacity": trip ? 0.5 : 0.92,
+      "circle-stroke-opacity": trip ? 0.5 : 1,
     },
   }
   const hitLayer: LayerProps = {
     id: HITS,
     type: "circle",
     layout: { "circle-sort-key": ["get", "band"] },
-    paint: { "circle-radius": HIT_RADIUS, "circle-color": "#000000", "circle-opacity": 0 },
+    paint: { "circle-radius": bandMatch(HIT_RADIUS), "circle-color": "#000000", "circle-opacity": 0 },
   }
   const ringLayer: LayerProps | null = colours && {
     id: "donor-ring",

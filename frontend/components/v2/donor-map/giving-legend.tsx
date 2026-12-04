@@ -40,15 +40,23 @@ function amountOf(text: string): number {
   return /^\d+$/.test(bare) ? Number(bare) : Number.NaN
 }
 
-/** One message per field, or null when the field is fine. */
-function fieldErrors(drafts: readonly string[]): Array<string | null> {
+/**
+ * One message per field, or null when the field is fine. Two amounts out of order are reported on the one
+ * being typed in (`edited`), so the message is where the person is looking.
+ */
+function fieldErrors(drafts: readonly string[], edited: number | null): Array<string | null> {
   const values = drafts.map(amountOf)
-  return values.map((n, i) => {
-    if (!Number.isInteger(n) || n < 1 || n > MAX_BREAK) return `Enter a whole amount from $1 to ${dollars(MAX_BREAK)}.`
-    const prev = i > 0 ? values[i - 1] : Number.NaN
-    if (i > 0 && Number.isInteger(prev) && n <= prev) return `Must be more than ${dollars(prev)}.`
-    return null
-  })
+  const ok = (n: number) => Number.isInteger(n) && n >= 1 && n <= MAX_BREAK
+  const errors: Array<string | null> = values.map((n) =>
+    ok(n) ? null : `Enter a whole amount from $1 to ${dollars(MAX_BREAK)}.`
+  )
+  for (let i = 1; i < values.length; i++) {
+    const [lo, hi] = [values[i - 1], values[i]]
+    if (!ok(lo) || !ok(hi) || lo < hi) continue
+    if (edited === i - 1) errors[i - 1] ??= `Must be less than ${dollars(hi)}.`
+    else errors[i] ??= `Must be more than ${dollars(lo)}.`
+  }
+  return errors
 }
 
 function Swatch({ fill, radius }: { fill: string; radius: number }) {
@@ -64,24 +72,30 @@ export function GivingLegend({ breaks, counts, fills, onChange }: GivingLegendPr
   const [open, setOpen] = React.useState(() => window.matchMedia("(min-width: 768px)").matches)
   const [editing, setEditing] = React.useState(false)
   const [drafts, setDrafts] = React.useState<string[]>(() => breaks.map(String))
+  const [edited, setEdited] = React.useState<number | null>(null)
   const rowsId = React.useId()
   const labels = bandLabels(breaks)
-  const errors = fieldErrors(drafts)
+  const errors = fieldErrors(drafts, edited)
 
   function openEditor(next: boolean) {
-    if (next) setDrafts(breaks.map(String))
+    if (next) {
+      setDrafts(breaks.map(String))
+      setEdited(null)
+    }
     setEditing(next)
   }
 
   function edit(i: number, text: string) {
     const next = drafts.map((d, j) => (j === i ? text : d))
     setDrafts(next)
+    setEdited(i)
     const values = next.map(amountOf)
     if (validBreaks(values) && !sameBreaks(values, breaks)) onChange([values[0], values[1], values[2]])
   }
 
   function reset() {
     setDrafts(DEFAULT_BREAKS.map(String))
+    setEdited(null)
     if (!sameBreaks(breaks, DEFAULT_BREAKS)) onChange(DEFAULT_BREAKS)
   }
 

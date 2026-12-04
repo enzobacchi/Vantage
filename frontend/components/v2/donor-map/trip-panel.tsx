@@ -171,7 +171,9 @@ export function TripPanel(props: TripPanelProps) {
     <section
       aria-labelledby={headingId}
       data-testid="trip-panel"
-      className="flex min-w-0 flex-col gap-5 rounded-[20px] border border-border p-6"
+      // From 1024px the panel is exactly as tall as the map column beside it and its stops scroll inside it,
+      // so the page never scrolls past the map (its wrapper in donor-map-v2.tsx is `lg:relative`).
+      className="flex min-w-0 flex-col gap-5 rounded-[20px] border border-border p-6 lg:absolute lg:inset-0 lg:overflow-y-auto lg:overscroll-contain"
     >
       <h2 id={headingId} className="m-0 text-xl/7 font-bold">
         Plan a trip

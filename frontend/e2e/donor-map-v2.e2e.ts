@@ -996,6 +996,23 @@ test("Open profile then Back: the fields are restored and the same trip is on sc
   await expectStops(page, want.stops)
 })
 
+// Planned trips: 1.
+test("a fresh visit opens on everyone: the remembered place is filled in but no trip is planned", async ({ page }) => {
+  await openMap(page)
+  await plan(page, "C", { within: 50 })
+  await expect(stopRows(page)).not.toHaveCount(0)
+
+  // Not the way Back from a profile: a visit of its own.
+  await page.goto(MAP_URL)
+  await expect(page.getByTestId("map-count")).toBeVisible()
+  await expect(whereInput(page)).toHaveValue(centreText("C"))
+  await expect(withinSelect(page)).toHaveValue("50")
+  await expect(page.getByTestId("trip-near")).toHaveCount(0)
+  await expect(stopRows(page)).toHaveCount(0)
+  await expect(page.getByTestId("map-ring-pill")).toHaveCount(0)
+  await expect(page.locator("[data-testid^='map-pin-'][data-stop]")).toHaveCount(0)
+})
+
 /* ───────── 16. Add a person ───────── */
 
 // Planned trips: 0.
@@ -1109,7 +1126,96 @@ test("with experience_v2 switched off the old map, list and route planner are ba
   })
 })
 
-/* ───────── 22. Screenshots for a human to look at (not assertions) ───────── */
+/* ───────── 22. Giving bands ───────── */
+
+const bandCounts = (page: Page) =>
+  Promise.all(
+    [0, 1, 2, 3].map(async (i) => Number(await page.getByTestId(`map-legend-band-${i}`).getAttribute("data-count")))
+  )
+
+// Planned trips: 0.
+test("the legend: four bands that add up to everyone placed; changed bands apply, survive a reload and reset", async ({
+  page,
+}) => {
+  await openMap(page)
+  test.skip(!(await mapReady(page)), "the legend sits on the map, which needs a Mapbox key")
+  const placed = Number(await page.getByTestId("map-region").getAttribute("data-placed"))
+  await expect(page.getByTestId("map-legend-toggle")).toHaveAttribute("aria-expanded", "true")
+  await expect(page.getByTestId("map-legend-band-0")).toContainText("Under $500")
+  await expect(page.getByTestId("map-legend-band-3")).toContainText("$20,000 and up")
+  const before = await bandCounts(page)
+  expect(before.reduce((a, b) => a + b, 0)).toBe(placed)
+  await expect(page.getByTestId("map-legend-summary")).toHaveText(/^Dots are coloured and sized by lifetime giving: /)
+
+  // Lowering where the second band starts moves people up out of the first.
+  await page.getByTestId("map-legend-edit").click()
+  await page.getByTestId("map-bands-field-0").fill("1")
+  await expect(page.getByTestId("map-legend-band-0")).toContainText("Under $1")
+  const after = await bandCounts(page)
+  expect(after.reduce((a, b) => a + b, 0)).toBe(placed)
+  expect(after[0]).toBeLessThanOrEqual(before[0])
+  expect(after[1]).toBeGreaterThanOrEqual(before[1])
+
+  // Out of order: the message is on the field being typed in, and nothing changes.
+  await page.getByTestId("map-bands-field-0").fill("6000")
+  await expect(page.getByRole("alert").filter({ hasText: "Must be less than $5,000." })).toBeVisible()
+  await expect(page.getByTestId("map-legend-band-0")).toContainText("Under $1")
+  await page.getByTestId("map-bands-done").click()
+
+  // Kept for this user in this browser.
+  await page.reload()
+  await expect(page.getByTestId("map-count")).toBeVisible()
+  await mapReady(page)
+  await expect(page.getByTestId("map-legend-band-0")).toContainText("Under $1")
+
+  await page.getByTestId("map-legend-edit").click()
+  await page.getByTestId("map-bands-reset").click()
+  await expect(page.getByTestId("map-legend-band-0")).toContainText("Under $500")
+  expect(await bandCounts(page)).toEqual(before)
+})
+
+// Planned trips: 0.
+test("on a phone the legend starts folded to its title and opens", async ({ page }) => {
+  await openMap(page, 375)
+  test.skip(!(await mapReady(page)), "the legend sits on the map, which needs a Mapbox key")
+  const toggle = page.getByTestId("map-legend-toggle")
+  await expect(toggle).toHaveAttribute("aria-expanded", "false")
+  await expect(page.getByTestId("map-legend-band-0")).toBeHidden()
+  await toggle.click()
+  await expect(toggle).toHaveAttribute("aria-expanded", "true")
+  await expect(page.getByTestId("map-legend-band-0")).toBeVisible()
+})
+
+/* ───────── 23. The panel beside the map ───────── */
+
+// Planned trips: 1.
+test("from 1024px the trip panel is as tall as the map and its stops scroll inside it, so the page does not", async ({
+  page,
+}) => {
+  await openMap(page)
+  await plan(page, "B", { within: 10, atLeast: "recent" })
+  await expect(stopRows(page)).toHaveCount(MAX_STOPS)
+  const box = await page.evaluate(() => {
+    const panel = document.querySelector('[data-testid="trip-panel"]') as HTMLElement
+    const map = document.querySelector('[data-testid="map-box"]') as HTMLElement
+    const p = panel.getBoundingClientRect()
+    const m = map.getBoundingClientRect()
+    return {
+      panelTop: p.top,
+      mapTop: m.top,
+      panelScrolls: panel.scrollHeight > panel.clientHeight,
+      pageScroll: document.scrollingElement!.scrollHeight - window.innerHeight,
+      mapBottom: m.bottom,
+    }
+  })
+  expect(Math.abs(box.panelTop - box.mapTop)).toBeLessThan(2)
+  expect(box.panelScrolls).toBe(true)
+  // The whole map is in the window, and the page has (almost) nothing to scroll.
+  expect(box.mapBottom).toBeLessThanOrEqual(900)
+  expect(box.pageScroll).toBeLessThan(120)
+})
+
+/* ───────── 24. Screenshots for a human to look at (not assertions) ───────── */
 
 /** The page scrolls inside the app frame: make the window as tall as the content. */
 async function growToContent(page: Page, width: number) {

@@ -26,7 +26,7 @@ interface PersonCardProps {
   reloadKey: number
   onClose: () => void
   /** Called as Open profile is pressed, before the profile opens. */
-  onOpenProfile?: () => void
+  onOpenProfile?: (e: React.MouseEvent<HTMLAnchorElement>) => void
 }
 
 type Failure = { donorId: string; kind: "not_found" | "error" }

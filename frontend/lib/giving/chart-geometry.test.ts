@@ -20,6 +20,13 @@ function row(index: number, over: Partial<MonthRow> = {}): MonthRow {
   }
 }
 
+/** The label a tick must show: whole dollars, whole thousands, or millions to one decimal, never rounded. */
+function exactLabel(v: number): string {
+  if (v < 1000) return `$${v}`
+  if (v < 1_000_000) return `$${v / 1000}k`
+  return `$${v / 1_000_000}m`
+}
+
 describe("niceMax", () => {
   it.each([
     [412860, 500000],
@@ -27,15 +34,19 @@ describe("niceMax", () => {
     [455000, 500000],
     [100000, 100000],
     [100001, 125000],
-    [1230000, 2500000],
+    [1150000, 1250000],
+    [1230000, 1250000],
+    [1260000, 1500000],
+    [1600000, 2000000],
+    [1234, 1500],
     [1000000, 1000000],
     [3, 5],
     [5, 5],
     [6, 10],
-    [11, 25],
-    [12, 25],
-    [26, 50],
-    [51, 100],
+    [11, 15],
+    [12, 15],
+    [26, 30],
+    [51, 75],
     [0, 5],
     [-100, 5],
     [Number.NaN, 5],
@@ -47,6 +58,13 @@ describe("niceMax", () => {
       const top = niceMax(max)
       expect(top).toBeGreaterThanOrEqual(max)
       expect(Number.isInteger(top / 5)).toBe(true)
+      for (const t of axisTicks(max)) expect(t.label).toBe(exactLabel(t.value))
+    }
+  })
+  it("never leaves more than half the axis empty above the maximum", () => {
+    // From 5 up (below that the axis stays at $0 to $5 so it is never empty).
+    for (const max of [5, 7, 99, 1234, 9999, 45678, 250001, 999999, 1150000, 5e6, 7.3e7]) {
+      expect(niceMax(max)).toBeLessThanOrEqual(max * 2)
     }
   })
 })
@@ -66,7 +84,10 @@ describe("axisTicks", () => {
     expect(axisTicks(0).map((t) => t.label)).toEqual(["$0", "$1", "$2", "$3", "$4", "$5"])
   })
   it("writes millions", () => {
-    expect(axisTicks(1230000).map((t) => t.label)).toEqual(["$0", "$500k", "$1m", "$1.5m", "$2m", "$2.5m"])
+    expect(axisTicks(1230000).map((t) => t.label)).toEqual(["$0", "$250k", "$500k", "$750k", "$1m", "$1.25m"])
+  })
+  it("writes small thousands to one decimal rather than rounding", () => {
+    expect(axisTicks(1234).map((t) => t.label)).toEqual(["$0", "$300", "$600", "$900", "$1.2k", "$1.5k"])
   })
 })
 
@@ -74,7 +95,8 @@ describe("runningTotalGeometry", () => {
   const box = { width: 110, height: 100 }
   const rows = Array.from({ length: 12 }, (_, i) =>
     row(i, {
-      runningLastYear: (i + 1) * 5,
+      // Last year ends at 100 (a big December), so the axis is exactly $0 to $100.
+      runningLastYear: i === 11 ? 100 : (i + 1) * 5,
       runningTwoYearsAgo: (i + 1) * 2,
       runningThisYear: i <= 3 ? (i + 1) * 10 : null,
       current: i === 3,
@@ -83,7 +105,6 @@ describe("runningTotalGeometry", () => {
   const g = runningTotalGeometry(rows, box)
 
   it("scales to a nice maximum over all three lines", () => {
-    // largest value is last year's 60 -> niceMax 100? 60 needs step 20 -> 100
     expect(g.yMax).toBe(100)
   })
   it("spaces the twelve months evenly across the width", () => {
@@ -104,7 +125,7 @@ describe("runningTotalGeometry", () => {
   })
   it("draws the lines as path strings", () => {
     expect(g.lastYear.startsWith("M0 95 L10 90 L20 85")).toBe(true)
-    expect(g.lastYear.endsWith("L110 40")).toBe(true)
+    expect(g.lastYear.endsWith("L100 45 L110 0")).toBe(true)
     expect(g.twoYearsAgo.startsWith("M0 98 L10 96")).toBe(true)
     expect(g.twoYearsAgo.endsWith("L110 76")).toBe(true)
   })
@@ -114,7 +135,7 @@ describe("runningTotalGeometry", () => {
   })
   it("marks the current month and the right-hand ends", () => {
     expect(g.currentX).toBe(30)
-    expect(g.ends).toEqual({ lastYear: { x: 110, y: 40 }, twoYearsAgo: { x: 110, y: 76 } })
+    expect(g.ends).toEqual({ lastYear: { x: 110, y: 0 }, twoYearsAgo: { x: 110, y: 76 } })
   })
   it("has no this-year line or current marker when there is none", () => {
     const none = runningTotalGeometry(

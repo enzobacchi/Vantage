@@ -45,11 +45,11 @@ const PULSE = "animate-pulse rounded-[20px] bg-surface-2 motion-reduce:animate-n
 
 function TrendsSkeleton() {
   return (
-    <div aria-hidden="true" data-testid="trends-skeleton" className="flex flex-col gap-6">
+    <div aria-hidden="true" data-testid="trends-skeleton" className="@container flex flex-col gap-6">
       <div className="h-11 w-40 rounded-xl bg-surface-2" />
       <div className="h-24 max-w-3xl rounded-xl bg-surface-2" />
       <div className={`${PULSE} h-[480px]`} />
-      <div className="grid gap-6 min-[1024px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+      <div className="grid gap-6 @min-[1200px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className={`${PULSE} h-[460px]`} />
         <div className={`${PULSE} h-[380px]`} />
       </div>
@@ -193,7 +193,7 @@ export function Trends({ shell, year, onYearChange, onShowNoFund, active, refres
     <div
       data-testid="trends"
       aria-busy={busy}
-      className={`flex flex-col gap-6 transition-opacity duration-150 motion-reduce:transition-none ${
+      className={`@container flex flex-col gap-6 transition-opacity duration-150 motion-reduce:transition-none ${
         busy ? "opacity-60" : ""
       }`}
     >
@@ -233,7 +233,9 @@ export function Trends({ shell, year, onYearChange, onShowNoFund, active, refres
                 {trendsSummary(data.pacing.data, period, startMonth)}
               </ScoutLine>
               <RunningTotalChart trends={data.pacing.data} period={period} startMonth={startMonth} today={shell.today} />
-              <div className="grid gap-6 min-[1024px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              {/* Side by side only when Month by month keeps its 720px of drawing room (the Trends
+                  area, not the window: the menu takes 232px of it). Narrower, they stack. */}
+              <div className="grid gap-6 @min-[1200px]:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <MonthBarsChart trends={data.pacing.data} period={period} startMonth={startMonth} />
                 <KeyNumbers
                   trends={data.pacing.data}

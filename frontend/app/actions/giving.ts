@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
-import { bulkUpdateDonations, clearDonationAcknowledgment, retryQBPush } from "@/app/actions/donations"
+import { bulkUpdateDonations, retryQBPush } from "@/app/actions/donations"
 import { getCurrentUserOrg } from "@/lib/auth"
 import { resolvePeriod } from "@/lib/giving/period"
 import { parseQuery, resolveQuery } from "@/lib/giving/query"
@@ -335,16 +335,27 @@ export async function undoGiftsThankedV2(input: { ids: string[]; at: string }): 
 
 export type ClearThankedV2Result = { ok: true; cleared: number; asked: number } | { ok: false; reason: Refusal | "invalid" | "error" }
 
+/** Clear the thanked mark (date and name) on gifts in the organisation that have one. */
 export async function clearGiftsThankedV2(input: { ids: string[] }): Promise<ClearThankedV2Result> {
   try {
     const ctx = await v2Context()
     if (!ctx.ok) return ctx
     const ids = parseIds(input?.ids)
     if (!ids) return { ok: false, reason: "invalid" }
-    const confirmed = (await findGifts(ctx.admin, ctx.orgId, ids)).map((g) => g.id)
-    if (confirmed.length === 0) return { ok: true, cleared: 0, asked: ids.length }
-    const cleared = await clearDonationAcknowledgment(confirmed)
-    return { ok: true, cleared, asked: ids.length }
+    // A write of its own, like mark and undo, scoped by the gift's org_id: the
+    // v1 action finds gifts through their donor, so it could not clear a gift
+    // with no donor that markGiftsThankedV2 is able to mark.
+    const { data, error } = await ctx.admin
+      .from("donations")
+      .update({ acknowledgment_sent_at: null, acknowledgment_sent_by: null })
+      .eq("org_id", ctx.orgId)
+      .in("id", ids)
+      .not("acknowledgment_sent_at", "is", null)
+      .select("id")
+    if (error) throw new Error(error.message)
+
+    revalidatePath("/dashboard/donations")
+    return { ok: true, cleared: (data ?? []).length, asked: ids.length }
   } catch (e) {
     console.error(`${LOG} clear thanked failed`, e)
     return { ok: false, reason: "error" }

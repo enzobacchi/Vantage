@@ -15,12 +15,26 @@ import {
 } from "@/lib/giving/trends"
 import type { IsoDate, TrendsPacing, TrendsPeriod } from "@/lib/giving/types"
 
-// The SVG is drawn on a fixed canvas and scales with its box; below 720px of room the box scrolls.
+// The SVG is drawn at the width of its box, so text stays 14px and the end labels always fit;
+// below MIN_WIDTH of room the box scrolls. WIDTH is only used until the box has been measured.
 const WIDTH = 880
+const MIN_WIDTH = 560
 const HEIGHT = 372
 const MARGIN = { top: 28, right: 124, bottom: 36, left: 60 }
-const PLOT_W = WIDTH - MARGIN.left - MARGIN.right
 const PLOT_H = HEIGHT - MARGIN.top - MARGIN.bottom
+
+/** The content width of an element, followed as it resizes; null until first measured. */
+function useBoxWidth(ref: React.RefObject<HTMLElement | null>): number | null {
+  const [width, setWidth] = React.useState<number | null>(null)
+  React.useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) => setWidth(Math.round(entry.contentRect.width)))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [ref])
+  return width
+}
 /** Smallest distance between two labels at the right end of the lines (text is 14px). */
 const LABEL_GAP = 17
 
@@ -61,9 +75,13 @@ export function RunningTotalChart({ trends, period, startMonth, today }: Running
   const headingId = React.useId()
   const tableId = React.useId()
   const [open, setOpen] = React.useState(false)
+  const boxRef = React.useRef<HTMLDivElement>(null)
+  const boxWidth = useBoxWidth(boxRef)
+  const width = Math.max(MIN_WIDTH, boxWidth ?? WIDTH)
+  const plotW = width - MARGIN.left - MARGIN.right
 
   const rows = monthRows(trends.pacing, period)
-  const geo = runningTotalGeometry(rows, { width: PLOT_W, height: PLOT_H })
+  const geo = runningTotalGeometry(rows, { width: plotW, height: PLOT_H })
   const legend = legendEntries(trends, period)
   const ends = endLabels(trends, period)
 
@@ -76,8 +94,8 @@ export function RunningTotalChart({ trends, period, startMonth, today }: Running
 
   const heads = [period.current ? "This year" : period.labels.thisYear, period.labels.lastYear, period.labels.twoYearsAgo]
   const dotFigure = period.current && geo.dot ? legend[0].figure : null
-  const dotNearEdge = geo.dot !== null && geo.dot.x > PLOT_W - 110
-  const markerNearEdge = geo.currentX !== null && geo.currentX > PLOT_W - 100
+  const dotNearEdge = geo.dot !== null && geo.dot.x > plotW - 110
+  const markerNearEdge = geo.currentX !== null && geo.currentX > plotW - 100
 
   return (
     <section
@@ -97,17 +115,18 @@ export function RunningTotalChart({ trends, period, startMonth, today }: Running
           </li>
         ))}
       </ul>
-      <div className="relative overflow-x-auto">
+      <div ref={boxRef} className="relative overflow-x-auto">
         <svg
           role="img"
           aria-label={chartSummary(trends, period)}
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="block h-auto w-full min-w-[720px]"
+          viewBox={`0 0 ${width} ${HEIGHT}`}
+          className="block h-auto w-full"
+          style={{ minWidth: MIN_WIDTH }}
         >
           <g transform={`translate(${MARGIN.left} ${MARGIN.top})`}>
             {geo.ticks.map((tick) => (
               <g key={tick.value}>
-                <line x1={0} x2={PLOT_W} y1={tick.y} y2={tick.y} stroke="var(--border)" strokeWidth={1} />
+                <line x1={0} x2={plotW} y1={tick.y} y2={tick.y} stroke="var(--border)" strokeWidth={1} />
                 <text x={-10} y={tick.y + 5} textAnchor="end" fontSize={14} fill="var(--ink-2)" className="tabular-nums">
                   {tick.label}
                 </text>
@@ -164,7 +183,7 @@ export function RunningTotalChart({ trends, period, startMonth, today }: Running
             {labelPoints.map((label) => (
               <text
                 key={label.key}
-                x={PLOT_W + 10}
+                x={plotW + 10}
                 y={label.y + 5}
                 fontSize={14}
                 fill={label.key === "thisYear" ? "var(--ink)" : "var(--ink-2)"}

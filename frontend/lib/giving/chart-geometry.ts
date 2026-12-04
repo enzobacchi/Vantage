@@ -4,7 +4,7 @@
  * one decimal. Pure.
  */
 
-import { compactMoney, gapLabel } from "./format"
+import { gapLabel } from "./format"
 import type { MonthRow } from "./trends"
 
 export interface Box {
@@ -24,20 +24,39 @@ const round1 = (n: number): number => Math.round(n * 10) / 10
 const clamp = (n: number, low: number, high: number): number => Math.min(high, Math.max(low, n))
 
 /**
- * A round top for the axis that splits into five equal steps. A step is
- * 1, 2 or 5 times a power of ten, or 2.5 times 10 to 10,000 (so every tick is
- * a whole number that `compactMoney` writes exactly: $25k, $125k, never $1.3m
- * for 1,250,000). 412,860 gives 500,000; 84,000 gives 100,000; 1,230,000 gives
- * 2,500,000. Nothing, or a negative, gives 5 so the axis is never empty.
+ * An axis label: whole dollars, thousands to one decimal, millions to two
+ * ("$750", "$1.2k", "$125k", "$1.25m"). Only ever given a value `tickIsExact` accepts,
+ * so nothing is rounded.
+ */
+function axisMoney(value: number): string {
+  if (value < 1000) return `$${value}`
+  if (value < 1_000_000) return `$${value / 1000}k`
+  return `$${value / 1_000_000}m`
+}
+
+/** True when `axisMoney` writes this tick exactly. */
+function tickIsExact(value: number): boolean {
+  if (value < 1000) return Number.isInteger(value)
+  if (value < 1_000_000) return value % 100 === 0
+  return value % 10_000 === 0
+}
+
+/**
+ * A round top for the axis that splits into five equal steps, as close above the
+ * maximum as a clean step allows. A step is 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a
+ * power of ten, kept only when every tick is a value `axisMoney` writes exactly.
+ * 412,860 gives 500,000; 84,000 gives 100,000; 1,150,000 gives 1,250,000 (the old
+ * 1-2-5 steps gave 2,500,000 and left half the chart empty). Nothing, or a negative,
+ * gives 5 so the axis is never empty.
  */
 export function niceMax(max: number): number {
   if (!Number.isFinite(max) || max <= 0) return 5
   for (let e = 0; e <= 15; e++) {
     const power = 10 ** e
-    const steps = e >= 1 && e <= 4 ? [1, 2, 2.5, 5] : [1, 2, 5]
-    for (const base of steps) {
-      const top = base * power * 5
-      if (top >= max - 1e-9) return top
+    for (const base of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8]) {
+      const step = base * power
+      if (step * 5 < max - 1e-9) continue
+      if ([1, 2, 3, 4, 5].every((i) => tickIsExact(step * i))) return step * 5
     }
   }
   return max
@@ -47,7 +66,7 @@ export function niceMax(max: number): number {
 export function axisTicks(max: number): { value: number; label: string }[] {
   const top = niceMax(max)
   const step = top / 5
-  return Array.from({ length: 6 }, (_, i) => ({ value: i * step, label: compactMoney(i * step) }))
+  return Array.from({ length: 6 }, (_, i) => ({ value: i * step, label: axisMoney(i * step) }))
 }
 
 export interface RunningTotalGeometry {

@@ -3,7 +3,8 @@
 import * as React from "react"
 
 import { BTN_TEXT } from "@/components/v2/home/home-utils"
-import { runningTotalGeometry } from "@/lib/giving/chart-geometry"
+import { ChartTip } from "@/components/v2/giving/chart-tip"
+import { nearestMonth, runningTotalGeometry } from "@/lib/giving/chart-geometry"
 import { giftDate, wholeMoney } from "@/lib/giving/format"
 import {
   chartSummary,
@@ -11,6 +12,7 @@ import {
   legendEntries,
   monthNameAt,
   monthRows,
+  runningTip,
   type LegendEntry,
 } from "@/lib/giving/trends"
 import type { IsoDate, TrendsPacing, TrendsPeriod } from "@/lib/giving/types"
@@ -80,6 +82,9 @@ export function RunningTotalChart({ trends, period, startMonth, today }: Running
   const width = Math.max(MIN_WIDTH, boxWidth ?? WIDTH)
   const plotW = width - MARGIN.left - MARGIN.right
 
+  const svgRef = React.useRef<SVGSVGElement>(null)
+  const [active, setActive] = React.useState<number | null>(null)
+
   const rows = monthRows(trends.pacing, period)
   const geo = runningTotalGeometry(rows, { width: plotW, height: PLOT_H })
   const legend = legendEntries(trends, period)
@@ -92,10 +97,43 @@ export function RunningTotalChart({ trends, period, startMonth, today }: Running
     })
   )
 
-  const heads = [period.current ? "This year" : period.labels.thisYear, period.labels.lastYear, period.labels.twoYearsAgo]
+  const heads = [
+    period.current ? "This year" : period.labels.thisYear,
+    period.labels.lastYear,
+    period.labels.twoYearsAgo,
+  ]
   const dotFigure = period.current && geo.dot ? legend[0].figure : null
   const dotNearEdge = geo.dot !== null && geo.dot.x > plotW - 110
   const markerNearEdge = geo.currentX !== null && geo.currentX > plotW - 100
+
+  const shown = active !== null && active < rows.length ? active : null
+  const tip = shown === null ? null : runningTip(rows[shown], period, startMonth)
+  const tipPct = shown === null ? 0 : ((MARGIN.left + geo.monthX[shown]) / width) * 100
+  const tipSentence = tip === null ? "" : `${tip.title}. ${tip.lines.map((l) => `${l.label} ${l.value}`).join(". ")}.`
+
+  function pointAt(clientX: number) {
+    const box = svgRef.current?.getBoundingClientRect()
+    if (!box || box.width === 0) return
+    setActive(nearestMonth((clientX - box.left) * (width / box.width) - MARGIN.left, geo.monthX))
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const last = rows.length - 1
+    if (last < 0) return
+    const start = rows.findIndex((r) => r.current)
+    const from = shown ?? (start >= 0 ? start : last)
+    let next: number | null = null
+    if (e.key === "ArrowRight") next = shown === null ? from : Math.min(last, from + 1)
+    else if (e.key === "ArrowLeft") next = shown === null ? from : Math.max(0, from - 1)
+    else if (e.key === "Home") next = 0
+    else if (e.key === "End") next = last
+    else if (e.key === "Escape") {
+      setActive(null)
+      return
+    } else return
+    e.preventDefault()
+    setActive(next)
+  }
 
   return (
     <section
@@ -115,98 +153,165 @@ export function RunningTotalChart({ trends, period, startMonth, today }: Running
           </li>
         ))}
       </ul>
-      <div ref={boxRef} className="relative overflow-x-auto">
-        <svg
-          role="img"
-          aria-label={chartSummary(trends, period)}
-          viewBox={`0 0 ${width} ${HEIGHT}`}
-          className="block h-auto w-full"
+      <div ref={boxRef} className="overflow-x-auto">
+        <div
+          role="group"
+          tabIndex={0}
+          aria-label="Running total by month. Use the left and right arrow keys to read each month."
+          onKeyDown={onKeyDown}
+          onBlur={() => setActive(null)}
+          className="relative rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
           style={{ minWidth: MIN_WIDTH }}
         >
-          <g transform={`translate(${MARGIN.left} ${MARGIN.top})`}>
-            {geo.ticks.map((tick) => (
-              <g key={tick.value}>
-                <line x1={0} x2={plotW} y1={tick.y} y2={tick.y} stroke="var(--border)" strokeWidth={1} />
-                <text x={-10} y={tick.y + 5} textAnchor="end" fontSize={14} fill="var(--ink-2)" className="tabular-nums">
-                  {tick.label}
-                </text>
-              </g>
-            ))}
-            {geo.currentX !== null && (
-              <g>
-                <line
-                  x1={geo.currentX}
-                  x2={geo.currentX}
-                  y1={-6}
-                  y2={PLOT_H}
-                  stroke="var(--ink-3)"
-                  strokeWidth={1.5}
-                  strokeDasharray="2 4"
+          <svg
+            ref={svgRef}
+            role="img"
+            aria-label={chartSummary(trends, period)}
+            viewBox={`0 0 ${width} ${HEIGHT}`}
+            className="block h-auto w-full"
+            style={{ minWidth: MIN_WIDTH }}
+          >
+            <g transform={`translate(${MARGIN.left} ${MARGIN.top})`}>
+              {geo.ticks.map((tick) => (
+                <g key={tick.value}>
+                  <line x1={0} x2={plotW} y1={tick.y} y2={tick.y} stroke="var(--border)" strokeWidth={1} />
+                  <text
+                    x={-10}
+                    y={tick.y + 5}
+                    textAnchor="end"
+                    fontSize={14}
+                    fill="var(--ink-2)"
+                    className="tabular-nums"
+                  >
+                    {tick.label}
+                  </text>
+                </g>
+              ))}
+              {geo.currentX !== null && (
+                <g>
+                  <line
+                    x1={geo.currentX}
+                    x2={geo.currentX}
+                    y1={-6}
+                    y2={PLOT_H}
+                    stroke="var(--ink-3)"
+                    strokeWidth={1.5}
+                    strokeDasharray="2 4"
+                  />
+                  <text
+                    x={geo.currentX}
+                    y={-12}
+                    textAnchor={markerNearEdge ? "end" : "middle"}
+                    fontSize={14}
+                    fill="var(--ink-2)"
+                  >
+                    {`Today, ${giftDate(today, today)}`}
+                  </text>
+                </g>
+              )}
+              <path d={geo.twoYearsAgo} fill="none" stroke="var(--ink-3)" strokeWidth={1.5} strokeDasharray="6 5" />
+              <path d={geo.lastYear} fill="none" stroke="var(--ink-3)" strokeWidth={1.5} />
+              {geo.thisYear !== "" && (
+                <path
+                  d={geo.thisYear}
+                  fill="none"
+                  stroke="var(--indigo)"
+                  strokeWidth={3}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
                 />
+              )}
+              {geo.dot && <circle cx={geo.dot.x} cy={geo.dot.y} r={5.5} fill="var(--indigo)" />}
+              {dotFigure !== null && geo.dot && (
                 <text
-                  x={geo.currentX}
-                  y={-12}
-                  textAnchor={markerNearEdge ? "end" : "middle"}
+                  x={dotNearEdge ? geo.dot.x - 10 : geo.dot.x + 12}
+                  y={dotNearEdge ? geo.dot.y - 12 : geo.dot.y - 8}
+                  textAnchor={dotNearEdge ? "end" : "start"}
                   fontSize={14}
-                  fill="var(--ink-2)"
+                  fontWeight={700}
+                  fill="var(--ink)"
+                  className="tabular-nums"
                 >
-                  {`Today, ${giftDate(today, today)}`}
+                  {dotFigure}
                 </text>
-              </g>
-            )}
-            <path d={geo.twoYearsAgo} fill="none" stroke="var(--ink-3)" strokeWidth={1.5} strokeDasharray="6 5" />
-            <path d={geo.lastYear} fill="none" stroke="var(--ink-3)" strokeWidth={1.5} />
-            {geo.thisYear !== "" && (
-              <path
-                d={geo.thisYear}
-                fill="none"
-                stroke="var(--indigo)"
-                strokeWidth={3}
-                strokeLinejoin="round"
-                strokeLinecap="round"
+              )}
+              {labelPoints.map((label) => (
+                <text
+                  key={label.key}
+                  x={plotW + 10}
+                  y={label.y + 5}
+                  fontSize={14}
+                  fill={label.key === "thisYear" ? "var(--ink)" : "var(--ink-2)"}
+                  fontWeight={label.key === "thisYear" ? 700 : 400}
+                >
+                  {label.text}
+                </text>
+              ))}
+              {shown !== null && (
+                <g pointerEvents="none">
+                  <line
+                    x1={geo.monthX[shown]}
+                    x2={geo.monthX[shown]}
+                    y1={0}
+                    y2={PLOT_H}
+                    stroke="var(--ink-3)"
+                    strokeWidth={1}
+                  />
+                  {geo.points[shown].twoYearsAgo && (
+                    <circle
+                      cx={geo.points[shown].twoYearsAgo.x}
+                      cy={geo.points[shown].twoYearsAgo.y}
+                      r={4}
+                      fill="var(--ink-3)"
+                    />
+                  )}
+                  <circle
+                    cx={geo.points[shown].lastYear.x}
+                    cy={geo.points[shown].lastYear.y}
+                    r={4}
+                    fill="var(--ink-3)"
+                  />
+                  {geo.points[shown].thisYear && (
+                    <circle
+                      cx={geo.points[shown].thisYear.x}
+                      cy={geo.points[shown].thisYear.y}
+                      r={4}
+                      fill="var(--indigo)"
+                    />
+                  )}
+                </g>
+              )}
+              <rect
+                x={0}
+                y={0}
+                width={plotW}
+                height={PLOT_H}
+                fill="transparent"
+                style={{ pointerEvents: "all" }}
+                onPointerMove={(e) => pointAt(e.clientX)}
+                onPointerDown={(e) => pointAt(e.clientX)}
+                onPointerLeave={() => setActive(null)}
               />
-            )}
-            {geo.dot && <circle cx={geo.dot.x} cy={geo.dot.y} r={5.5} fill="var(--indigo)" />}
-            {dotFigure !== null && geo.dot && (
-              <text
-                x={dotNearEdge ? geo.dot.x - 10 : geo.dot.x + 12}
-                y={dotNearEdge ? geo.dot.y - 12 : geo.dot.y - 8}
-                textAnchor={dotNearEdge ? "end" : "start"}
-                fontSize={14}
-                fontWeight={700}
-                fill="var(--ink)"
-                className="tabular-nums"
-              >
-                {dotFigure}
-              </text>
-            )}
-            {labelPoints.map((label) => (
-              <text
-                key={label.key}
-                x={plotW + 10}
-                y={label.y + 5}
-                fontSize={14}
-                fill={label.key === "thisYear" ? "var(--ink)" : "var(--ink-2)"}
-                fontWeight={label.key === "thisYear" ? 700 : 400}
-              >
-                {label.text}
-              </text>
-            ))}
-            {rows.map((row, i) => (
-              <text
-                key={row.index}
-                x={geo.monthX[i]}
-                y={PLOT_H + 24}
-                textAnchor="middle"
-                fontSize={14}
-                fill={row.current ? "var(--ink)" : "var(--ink-2)"}
-                fontWeight={row.current ? 700 : 400}
-              >
-                {row.label}
-              </text>
-            ))}
-          </g>
-        </svg>
+              {rows.map((row, i) => (
+                <text
+                  key={row.index}
+                  x={geo.monthX[i]}
+                  y={PLOT_H + 24}
+                  textAnchor="middle"
+                  fontSize={14}
+                  fill={row.current ? "var(--ink)" : "var(--ink-2)"}
+                  fontWeight={row.current ? 700 : 400}
+                >
+                  {row.label}
+                </text>
+              ))}
+            </g>
+          </svg>
+          {tip && <ChartTip content={tip} leftPct={tipPct} topPx={MARGIN.top} flip={tipPct > 60} />}
+          <span aria-live="polite" className="sr-only">
+            {tipSentence}
+          </span>
+        </div>
       </div>
       <div className="flex flex-col items-start gap-3">
         <button

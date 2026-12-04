@@ -5,6 +5,7 @@ import { fiscalYearLabel, resolvePeriod } from "@/lib/giving/period"
 import { DEFAULT_QUERY, activeFilters, parseQuery, resolveQuery } from "@/lib/giving/query"
 import { quickBooksWords } from "@/lib/giving/quickbooks-state"
 import { trendsSummary } from "@/lib/giving/scout"
+import { monthNameAt } from "@/lib/giving/trends"
 import { findGifts, findOption, loadGiftsPage, loadTotalsByFund, loadTrendsPacing } from "@/lib/giving/service"
 import type { GiftsQuery } from "@/lib/giving/types"
 import { addDays, localDate } from "@/lib/home/week"
@@ -869,6 +870,73 @@ test("Mark thanked leaves an already-thanked gift alone; Undo restores; Clear th
   expect(Date.parse((await giftRow(thanked)).acknowledgment_sent_at ?? "")).toBe(Date.parse(bobThankedAt))
 })
 
+test("from the details panel: Mark thanked takes typing, Undo works with the panel open, the toast goes by itself, Change closes on Escape", async ({ page }) => {
+  const toThank = idOf("aliceToThank")
+  expect((await giftRow(toThank)).acknowledgment_sent_at).toBeNull()
+
+  await openGifts(page)
+  await narrow(page, "marlowe")
+  const row = rows(page).filter({ has: page.getByRole("checkbox", { name: `Select ${headingOf("aliceToThank")}`, exact: true }) })
+  await row.getByTestId("row-name").click()
+  const p = panel(page)
+  await expect(p).toBeVisible()
+
+  // Mark thanked from the panel: the window opens over the panel, the field takes typing.
+  await p.getByTestId("panel-thank").click()
+  const dialog = page.getByRole("dialog", { name: "Mark thanked" })
+  await expect(dialog).toBeVisible()
+  const field = dialog.getByLabel("Thanked by", { exact: true })
+  await field.click()
+  await expect(field).toBeFocused()
+  await field.fill("")
+  await page.keyboard.type(TESTER)
+  await expect(field).toHaveValue(TESTER)
+  await expect(p).toBeVisible()
+  await dialog.getByTestId("bulk-confirm").click()
+  await expect(dialog).toBeHidden()
+  const marked = page.locator("[data-sonner-toast]").filter({ hasText: "Marked 1 gift as thanked" })
+  await expect(marked).toBeVisible()
+  await expect.poll(async () => (await giftRow(toThank)).acknowledgment_sent_by).toBe(TESTER)
+  await expect(p).toContainText(TESTER)
+
+  // Undo can be pressed while the panel is open, and the panel stays.
+  await marked.getByRole("button", { name: "Undo" }).click()
+  await expect(page.getByText("Undone.")).toBeVisible()
+  await expect.poll(async () => (await giftRow(toThank)).acknowledgment_sent_at).toBeNull()
+  await expect(p).toBeVisible()
+  await expect(p).toContainText("Not thanked yet")
+
+  // Mark it again and leave the toast alone: it goes by itself after a few seconds.
+  await p.getByTestId("panel-thank").click()
+  await page.getByRole("dialog", { name: "Mark thanked" }).getByTestId("bulk-confirm").click()
+  const again = page.locator("[data-sonner-toast]").filter({ hasText: "Marked 1 gift as thanked" })
+  await expect(again).toBeVisible()
+  await expect(again).toBeHidden({ timeout: 12_000 })
+  await expect.poll(async () => (await giftRow(toThank)).acknowledgment_sent_at).not.toBeNull()
+
+  // Clear it again from the panel.
+  await p.getByTestId("panel-clear-thanked").click()
+  const clear = page.getByRole("dialog", { name: "Clear thanked" })
+  await clear.getByTestId("bulk-confirm").click()
+  await expect(clear).toBeHidden()
+  await expect.poll(async () => (await giftRow(toThank)).acknowledgment_sent_at).toBeNull()
+
+  // Change fund from the panel: Escape closes the window only, then the panel.
+  await p.getByRole("button", { name: "Change fund" }).click()
+  const change = page.getByRole("dialog", { name: "Change fund" })
+  await expect(change).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(change).toBeHidden()
+  await expect(p).toBeVisible()
+  await page.keyboard.press("Escape")
+  await expect(p).toBeHidden()
+
+  // The page takes clicks again.
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).pointerEvents)).not.toBe("none")
+  await tab(page, "Trends").click()
+  await expect(tab(page, "Trends")).toHaveAttribute("aria-selected", "true")
+})
+
 /* ───────── 9. Organisation scoping ───────── */
 
 test("another organisation's gift, fund and donor never show, and its gift is untouched by every write above", async ({ page }) => {
@@ -1022,6 +1090,65 @@ test("Trends: Scout's line, the sections, the period, See the numbers, the year-
 })
 
 /* ───────── 11. Switch off ───────── */
+
+test("Trends: hovering or using the arrow keys on each chart shows that month's figures", async ({ page }) => {
+  await openTrends(page)
+  await expect(trends(page)).toHaveAttribute("aria-busy", "false")
+  const first = monthNameAt(0, startMonth)
+  const second = monthNameAt(1, startMonth)
+
+  // Running total: hover the plot, then the keyboard.
+  const running = page.getByTestId("trends-running-total")
+  const runBox = running.getByRole("group", { name: /^Running total by month\. Use the left and right arrow keys/ })
+  const runSvg = running.getByRole("img")
+  const rb = await runSvg.boundingBox()
+  if (!rb) throw new Error("no running total chart")
+  await page.mouse.move(rb.x + rb.width * 0.5, rb.y + rb.height * 0.5)
+  await expect(running.getByTestId("chart-tip")).toBeVisible()
+  await expect(running.getByTestId("chart-tip")).toContainText(/This year|\d{4}/)
+  await page.mouse.move(0, 0)
+  await expect(running.getByTestId("chart-tip")).toBeHidden()
+
+  await runBox.focus()
+  await page.keyboard.press("Home")
+  await expect(running.getByTestId("chart-tip")).toContainText(new RegExp(`(End of ${first}|${first} so far|^${first})`))
+  await page.keyboard.press("ArrowRight")
+  await expect(running.getByTestId("chart-tip")).toContainText(second)
+  await page.keyboard.press("Escape")
+  await expect(running.getByTestId("chart-tip")).toBeHidden()
+
+  // Month by month.
+  const months = page.getByTestId("trends-month-bars")
+  const monthBox = months.getByRole("group", { name: /^Month by month, this year against last year\./ })
+  await monthBox.focus()
+  await page.keyboard.press("Home")
+  await expect(months.getByTestId("chart-tip")).toContainText(first)
+  await expect(months.getByTestId("chart-tip")).toContainText(resolvePeriod("this", TODAY, startMonth).labels.lastYear)
+  const mb = await months.getByRole("img").boundingBox()
+  if (!mb) throw new Error("no month bars chart")
+  await page.mouse.move(mb.x + mb.width * 0.2, mb.y + mb.height * 0.5)
+  await expect(months.getByTestId("chart-tip")).toBeVisible()
+})
+
+test("the tabs: the chosen tab is a filled pill with no line under it", async ({ page }) => {
+  await openGifts(page)
+  const chosen = tab(page, "All gifts")
+  const other = tab(page, "Trends")
+  await expect(chosen).toHaveAttribute("aria-selected", "true")
+  const look = (l: Locator) =>
+    l.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      return { bg: cs.backgroundColor, border: cs.borderBottomWidth, height: el.getBoundingClientRect().height }
+    })
+  const a = await look(chosen)
+  const b = await look(other)
+  expect(a.bg).not.toBe("rgba(0, 0, 0, 0)")
+  expect(b.bg).toBe("rgba(0, 0, 0, 0)")
+  expect(a.border).toBe("0px")
+  expect(a.height).toBeGreaterThanOrEqual(44)
+  const listBorder = await page.getByRole("tablist", { name: "Giving" }).evaluate((el) => getComputedStyle(el).borderBottomWidth)
+  expect(listBorder).toBe("0px")
+})
 
 test("with experience_v2 switched off the old donations list is back", async ({ page }) => {
   await withFeatureOff(async () => {

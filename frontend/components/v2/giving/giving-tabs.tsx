@@ -2,7 +2,6 @@
 
 import * as React from "react"
 
-import { LINK_FOCUS } from "@/components/v2/home/home-utils"
 import type { GivingTab } from "@/lib/giving/types"
 
 /** One list of tabs: "Arrived" will be one added entry. */
@@ -42,7 +41,7 @@ export function GivingTabs({ current, onChange }: { current: GivingTab; onChange
   }
 
   return (
-    <div role="tablist" aria-label="Giving" className="flex gap-6 border-b border-border">
+    <div role="tablist" aria-label="Giving" className="flex gap-2">
       {GIVING_TABS.map((tab, i) => {
         const selected = tab.key === current
         return (
@@ -60,8 +59,9 @@ export function GivingTabs({ current, onChange }: { current: GivingTab; onChange
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.key)}
             onKeyDown={(e) => onKeyDown(e, i)}
-            className={`${LINK_FOCUS} -mb-px h-11 rounded-none border-b-2 px-1 text-base font-semibold transition-colors duration-150 ease-out motion-reduce:transition-none ${
-              selected ? "border-indigo text-indigo-text" : "border-transparent text-ink-2 hover:text-ink"
+            // Soft pill, as the current item in the menu: the chosen tab is filled and bold, the others plain.
+            className={`h-11 cursor-pointer rounded-xl px-4 text-base transition-colors duration-150 ease-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo motion-reduce:transition-none ${
+              selected ? "bg-indigo-soft font-semibold text-indigo-text" : "font-medium text-ink-2 hover:bg-surface-2 hover:text-ink"
             }`}
           >
             {tab.label}

@@ -92,7 +92,7 @@ export function GiftsTable(props: GiftsTableProps) {
     <div className="relative overflow-x-auto">
       <table
         data-testid="gifts-table"
-        className={`w-full table-fixed border-separate border-spacing-0 text-left ${showQuickBooks ? "min-w-[900px]" : "min-w-[780px]"}`}
+        className={`w-full table-fixed border-separate border-spacing-0 text-left ${showQuickBooks ? "min-w-[1020px]" : "min-w-[900px]"}`}
       >
         <colgroup>
           <col style={{ width: TICK_W }} />

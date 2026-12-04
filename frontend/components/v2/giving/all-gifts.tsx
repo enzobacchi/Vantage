@@ -5,7 +5,7 @@ import Link from "next/link"
 import { toast } from "sonner"
 
 import { getGiftsPageV2, retryGiftQuickBooksV2 } from "@/app/actions/giving"
-import { GiftDialog, type GiftDialogKind } from "@/components/v2/giving/gift-dialogs"
+import { GiftDialog, type GiftDialogKind, type OpenGiftDialog } from "@/components/v2/giving/gift-dialogs"
 import { GiftPanel } from "@/components/v2/giving/gift-panel"
 import { GiftsBar } from "@/components/v2/giving/gifts-bar"
 import { GiftsFilter } from "@/components/v2/giving/gifts-filter"
@@ -52,7 +52,9 @@ export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsCh
   const [busy, setBusy] = React.useState(false)
   const [ticked, setTicked] = React.useState<ReadonlySet<string>>(EMPTY_TICKS)
   const [selected, setSelected] = React.useState<GiftRow | null>(null)
-  const [dialog, setDialog] = React.useState<{ kind: GiftDialogKind; from: "ticked" | "panel" } | null>(null)
+  /** The open window. Its rows are fixed when it opens, so nothing else changing can empty it while it is open. */
+  const [dialog, setDialog] = React.useState<(OpenGiftDialog & { from: "ticked" | "panel" }) | null>(null)
+  const dialogCount = React.useRef(0)
   const [filterOpen, setFilterOpen] = React.useState(false)
   const [retrying, setRetrying] = React.useState<string | null>(null)
   const [prev, setPrev] = React.useState({ query, page })
@@ -232,7 +234,30 @@ export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsCh
 
   const rows = result?.rows
   const tickedRows = React.useMemo(() => (rows ?? []).filter((r) => ticked.has(r.id)), [rows, ticked])
-  const dialogRows = dialog === null ? [] : dialog.from === "panel" ? (selected ? [selected] : []) : tickedRows
+  /**
+   * The open window with the newest copy of each of its gifts from the list (a reload after Undo
+   * may land while it is open), and the copy it opened with for a gift no longer on the page.
+   * Memoised so its identity only changes when the data does.
+   */
+  const liveDialog = React.useMemo(() => {
+    if (dialog === null) return null
+    const byId = new Map((rows ?? []).map((r) => [r.id, r]))
+    const fresh = dialog.rows.map((r) => byId.get(r.id) ?? r)
+    return fresh.every((r, i) => r === dialog.rows[i]) ? dialog : { ...dialog, rows: fresh }
+  }, [dialog, rows])
+  const dialogCallbacks = {
+    shell,
+    onClose: () => setDialog(null),
+    onDone: afterWrite,
+    onReload: afterUndo,
+    onShellStale,
+  }
+
+  function openDialog(kind: GiftDialogKind, from: "ticked" | "panel") {
+    const forRows = from === "panel" ? (selected ? [selected] : []) : tickedRows
+    if (forRows.length === 0) return
+    setDialog({ kind, from, rows: forRows, id: ++dialogCount.current })
+  }
 
   const filters = activeFilters(query, { ...shell })
   const shortcut = shortcutOf(query)
@@ -337,7 +362,7 @@ export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsCh
         {tickedRows.length > 0 && (
           <GiftsBar
             count={tickedRows.length}
-            onAction={(kind) => setDialog({ kind, from: "ticked" })}
+            onAction={(kind) => openDialog(kind, "ticked")}
             onClear={() => setTicked(EMPTY_TICKS)}
           />
         )}
@@ -355,19 +380,15 @@ export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsCh
         gift={selected}
         timeZone={timeZone}
         retrying={selected !== null && retrying === selected.id}
+        windowOpen={dialog?.from === "panel"}
         onClose={() => setSelected(null)}
-        onChange={(kind) => setDialog({ kind, from: "panel" })}
+        onChange={(kind) => openDialog(kind, "panel")}
         onRetry={(gift) => void retryQuickBooks(gift)}
-      />
-      <GiftDialog
-        kind={dialog?.kind ?? null}
-        rows={dialogRows}
-        shell={shell}
-        onClose={() => setDialog(null)}
-        onDone={afterWrite}
-        onReload={afterUndo}
-        onShellStale={onShellStale}
-      />
+      >
+        {/* Inside the panel, so Radix treats it as a layer of the panel: typing in it never closes the panel. */}
+        <GiftDialog dialog={liveDialog?.from === "panel" ? liveDialog : null} {...dialogCallbacks} />
+      </GiftPanel>
+      <GiftDialog dialog={liveDialog?.from === "ticked" ? liveDialog : null} {...dialogCallbacks} />
       <GiftsFilter open={filterOpen} onOpenChange={setFilterOpen} query={query} shell={shell} onApply={changeQuery} />
     </div>
   )

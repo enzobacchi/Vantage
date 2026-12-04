@@ -66,20 +66,48 @@ export function niceMax(max: number): number {
 export function axisTicks(max: number): { value: number; label: string }[] {
   const top = niceMax(max)
   const step = top / 5
-  return Array.from({ length: 6 }, (_, i) => ({ value: i * step, label: axisMoney(i * step) }))
+  return Array.from({ length: 6 }, (_, i) => ({
+    value: i * step,
+    label: axisMoney(i * step),
+  }))
+}
+
+/** The index of the month whose x is closest to `x`; ties go to the earlier month. Null for no months. */
+export function nearestMonth(x: number, monthX: readonly number[]): number | null {
+  if (monthX.length === 0) return null
+  let best = 0
+  for (let i = 1; i < monthX.length; i++) {
+    if (Math.abs(monthX[i] - x) < Math.abs(monthX[best] - x)) best = i
+  }
+  return best
+}
+
+/** The bar slot under `x`, kept within the first and last slot. Null when there is no slot. */
+export function monthAtSlot(x: number, slotWidth: number, count: number): number | null {
+  if (count <= 0 || !(slotWidth > 0)) return null
+  return clamp(Math.floor(x / slotWidth), 0, count - 1)
 }
 
 export interface RunningTotalGeometry {
   yMax: number
   ticks: { value: number; label: string; y: number }[]
   monthX: number[]
+  /** Each month's point on each line; `thisYear` is null for a month still to come. */
+  points: {
+    thisYear: { x: number; y: number } | null
+    lastYear: { x: number; y: number }
+    twoYearsAgo: { x: number; y: number }
+  }[]
   /** SVG path `d` strings. */
   thisYear: string
   lastYear: string
   twoYearsAgo: string
   dot: { x: number; y: number } | null
   currentX: number | null
-  ends: { lastYear: { x: number; y: number }; twoYearsAgo: { x: number; y: number } }
+  ends: {
+    lastYear: { x: number; y: number }
+    twoYearsAgo: { x: number; y: number }
+  }
 }
 
 function path(points: { x: number; y: number }[]): string {
@@ -108,6 +136,11 @@ export function runningTotalGeometry(rows: MonthRow[], box: Box): RunningTotalGe
     yMax,
     ticks: axisTicks(largest).map((t) => ({ ...t, y: yOf(t.value) })),
     monthX,
+    points: rows.map((r, i) => ({
+      thisYear: r.runningThisYear === null ? null : { x: xOf(i), y: yOf(r.runningThisYear) },
+      lastYear: { x: xOf(i), y: yOf(r.runningLastYear) },
+      twoYearsAgo: { x: xOf(i), y: yOf(r.runningTwoYearsAgo) },
+    })),
     thisYear: path(thisYearPoints),
     lastYear: path(rows.map((r, i) => ({ x: xOf(i), y: yOf(r.runningLastYear) }))),
     twoYearsAgo: path(rows.map((r, i) => ({ x: xOf(i), y: yOf(r.runningTwoYearsAgo) }))),
@@ -151,7 +184,12 @@ export function monthBarsGeometry(rows: MonthRow[], box: Box): MonthBarsGeometry
 
   const rect = (x: number, value: number): BarRect => {
     const height = round1((Math.max(0, value) / yMax) * plotHeight)
-    return { x: round1(x), y: round1(baseline - height), width: barWidth, height }
+    return {
+      x: round1(x),
+      y: round1(baseline - height),
+      width: barWidth,
+      height,
+    }
   }
 
   return {
@@ -160,7 +198,10 @@ export function monthBarsGeometry(rows: MonthRow[], box: Box): MonthBarsGeometry
     bars: rows.map((r, i) => {
       const left = i * slot
       const lastYear = rect(left + slot * SLOT_PAD, r.lastYear)
-      const thisYear = r.thisYear === null ? null : rect(left + slot * (SLOT_PAD + 0.5 * (1 - 2 * SLOT_PAD - SLOT_BETWEEN) + SLOT_BETWEEN), r.thisYear)
+      const thisYear =
+        r.thisYear === null
+          ? null
+          : rect(left + slot * (SLOT_PAD + 0.5 * (1 - 2 * SLOT_PAD - SLOT_BETWEEN) + SLOT_BETWEEN), r.thisYear)
       const top = thisYear === null ? lastYear.y : Math.min(lastYear.y, thisYear.y)
       return {
         index: r.index,
@@ -170,7 +211,12 @@ export function monthBarsGeometry(rows: MonthRow[], box: Box): MonthBarsGeometry
         gap:
           r.gap === null
             ? null
-            : { x: round1(left + slot / 2), y: round1(top - GAP_TEXT_OFFSET), text: gapLabel(r.gap), under: r.gap < 0 },
+            : {
+                x: round1(left + slot / 2),
+                y: round1(top - GAP_TEXT_OFFSET),
+                text: gapLabel(r.gap),
+                under: r.gap < 0,
+              },
       }
     }),
   }

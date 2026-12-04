@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest"
 
-import { axisTicks, monthBarsGeometry, niceMax, runningTotalGeometry } from "./chart-geometry"
+import {
+  axisTicks,
+  monthAtSlot,
+  monthBarsGeometry,
+  nearestMonth,
+  niceMax,
+  runningTotalGeometry,
+} from "./chart-geometry"
 import type { MonthRow } from "./trends"
 
 function row(index: number, over: Partial<MonthRow> = {}): MonthRow {
@@ -135,7 +142,10 @@ describe("runningTotalGeometry", () => {
   })
   it("marks the current month and the right-hand ends", () => {
     expect(g.currentX).toBe(30)
-    expect(g.ends).toEqual({ lastYear: { x: 110, y: 0 }, twoYearsAgo: { x: 110, y: 76 } })
+    expect(g.ends).toEqual({
+      lastYear: { x: 110, y: 0 },
+      twoYearsAgo: { x: 110, y: 76 },
+    })
   })
   it("has no this-year line or current marker when there is none", () => {
     const none = runningTotalGeometry(
@@ -171,8 +181,19 @@ describe("monthBarsGeometry", () => {
   rows[0] = row(0, { lastYear: 50, thisYear: 80, gap: 30 })
   rows[1] = row(1, { lastYear: 100, thisYear: 40, gap: -60 })
   rows[2] = row(2, { lastYear: 20, thisYear: 20, gap: 0 })
-  rows[3] = row(3, { lastYear: 30, thisYear: 25, finished: false, current: true, gap: null })
-  rows[4] = row(4, { lastYear: 10, thisYear: null, finished: false, gap: null })
+  rows[3] = row(3, {
+    lastYear: 30,
+    thisYear: 25,
+    finished: false,
+    current: true,
+    gap: null,
+  })
+  rows[4] = row(4, {
+    lastYear: 10,
+    thisYear: null,
+    finished: false,
+    gap: null,
+  })
   rows[5] = row(5, { lastYear: 5, thisYear: -40, gap: -45 })
   const g = monthBarsGeometry(rows, box)
 
@@ -201,7 +222,12 @@ describe("monthBarsGeometry", () => {
   })
   it("writes the gap above the taller of the pair", () => {
     expect(g.bars[0].gap).toEqual({ x: 5, y: 34, text: "+$30", under: false })
-    expect(g.bars[2].gap).toEqual({ x: 25, y: 94, text: "level", under: false })
+    expect(g.bars[2].gap).toEqual({
+      x: 25,
+      y: 94,
+      text: "level",
+      under: false,
+    })
   })
   it("has no gap for an unfinished month, and no this-year bar for a month to come", () => {
     expect(g.bars[3].gap).toBeNull()
@@ -219,6 +245,71 @@ describe("monthBarsGeometry", () => {
     }
   })
   it("copes with no rows", () => {
-    expect(monthBarsGeometry([], box)).toEqual({ yMax: 5, baseline: 118, bars: [] })
+    expect(monthBarsGeometry([], box)).toEqual({
+      yMax: 5,
+      baseline: 118,
+      bars: [],
+    })
+  })
+})
+
+describe("nearestMonth", () => {
+  const xs = [0, 100, 200, 300]
+  it("picks the closest month", () => {
+    expect(nearestMonth(10, xs)).toBe(0)
+    expect(nearestMonth(160, xs)).toBe(2)
+    expect(nearestMonth(299, xs)).toBe(3)
+  })
+  it("clamps outside the range", () => {
+    expect(nearestMonth(-50, xs)).toBe(0)
+    expect(nearestMonth(900, xs)).toBe(3)
+  })
+  it("gives a tie to the earlier month", () => {
+    expect(nearestMonth(50, xs)).toBe(0)
+    expect(nearestMonth(150, xs)).toBe(1)
+  })
+  it("is null for an empty list", () => {
+    expect(nearestMonth(5, [])).toBeNull()
+  })
+})
+
+describe("monthAtSlot", () => {
+  it("finds the slot under x", () => {
+    expect(monthAtSlot(0, 50, 12)).toBe(0)
+    expect(monthAtSlot(49.9, 50, 12)).toBe(0)
+    expect(monthAtSlot(50, 50, 12)).toBe(1)
+    expect(monthAtSlot(275, 50, 12)).toBe(5)
+  })
+  it("clamps to the first and last slot", () => {
+    expect(monthAtSlot(-20, 50, 12)).toBe(0)
+    expect(monthAtSlot(5000, 50, 12)).toBe(11)
+  })
+  it("is null with nothing to find", () => {
+    expect(monthAtSlot(10, 50, 0)).toBeNull()
+    expect(monthAtSlot(10, 0, 12)).toBeNull()
+    expect(monthAtSlot(10, -5, 12)).toBeNull()
+  })
+})
+
+describe("runningTotalGeometry points", () => {
+  it("gives each month's point per line, null for a month still to come", () => {
+    const rows = [
+      row(0, {
+        runningThisYear: 50,
+        runningLastYear: 100,
+        runningTwoYearsAgo: 0,
+      }),
+      row(1, {
+        runningThisYear: null,
+        runningLastYear: 100,
+        runningTwoYearsAgo: 50,
+      }),
+    ]
+    const g = runningTotalGeometry(rows, { width: 100, height: 100 })
+    expect(g.points).toHaveLength(2)
+    expect(g.points[0].thisYear).toEqual({ x: 0, y: 50 })
+    expect(g.points[1].thisYear).toBeNull()
+    expect(g.points[1].lastYear.x).toBe(100)
+    expect(g.points[1].twoYearsAgo.y).toBe(50)
   })
 })

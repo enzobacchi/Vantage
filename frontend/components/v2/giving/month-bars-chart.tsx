@@ -3,9 +3,10 @@
 import * as React from "react"
 
 import { BTN_TEXT } from "@/components/v2/home/home-utils"
-import { monthBarsGeometry } from "@/lib/giving/chart-geometry"
+import { ChartTip } from "@/components/v2/giving/chart-tip"
+import { monthAtSlot, monthBarsGeometry } from "@/lib/giving/chart-geometry"
 import { wholeMoney } from "@/lib/giving/format"
-import { currentMonthNote, monthBarsSummary, monthNameAt, monthRows } from "@/lib/giving/trends"
+import { currentMonthNote, monthBarsSummary, monthNameAt, monthRows, monthTip } from "@/lib/giving/trends"
 import type { TrendsPacing, TrendsPeriod } from "@/lib/giving/types"
 
 // Drawn on a fixed canvas that scales with its box; below 720px of room the box scrolls.
@@ -33,11 +34,43 @@ export function MonthBarsChart({ trends, period, startMonth }: MonthBarsChartPro
   const tableId = React.useId()
   const [open, setOpen] = React.useState(false)
 
+  const svgRef = React.useRef<SVGSVGElement>(null)
+  const [active, setActive] = React.useState<number | null>(null)
+
   const rows = monthRows(trends.pacing, period)
   const geo = monthBarsGeometry(rows, { width: PLOT_W, height: PLOT_H })
   const note = currentMonthNote(rows, period, startMonth)
   const slot = rows.length > 0 ? PLOT_W / rows.length : 0
   const heads = period.current ? ["This year", "Last year"] : [period.labels.thisYear, period.labels.lastYear]
+
+  const shown = active !== null && active < rows.length ? active : null
+  const tip = shown === null ? null : monthTip(rows[shown], period, startMonth)
+  const tipPct = shown === null ? 0 : ((MARGIN.left + (shown + 0.5) * slot) / WIDTH) * 100
+  const tipSentence = tip === null ? "" : `${tip.title}. ${tip.lines.map((l) => `${l.label} ${l.value}`).join(". ")}.`
+
+  function pointAt(clientX: number) {
+    const box = svgRef.current?.getBoundingClientRect()
+    if (!box || box.width === 0) return
+    setActive(monthAtSlot((clientX - box.left) * (WIDTH / box.width) - MARGIN.left, slot, rows.length))
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const last = rows.length - 1
+    if (last < 0) return
+    const start = rows.findIndex((r) => r.current)
+    const from = shown ?? (start >= 0 ? start : last)
+    let next: number
+    if (e.key === "ArrowRight") next = shown === null ? from : Math.min(last, from + 1)
+    else if (e.key === "ArrowLeft") next = shown === null ? from : Math.max(0, from - 1)
+    else if (e.key === "Home") next = 0
+    else if (e.key === "End") next = last
+    else if (e.key === "Escape") {
+      setActive(null)
+      return
+    } else return
+    e.preventDefault()
+    setActive(next)
+  }
 
   return (
     <section
@@ -62,57 +95,107 @@ export function MonthBarsChart({ trends, period, startMonth }: MonthBarsChartPro
         </li>
         <li className="text-ink-2">Numbers show the gap</li>
       </ul>
-      <div className="relative overflow-x-auto">
-        <svg
-          role="img"
-          aria-label={monthBarsSummary(rows, period, startMonth)}
-          viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="block h-auto w-full min-w-[720px]"
+      <div className="overflow-x-auto">
+        <div
+          role="group"
+          tabIndex={0}
+          aria-label="Month by month, this year against last year. Use the left and right arrow keys to read each month."
+          onKeyDown={onKeyDown}
+          onBlur={() => setActive(null)}
+          className="relative min-w-[720px] rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
         >
-          <g transform={`translate(${MARGIN.left} ${MARGIN.top})`}>
-            {geo.bars.map((bar) => {
-              const row = rows[bar.index]
-              return (
-                <g key={bar.index}>
-                  <rect
-                    x={bar.lastYear.x}
-                    y={bar.lastYear.y}
-                    width={bar.lastYear.width}
-                    height={bar.lastYear.height}
-                    fill="var(--bg)"
-                    stroke="var(--ink-3)"
-                    strokeWidth={1.5}
-                  />
-                  {bar.thisYear && (
+          <svg
+            ref={svgRef}
+            role="img"
+            aria-label={monthBarsSummary(rows, period, startMonth)}
+            viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+            className="block h-auto w-full min-w-[720px]"
+          >
+            <g transform={`translate(${MARGIN.left} ${MARGIN.top})`}>
+              {shown !== null && (
+                <rect
+                  x={shown * slot}
+                  y={0}
+                  width={slot}
+                  height={geo.baseline}
+                  rx={6}
+                  fill="var(--surface-2)"
+                  pointerEvents="none"
+                />
+              )}
+              {geo.bars.map((bar) => {
+                const row = rows[bar.index]
+                return (
+                  <g key={bar.index}>
                     <rect
-                      x={bar.thisYear.x}
-                      y={bar.thisYear.y}
-                      width={bar.thisYear.width}
-                      height={bar.thisYear.height}
-                      fill="var(--indigo)"
+                      x={bar.lastYear.x}
+                      y={bar.lastYear.y}
+                      width={bar.lastYear.width}
+                      height={bar.lastYear.height}
+                      fill="var(--bg)"
+                      stroke="var(--ink-3)"
+                      strokeWidth={1.5}
                     />
-                  )}
-                  {bar.gap && (
-                    <text x={bar.gap.x} y={bar.gap.y} textAnchor="middle" fontSize={13} fill="var(--ink-2)" className="tabular-nums">
-                      {bar.gap.text}
+                    {bar.thisYear && (
+                      <rect
+                        x={bar.thisYear.x}
+                        y={bar.thisYear.y}
+                        width={bar.thisYear.width}
+                        height={bar.thisYear.height}
+                        fill="var(--indigo)"
+                      />
+                    )}
+                    {bar.gap && (
+                      <text
+                        x={bar.gap.x}
+                        y={bar.gap.y}
+                        textAnchor="middle"
+                        fontSize={13}
+                        fill="var(--ink-2)"
+                        className="tabular-nums"
+                      >
+                        {bar.gap.text}
+                      </text>
+                    )}
+                    <text
+                      x={(bar.index + 0.5) * slot}
+                      y={geo.baseline + 22}
+                      textAnchor="middle"
+                      fontSize={13}
+                      fill={row.current ? "var(--ink)" : "var(--ink-2)"}
+                      fontWeight={row.current ? 700 : 400}
+                    >
+                      {bar.label}
                     </text>
-                  )}
-                  <text
-                    x={(bar.index + 0.5) * slot}
-                    y={geo.baseline + 22}
-                    textAnchor="middle"
-                    fontSize={13}
-                    fill={row.current ? "var(--ink)" : "var(--ink-2)"}
-                    fontWeight={row.current ? 700 : 400}
-                  >
-                    {bar.label}
-                  </text>
-                </g>
-              )
-            })}
-            <line x1={0} x2={PLOT_W} y1={geo.baseline} y2={geo.baseline} stroke="var(--border-strong)" strokeWidth={1} />
-          </g>
-        </svg>
+                  </g>
+                )
+              })}
+              <line
+                x1={0}
+                x2={PLOT_W}
+                y1={geo.baseline}
+                y2={geo.baseline}
+                stroke="var(--border-strong)"
+                strokeWidth={1}
+              />
+              <rect
+                x={0}
+                y={0}
+                width={PLOT_W}
+                height={geo.baseline}
+                fill="transparent"
+                style={{ pointerEvents: "all" }}
+                onPointerMove={(e) => pointAt(e.clientX)}
+                onPointerDown={(e) => pointAt(e.clientX)}
+                onPointerLeave={() => setActive(null)}
+              />
+            </g>
+          </svg>
+          {tip && <ChartTip content={tip} leftPct={tipPct} topPx={MARGIN.top} flip={tipPct > 60} />}
+          <span aria-live="polite" className="sr-only">
+            {tipSentence}
+          </span>
+        </div>
       </div>
       {note !== null && <p className="m-0 text-ink-2">{note}</p>}
       <div className="flex flex-col items-start gap-3">

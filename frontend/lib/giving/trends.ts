@@ -66,6 +66,83 @@ export function currentMonthNote(rows: MonthRow[], period: TrendsPeriod, startMo
   return `${name} so far: ${wholeMoney(row.thisYear ?? 0)}. Last ${name} brought ${wholeMoney(row.lastYear)} in all.`
 }
 
+// ── Hover tips ──────────────────────────────────────────────────────────────
+
+export interface ChartTipContent {
+  title: string
+  lines: { label: string; value: string; strong?: boolean }[]
+}
+
+const thisYearLabel = (period: TrendsPeriod): string => (period.current ? "This year" : period.labels.thisYear)
+
+/** What the running-total chart says about one month: the three lines at the end of it. */
+export function runningTip(row: MonthRow, period: TrendsPeriod, startMonth: number): ChartTipContent {
+  const name = monthNameAt(row.index, startMonth)
+  const title = row.finished ? `End of ${name}` : row.current ? `${name} so far` : name
+  const lines: ChartTipContent["lines"] = []
+  if (row.runningThisYear !== null) {
+    lines.push({
+      label: thisYearLabel(period),
+      value: wholeMoney(row.runningThisYear),
+      strong: true,
+    })
+  }
+  lines.push({
+    label: period.labels.lastYear,
+    value: wholeMoney(row.runningLastYear),
+  })
+  lines.push({
+    label: period.labels.twoYearsAgo,
+    value: wholeMoney(row.runningTwoYearsAgo),
+  })
+  return { title, lines }
+}
+
+/** What the month-by-month chart says about one month. Over or under last year only for a finished month. */
+export function monthTip(row: MonthRow, period: TrendsPeriod, startMonth: number): ChartTipContent {
+  const name = monthNameAt(row.index, startMonth)
+  const lines: ChartTipContent["lines"] = []
+  if (row.finished) {
+    if (row.thisYear !== null)
+      lines.push({
+        label: thisYearLabel(period),
+        value: wholeMoney(row.thisYear),
+        strong: true,
+      })
+    lines.push({
+      label: period.labels.lastYear,
+      value: wholeMoney(row.lastYear),
+    })
+    if (row.gap !== null) {
+      const diff = Math.round(row.gap)
+      lines.push({
+        label: "Change",
+        value:
+          diff === 0 ? "Same as last year" : `${wholeMoney(Math.abs(diff))} ${diff < 0 ? "under" : "over"} last year`,
+      })
+    }
+    return { title: name, lines }
+  }
+  if (row.current) {
+    if (row.thisYear !== null)
+      lines.push({
+        label: thisYearLabel(period),
+        value: wholeMoney(row.thisYear),
+        strong: true,
+      })
+    lines.push({
+      label: `All of last ${name}`,
+      value: wholeMoney(row.lastYear),
+    })
+    return { title: `${name} so far`, lines }
+  }
+  lines.push({
+    label: period.labels.lastYear,
+    value: wholeMoney(row.lastYear),
+  })
+  return { title: name, lines }
+}
+
 // ── Running total chart ─────────────────────────────────────────────────────
 
 export interface LegendEntry {
@@ -79,15 +156,39 @@ export function legendEntries(tp: TrendsPacing, period: TrendsPeriod): LegendEnt
   const { labels } = period
   if (period.current) {
     return [
-      { key: "thisYear", label: "This year", figure: wholeMoney(pacing.metrics.raised.value) },
-      { key: "lastYear", label: `${labels.lastYear} at this date`, figure: wholeMoney(pacing.metrics.raised.previous) },
-      { key: "twoYearsAgo", label: `${labels.twoYearsAgo} at this date`, figure: wholeMoney(tp.twoYearsAgoToDate) },
+      {
+        key: "thisYear",
+        label: "This year",
+        figure: wholeMoney(pacing.metrics.raised.value),
+      },
+      {
+        key: "lastYear",
+        label: `${labels.lastYear} at this date`,
+        figure: wholeMoney(pacing.metrics.raised.previous),
+      },
+      {
+        key: "twoYearsAgo",
+        label: `${labels.twoYearsAgo} at this date`,
+        figure: wholeMoney(tp.twoYearsAgoToDate),
+      },
     ]
   }
   return [
-    { key: "thisYear", label: labels.thisYear, figure: wholeMoney(pacing.years[2].total) },
-    { key: "lastYear", label: labels.lastYear, figure: wholeMoney(pacing.years[1].total) },
-    { key: "twoYearsAgo", label: labels.twoYearsAgo, figure: wholeMoney(pacing.years[0].total) },
+    {
+      key: "thisYear",
+      label: labels.thisYear,
+      figure: wholeMoney(pacing.years[2].total),
+    },
+    {
+      key: "lastYear",
+      label: labels.lastYear,
+      figure: wholeMoney(pacing.years[1].total),
+    },
+    {
+      key: "twoYearsAgo",
+      label: labels.twoYearsAgo,
+      figure: wholeMoney(pacing.years[0].total),
+    },
   ]
 }
 
@@ -102,11 +203,23 @@ export function endLabels(tp: TrendsPacing, period: TrendsPeriod): EndLabel[] {
   const { years } = tp.pacing
   const { labels } = period
   const out: EndLabel[] = [
-    { key: "lastYear", text: `${labels.lastYear} · ${compactMoney(years[1].total)}`, value: years[1].total },
-    { key: "twoYearsAgo", text: `${labels.twoYearsAgo} · ${compactMoney(years[0].total)}`, value: years[0].total },
+    {
+      key: "lastYear",
+      text: `${labels.lastYear} · ${compactMoney(years[1].total)}`,
+      value: years[1].total,
+    },
+    {
+      key: "twoYearsAgo",
+      text: `${labels.twoYearsAgo} · ${compactMoney(years[0].total)}`,
+      value: years[0].total,
+    },
   ]
   if (!period.current) {
-    out.push({ key: "thisYear", text: `${labels.thisYear} · ${compactMoney(years[2].total)}`, value: years[2].total })
+    out.push({
+      key: "thisYear",
+      text: `${labels.thisYear} · ${compactMoney(years[2].total)}`,
+      value: years[2].total,
+    })
   }
   return out
 }

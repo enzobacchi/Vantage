@@ -14,7 +14,7 @@ Two jobs, one tab each.
 ## Frame
 
 1. **Header** — "Giving". Button: Add a gift by hand (secondary; opens `/dashboard/donations/entry`). There is no filled indigo button on this screen: entering by hand is never the front door.
-2. **Tab bar** — All gifts · Trends. Real tabs (`role="tablist"`, arrow keys, Home and End, `aria-selected`), 44px tall, the current one `--indigo-text` with a 2px `--indigo` underline, on a hairline. Built from one list of tabs so "Arrived" can be added as one entry. Giving opens on All gifts; the last tab used is remembered for the browser tab. `?tab=trends` in the address opens Trends once and is then removed from the address.
+2. **Tab bar** — All gifts · Trends. Real tabs (`role="tablist"`, arrow keys, Home and End, `aria-selected`), 44px tall, 8px apart, no line under the row. The current one is a soft pill like the current item in the menu (`--indigo-soft` fill, `--indigo-text`, weight 600, 12px corners); the others are `--ink-2`, with a `--surface-2` fill on hover (owner's choice, 2026-12-04). Built from one list of tabs so "Arrived" can be added as one entry. Giving opens on All gifts; the last tab used is remembered for the browser tab. `?tab=trends` in the address opens Trends once and is then removed from the address.
 
 Each tab loads the first time it is opened and stays mounted.
 
@@ -145,7 +145,7 @@ Under the list: Open profile (secondary; hidden when the gift has no donor).
 - **No gifts at all**: "No gifts yet." / "Connect QuickBooks and they arrive on their own, or add one by hand." with Add a gift by hand.
 - **Nothing matches**: "No gifts match that." / "Try a shorter name, or clear a filter." with Show everything.
 - **Error**: the list fails on its own with "Couldn't load this." and Try again. The header and tabs stay.
-- **Saved**: a toast ("Moved 3 gifts to General fund", "Marked 3 gifts as thanked" with Undo, "Cleared the thanked mark on 3 gifts"), then the list reloads quietly. Undo is offered for ten minutes and clears only the gifts that action marked, and only if nobody has changed them since.
+- **Saved**: a toast ("Moved 3 gifts to General fund", "Marked 3 gifts as thanked" with Undo, "Cleared the thanked mark on 3 gifts"), then the list reloads quietly. The Undo toast goes by itself after six seconds (owner's call, 2026-12-04; Clear thanked is the way back later). Undo clears only the gifts that action marked, and only if nobody has changed them since. The details panel does not block the page, so Undo can be pressed while it is open.
 - **Already handled elsewhere**: if a teammate thanked the gifts first, the toast says "Already thanked." and the list reloads. Nothing is overwritten.
 - The list reloads quietly when the screen is returned to after a minute away.
 - Words, filters, sort and page are remembered for the browser tab.
@@ -214,6 +214,7 @@ The shortfall is rounded to the nearest $1,000 with "about" when it is $1,000 or
 - A dotted vertical marker "Today, Dec 3" at the current month (this year only).
 - Left axis: five steps from $0 to a round number above the largest value, in short form ("$400k"). Month names under the chart; the current month's name is bold.
 - The chart is `role="img"` with a text summary that states the three figures and the finished years' totals.
+- Hover (or tap) anywhere on the plot: a guide line and a dot on each line at the nearest month, and a tip with "End of March" (finished), "March so far" (current) or "March" (still to come) and each year's running total. The chart box takes focus; Left and Right step through the months, Home and End jump, Escape hides the tip; the tip is also read out politely.
 - Under the chart, "See the numbers" opens a table of the running totals (month, this year, last year, two years ago).
 - Below 720px of room the chart scrolls inside its own box.
 
@@ -224,6 +225,7 @@ The shortfall is rounded to the nearest $1,000 with "about" when it is $1,000 or
 - A month still to come shows last year's bar only. The current month, while unfinished, shows this year's bar so far and no gap.
 - Legend: "This year", "Last year", "Numbers show the gap".
 - While the current month is unfinished, a note under the chart: "December so far: $12,000. Last December brought $84,000 in all."
+- Hover (or tap) a month: a soft `--surface-2` band behind its bars and a tip with this year, last year and, for a finished month only, how far over or under last year it came. The current month says "December so far" and "All of last December". Same keyboard as the running total.
 - `role="img"` with a text summary; "See the numbers" opens a table (month, this year, last year, gap).
 
 ### Key numbers
@@ -287,7 +289,7 @@ Until its own release, "Add a gift by hand" opens the existing entry page.
 
 ## Where this departs from the ui-ux-pro-max recommendation
 
-- The skill suggests a chart library with hover tips. The two charts are drawn as SVG from a small tested geometry module: exact line styles, direct labels for the key values, and a "See the numbers" table instead of hover tips, which works on touch and for screen readers.
+- The skill suggests a chart library with hover tips. The two charts are drawn as SVG from a small tested geometry module: exact line styles, direct labels for the key values, and a "See the numbers" table under each chart for touch and screen readers. Hover tips were added on the owner's request (2026-12-04), drawn by the same code (`components/v2/giving/chart-tip.tsx`), with the table kept.
 - The skill prefers server components and state in the address. This page follows the other v2 screens (a client switch on the frame's `ui`, so v1 and v2 share one address and v1 stays byte-for-byte the same) and keeps its state for the browser tab, because every dashboard view shares that address and its parameters leak between views.
 - The skill suggests cards for tables on phones. People compare rows here, so the table scrolls in its own box with the giver pinned.
 - The skill suggests clickable legends and sort controls on bar charts. Three lines and seven bars do not need them.

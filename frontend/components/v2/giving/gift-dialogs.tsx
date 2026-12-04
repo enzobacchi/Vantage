@@ -16,10 +16,14 @@ import type { GiftRow, GivingOption, GivingShell } from "@/lib/giving/types"
 
 export type GiftDialogKind = "fund" | "campaign" | "category" | "method" | "thank" | "clear"
 
-export interface GiftDialogProps {
-  kind: GiftDialogKind | null
-  /** The gifts the window acts on: the ticked ones, or the one in the details panel. */
+/** A window that has been opened: what it does, the gifts it acts on (fixed when it opened) and a number for each opening. */
+export interface OpenGiftDialog {
+  kind: GiftDialogKind
   rows: GiftRow[]
+  id: number
+}
+
+interface GiftDialogCallbacks {
   shell: GivingShell
   onClose: () => void
   /** After any successful write: the list clears its ticks and reloads quietly. */
@@ -30,9 +34,19 @@ export interface GiftDialogProps {
   onShellStale: () => void
 }
 
+export interface GiftDialogProps extends GiftDialogCallbacks {
+  /** The open window, or null when none is open. */
+  dialog: OpenGiftDialog | null
+}
+
+interface WindowProps extends GiftDialogCallbacks {
+  open: boolean
+  rows: GiftRow[]
+}
+
 const SAVE_FAILED = "Couldn't save that. Please try again."
-/** Undo is offered for ten minutes, so the toast stays that long. */
-const UNDO_TOAST_MS = 10 * 60 * 1000
+/** The Undo toast goes by itself after a few seconds (owner's call, 2026-12-04); Clear thanked is the way back later. */
+const UNDO_TOAST_MS = 6000
 const PARTIAL_WHY = "Gifts with no name on record can't be changed yet."
 
 const giftsWord = (n: number): string => (n === 1 ? "1 gift" : `${n} gifts`)
@@ -49,16 +63,23 @@ const CHANGE_TEXT: Record<"fund" | "campaign" | "category", { title: string; non
   category: { title: "Change category", none: "No category", legend: "Category", noneTarget: "no category" },
 }
 
-/** Switches on the kind; renders nothing when there is nothing to act on. */
-export function GiftDialog(props: GiftDialogProps) {
-  const { kind, rows } = props
-  if (kind === null || rows.length === 0) return null
-  if (kind === "thank") return <ThankDialog {...props} />
-  if (kind === "clear") return <ClearDialog {...props} />
-  return <ChangeDialog key={kind} {...props} kind={kind} />
+/**
+ * Switches on the kind. After the window is closed it stays mounted with its last content and
+ * `open={false}`, so Radix runs its own closing (focus back, the page clickable again) instead of
+ * the window being removed while open.
+ */
+export function GiftDialog({ dialog, ...callbacks }: GiftDialogProps) {
+  const [last, setLast] = React.useState<OpenGiftDialog | null>(dialog)
+  if (dialog !== null && dialog !== last) setLast(dialog)
+  const shown = dialog ?? last
+  if (shown === null) return null
+  const props: WindowProps = { ...callbacks, rows: shown.rows, open: dialog !== null }
+  if (shown.kind === "thank") return <ThankDialog key={shown.id} {...props} />
+  if (shown.kind === "clear") return <ClearDialog key={shown.id} {...props} />
+  return <ChangeDialog key={shown.id} {...props} kind={shown.kind} />
 }
 
-function ChangeDialog({ kind, rows, shell, onClose, onDone, onShellStale }: GiftDialogProps & { kind: "fund" | "campaign" | "category" | "method" }) {
+function ChangeDialog({ kind, rows, shell, open, onClose, onDone, onShellStale }: WindowProps & { kind: "fund" | "campaign" | "category" | "method" }) {
   const [choice, setChoice] = React.useState<string | null>(null)
   const n = rows.length
   const isMethod = kind === "method"
@@ -115,7 +136,7 @@ function ChangeDialog({ kind, rows, shell, onClose, onDone, onShellStale }: Gift
 
   return (
     <BulkDialog
-      open
+      open={open}
       onOpenChange={(o) => !o && onClose()}
       title={title}
       description={`${giftsWord(n)} selected.`}
@@ -155,7 +176,7 @@ async function undoThanked(ids: string[], at: string, onReload: () => void) {
   }
 }
 
-function ThankDialog({ rows, onClose, onDone, onReload, shell }: GiftDialogProps) {
+function ThankDialog({ rows, open, onClose, onDone, onReload, shell }: WindowProps) {
   const [by, setBy] = React.useState(shell.viewerName)
   const todo = rows.filter((r) => r.thankedAt === null)
   const already = rows.length - todo.length
@@ -193,7 +214,7 @@ function ThankDialog({ rows, onClose, onDone, onReload, shell }: GiftDialogProps
 
   return (
     <BulkDialog
-      open
+      open={open}
       onOpenChange={(o) => !o && onClose()}
       title="Mark thanked"
       description={description}
@@ -225,7 +246,7 @@ function ThankDialog({ rows, onClose, onDone, onReload, shell }: GiftDialogProps
   )
 }
 
-function ClearDialog({ rows, onClose, onDone }: GiftDialogProps) {
+function ClearDialog({ rows, open, onClose, onDone }: WindowProps) {
   const thanked = rows.filter((r) => r.thankedAt !== null)
 
   async function confirm() {
@@ -246,7 +267,7 @@ function ClearDialog({ rows, onClose, onDone }: GiftDialogProps) {
 
   return (
     <BulkDialog
-      open
+      open={open}
       onOpenChange={(o) => !o && onClose()}
       title="Clear thanked"
       description={

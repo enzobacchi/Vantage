@@ -15,7 +15,10 @@ import {
   monthBarsSummary,
   monthNameAt,
   monthRows,
+  monthTip,
   monthlyGiversCaption,
+  runningTip,
+  type MonthRow,
 } from "./trends"
 
 const THIS = resolvePeriod("this", "2026-12-03", 1) // 11 months finished, December running
@@ -41,11 +44,21 @@ describe("monthRows", () => {
 
   it("has twelve rows in fiscal order", () => {
     expect(rows).toHaveLength(12)
-    expect(rows[0]).toMatchObject({ label: "Jan", index: 0, thisYear: 15, lastYear: 10, twoYearsAgo: 5 })
+    expect(rows[0]).toMatchObject({
+      label: "Jan",
+      index: 0,
+      thisYear: 15,
+      lastYear: 10,
+      twoYearsAgo: 5,
+    })
     expect(rows[11].label).toBe("Dec")
   })
   it("carries the running totals", () => {
-    expect(rows[1]).toMatchObject({ runningThisYear: 35, runningLastYear: 30, runningTwoYearsAgo: 15 })
+    expect(rows[1]).toMatchObject({
+      runningThisYear: 35,
+      runningLastYear: 30,
+      runningTwoYearsAgo: 15,
+    })
   })
   it("marks finished and current months", () => {
     expect(rows.filter((r) => r.finished).map((r) => r.index)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
@@ -59,8 +72,19 @@ describe("monthRows", () => {
   it("leaves months to come with no this-year figures", () => {
     const early = makePacing({ lastYear, thisYear: [1, 2, 3] })
     const r = monthRows(early, resolvePeriod("this", "2026-03-10", 1))
-    expect(r[2]).toMatchObject({ thisYear: 3, current: true, finished: false, gap: null })
-    expect(r[3]).toMatchObject({ thisYear: null, runningThisYear: null, finished: false, current: false, gap: null })
+    expect(r[2]).toMatchObject({
+      thisYear: 3,
+      current: true,
+      finished: false,
+      gap: null,
+    })
+    expect(r[3]).toMatchObject({
+      thisYear: null,
+      runningThisYear: null,
+      finished: false,
+      current: false,
+      gap: null,
+    })
     expect(r[1].finished).toBe(true)
   })
   it("has no current month and every month finished for an earlier year", () => {
@@ -81,7 +105,11 @@ describe("currentMonthNote", () => {
     expect(currentMonthNote(rows, THIS, 1)).toBe("December so far: $12,000. Last December brought $84,000 in all.")
   })
   it("uses the fiscal calendar's month names", () => {
-    const p = makePacing({ startMonth: 7, lastYear: months12(1), thisYear: [1, 1, 1, 1, 1, 500] })
+    const p = makePacing({
+      startMonth: 7,
+      lastYear: months12(1),
+      thisYear: [1, 1, 1, 1, 1, 500],
+    })
     const period = resolvePeriod("this", "2026-12-03", 7)
     // July start: index 5 is December
     expect(currentMonthNote(monthRows(p, period), period, 7)).toBe(
@@ -89,7 +117,9 @@ describe("currentMonthNote", () => {
     )
   })
   it("is null for an earlier year or when the month is finished", () => {
-    expect(currentMonthNote(monthRows(makePacing({ lastYear, thisYear, fiscalYear: 2025 }), EARLIER), EARLIER, 1)).toBeNull()
+    expect(
+      currentMonthNote(monthRows(makePacing({ lastYear, thisYear, fiscalYear: 2025 }), EARLIER), EARLIER, 1)
+    ).toBeNull()
     const done = resolvePeriod("this", "2026-12-31", 1)
     expect(currentMonthNote(monthRows(makePacing({ lastYear, thisYear }), done), done, 1)).toBeNull()
   })
@@ -135,10 +165,22 @@ describe("legendEntries", () => {
 
 describe("endLabels", () => {
   it("this year: the two finished years", () => {
-    const tp = makeTrendsPacing({ lastYear: months12(455000 / 12), twoYearsAgo: months12(388000 / 12), thisYear })
+    const tp = makeTrendsPacing({
+      lastYear: months12(455000 / 12),
+      twoYearsAgo: months12(388000 / 12),
+      thisYear,
+    })
     expect(endLabels(tp, THIS)).toEqual([
-      { key: "lastYear", text: "2025 · $455k", value: tp.pacing.years[1].total },
-      { key: "twoYearsAgo", text: "2024 · $388k", value: tp.pacing.years[0].total },
+      {
+        key: "lastYear",
+        text: "2025 · $455k",
+        value: tp.pacing.years[1].total,
+      },
+      {
+        key: "twoYearsAgo",
+        text: "2024 · $388k",
+        value: tp.pacing.years[0].total,
+      },
     ])
   })
   it("an earlier year: all three are finished", () => {
@@ -253,7 +295,11 @@ describe("keyNumberRows", () => {
     const p = makePacing({ thisYear: [1] })
     p.metrics.giftsPerDonor = compareMetric(2.4, 2.3)
     p.metrics.donors = compareMetric(1000, 1234)
-    const r = keyNumberRows({ pacing: p, newDonors: null, monthlyGivers: null })
+    const r = keyNumberRows({
+      pacing: p,
+      newDonors: null,
+      monthlyGivers: null,
+    })
     expect(r.find((x) => x.key === "giftsPerDonor")?.change).toBe("+0.1")
     expect(r.find((x) => x.key === "donors")?.change).toBe("−234")
   })
@@ -265,7 +311,11 @@ describe("keyNumberRows", () => {
     const p = makePacing({ thisYear: [1] })
     p.metrics.donors = compareMetric(10, 0)
     p.metrics.medianGift = compareMetric(10, 0)
-    const r = keyNumberRows({ pacing: p, newDonors: null, monthlyGivers: null })
+    const r = keyNumberRows({
+      pacing: p,
+      newDonors: null,
+      monthlyGivers: null,
+    })
     expect(r.find((x) => x.key === "donors")?.change).toBe("—")
     expect(r.find((x) => x.key === "medianGift")?.change).toBe("—")
   })
@@ -285,7 +335,12 @@ describe("monthlyGiversCaption / keyNumbersSubheading", () => {
 })
 
 describe("fundRows", () => {
-  const f = (n: number, total: number, gifts = 1) => ({ fundId: `f${n}`, name: `Fund ${n}`, total, gifts })
+  const f = (n: number, total: number, gifts = 1) => ({
+    fundId: `f${n}`,
+    name: `Fund ${n}`,
+    total,
+    gifts,
+  })
 
   it("shows the six largest, then everything else, then no fund", () => {
     const out = fundRows([
@@ -333,5 +388,79 @@ describe("fundRows", () => {
   })
   it("returns nothing for nothing", () => {
     expect(fundRows([])).toEqual([])
+  })
+})
+
+describe("runningTip / monthTip", () => {
+  const rows = monthRows(makePacing({ lastYear, thisYear }), THIS)
+  const march = rows[2] // finished, gap -5? 25 vs 30
+  const dec = rows[11] // current, unfinished
+  const PAST = EARLIER
+
+  it("running tip for a finished month", () => {
+    const tip = runningTip(march, THIS, 1)
+    expect(tip.title).toBe("End of March")
+    expect(tip.lines.map((l) => l.label)).toEqual(["This year", THIS.labels.lastYear, THIS.labels.twoYearsAgo])
+    expect(tip.lines[0]).toEqual({
+      label: "This year",
+      value: "$60",
+      strong: true,
+    })
+    expect(tip.lines[1].strong).toBeUndefined()
+  })
+  it("running tip for the current month, and for a month to come", () => {
+    expect(runningTip(dec, THIS, 1).title).toBe("December so far")
+    const future: MonthRow = {
+      ...march,
+      finished: false,
+      current: false,
+      runningThisYear: null,
+    }
+    const tip = runningTip(future, THIS, 1)
+    expect(tip.title).toBe("March")
+    expect(tip.lines.map((l) => l.label)).toEqual([THIS.labels.lastYear, THIS.labels.twoYearsAgo])
+  })
+  it("running tip uses the year labels for a past year", () => {
+    const past = monthRows(makePacing({ lastYear, thisYear, fiscalYear: 2025 }), PAST)
+    expect(runningTip(past[2], PAST, 1).lines[0].label).toBe(PAST.labels.thisYear)
+  })
+  it("month tip for a finished month under, over and level", () => {
+    const under = monthTip({ ...march, thisYear: 25, lastYear: 35000 + 25, gap: -35000 }, THIS, 1)
+    expect(under.title).toBe("March")
+    expect(under.lines[0]).toEqual({
+      label: "This year",
+      value: "$25",
+      strong: true,
+    })
+    expect(under.lines[2]).toEqual({
+      label: "Change",
+      value: "$35,000 under last year",
+    })
+    expect(monthTip({ ...march, gap: 12000 }, THIS, 1).lines[2].value).toBe("$12,000 over last year")
+    expect(monthTip({ ...march, gap: 0 }, THIS, 1).lines[2].value).toBe("Same as last year")
+  })
+  it("month tip for the current month makes no over or under claim", () => {
+    const tip = monthTip(dec, THIS, 1)
+    expect(tip.title).toBe("December so far")
+    expect(tip.lines).toEqual([
+      { label: "This year", value: "$12,000", strong: true },
+      { label: "All of last December", value: "$84,000" },
+    ])
+  })
+  it("month tip for a month to come shows last year only, with a past year's label", () => {
+    const future: MonthRow = {
+      ...march,
+      finished: false,
+      current: false,
+      thisYear: null,
+      gap: null,
+    }
+    const tip = monthTip(future, PAST, 1)
+    expect(tip.title).toBe("March")
+    expect(tip.lines).toEqual([{ label: PAST.labels.lastYear, value: "$30" }])
+  })
+  it("a finished month with no this-year value shows no change line", () => {
+    const tip = monthTip({ ...march, thisYear: null, gap: null }, THIS, 1)
+    expect(tip.lines.map((l) => l.label)).toEqual([THIS.labels.lastYear])
   })
 })

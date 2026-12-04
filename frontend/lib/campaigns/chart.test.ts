@@ -307,3 +307,22 @@ describe("labels keep off the lines", () => {
     expect([label.anchor, label.x > steady.x, label.y > steady.y]).toEqual(["start", true, true])
   })
 })
+
+describe("a little ahead, on the narrow drawing", () => {
+  // Seen on the sample organisation: no room right of today for the steady label.
+  const days = [day("2026-11-05", 12000, 40), day("2026-11-20", 9000, 40), day("2026-12-03", 7955, 30)]
+  const over = { goal: 50000, today: "2026-12-04", name: "Year-End Appeal" }
+  for (const width of ["wide", "narrow"] as const) {
+    it(`${width}: the raised figure is above its dot and the steady figure below its own`, () => {
+      const m = chart(days, width, over)
+      assertSound(m)
+      const today = m.dots.find((d) => d.kind === "today")!
+      const steady = m.dots.find((d) => d.kind === "steady")!
+      const raised = m.labels.find((l) => l.text === "$28,955")!
+      const label = m.labels.find((l) => l.text.endsWith("steady pace"))!
+      expect(today.y).toBeLessThan(steady.y)
+      expect(raised.y).toBeLessThan(today.y)
+      expect(label.y).toBeGreaterThan(steady.y)
+    })
+  }
+})

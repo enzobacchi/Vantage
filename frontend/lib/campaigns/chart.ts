@@ -210,7 +210,8 @@ export function buildChart(input: {
   for (let i = 1; i < raisedPoints.length; i++) segments.push({ a: raisedPoints[i - 1], b: raisedPoints[i] })
   segments.push({ a: { x: xOf(0), y: yOf(0) }, b: { x: xOf(D), y: goalY } })
   if (forecastDot) segments.push({ a: todayDot, b: forecastDot })
-  if (running) segments.push({ a: { x: todayDot.x, y: goalY }, b: { x: todayDot.x, y: baseY } })
+  // The faint upright at today is left out: a label beside a dot never reaches it, and one moved
+  // under or over its dot to fit (below) may sit across it, where the halo keeps it readable.
 
   /**
    * Add a label beside its dot at the first of `spots` that fits inside the plot
@@ -233,12 +234,14 @@ export function buildChart(input: {
         .filter((spot) => away === 0 || spot.includes("-"))
         .map((spot) => {
           const anchor: Anchor = spot.startsWith("right") ? "start" : "end"
-          const x = dot.x + (anchor === "start" ? GAP : -GAP)
+          let x = dot.x + (anchor === "start" ? GAP : -GAP)
           const y = spot.endsWith("below")
             ? dot.y + h + 5 + away
             : spot.endsWith("above")
               ? dot.y - 9 - away
               : dot.y + 4
+          // No room on that side: once a line clear of the dot, slide the text over or under it to fit.
+          if (away > 0) x = fitX(x, text, bold, anchor)
           return { x, y, anchor, box: boxOf(x, y, text, bold, anchor) }
         })
     )

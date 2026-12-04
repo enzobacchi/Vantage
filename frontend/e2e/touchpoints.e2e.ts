@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
+import { BASE_URL, SAMPLE_ORG_NAME } from "./env"
 
 /**
  * Touchpoint logging through the real API route (the one the mobile app
@@ -13,7 +14,7 @@ const admin = createClient(
 )
 
 async function sampleDonor(name: string): Promise<{ id: string; org_id: string }> {
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
   const { data } = await admin.from("donors").select("id, org_id").eq("org_id", org.id).eq("display_name", name).limit(1).single()
   if (!data) throw new Error(`Donor ${name} not found`)
@@ -28,7 +29,7 @@ test.afterAll(async () => {
 test("a coffee is saved as a 50-point meeting with its organisation and author", async ({ page }) => {
   const donor = await sampleDonor("Vanessa Sorensen")
   const res = await page.request.post("/api/interactions", {
-    headers: { origin: "http://localhost:3000" },
+    headers: { origin: BASE_URL },
     data: { donor_id: donor.id, kind: "coffee", content: "e2e coffee" },
   })
   expect(res.status()).toBe(201)
@@ -41,7 +42,7 @@ test("a coffee is saved as a 50-point meeting with its organisation and author",
 test("an older client sending only a type still works and earns the matching points", async ({ page }) => {
   const donor = await sampleDonor("John Underhill")
   const res = await page.request.post("/api/interactions", {
-    headers: { origin: "http://localhost:3000" },
+    headers: { origin: BASE_URL },
     data: { donor_id: donor.id, type: "call", subject: "e2e call", content: "" },
   })
   expect(res.status()).toBe(201)
@@ -56,7 +57,7 @@ test("an unknown kind or type is refused", async ({ page }) => {
     { donor_id: donor.id, kind: "telepathy" },
     { donor_id: donor.id, type: "fax" },
   ]) {
-    const res = await page.request.post("/api/interactions", { headers: { origin: "http://localhost:3000" }, data })
+    const res = await page.request.post("/api/interactions", { headers: { origin: BASE_URL }, data })
     expect(res.status()).toBe(400)
   }
 })

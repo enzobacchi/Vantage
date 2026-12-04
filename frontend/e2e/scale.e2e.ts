@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /**
  * Correctness at 3,000 donors. The numbers the app shows must equal a direct
@@ -17,7 +18,7 @@ async function sampleOrgId(): Promise<string> {
   const { data, error } = await admin
     .from("organizations")
     .select("id")
-    .eq("name", "Sample Outreach (Local)")
+    .eq("name", SAMPLE_ORG_NAME)
     .single()
   if (error || !data) throw new Error("Sample org not seeded: run scripts/seed-sample-org.ts")
   return data.id as string

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /** Quick log in the browser: log from the header, see the meter move, undo. */
 
@@ -12,7 +13,7 @@ const admin = createClient(
 let donor: { id: string; org_id: string }
 
 test.beforeAll(async () => {
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
   const { data } = await admin
     .from("donors")

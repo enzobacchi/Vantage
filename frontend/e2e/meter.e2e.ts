@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js"
 import { logTouchpoint } from "@/lib/meter/log-touchpoint"
 import { bestYearlyGiving, suggestCapacity } from "@/lib/meter/rules"
 import { getDonorMeter, listMeterFills, listReadyToAsk, recordMeterAsk, setMeterCapacity } from "@/lib/meter/service"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /**
  * The meter service against the local database: Eric's whiteboard, end to end.
@@ -32,7 +33,7 @@ async function resetMeters() {
 }
 
 test.beforeAll(async () => {
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
   for (const name of ["Vanessa Sorensen", "John Underhill", "Matt Delgado"]) {
     const { data } = await admin.from("donors").select("id, org_id").eq("org_id", org.id).eq("display_name", name).order("total_lifetime_value", { ascending: false }).limit(1).single()

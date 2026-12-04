@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /**
  * Before/after screenshots for changes that must not move a single pixel
@@ -27,13 +28,16 @@ const admin = createClient(
   { auth: { persistSession: false } }
 )
 
-// Fixed ids and dates, so the fixture rows render identically on every run.
+// Fixed dates, so the fixture rows render identically on every run. The ids are fixed per
+// organisation (see pledgeIds), so worktrees testing different organisations never collide.
 const PLEDGES = [
-  { id: "00000000-0000-4000-8000-0000000000a1", status: "active", frequency: "monthly", amount: 100 },
-  { id: "00000000-0000-4000-8000-0000000000a2", status: "fulfilled", frequency: "annual", amount: 1200 },
-  { id: "00000000-0000-4000-8000-0000000000a3", status: "overdue", frequency: "quarterly", amount: 300 },
-  { id: "00000000-0000-4000-8000-0000000000a4", status: "cancelled", frequency: "one_time", amount: 500 },
+  { status: "active", frequency: "monthly", amount: 100 },
+  { status: "fulfilled", frequency: "annual", amount: 1200 },
+  { status: "overdue", frequency: "quarterly", amount: 300 },
+  { status: "cancelled", frequency: "one_time", amount: 500 },
 ]
+/** The organisation's id with its last group replaced: 0000000000a1 to a4. */
+const pledgeIds = (orgId: string) => PLEDGES.map((_, i) => `${orgId.slice(0, 24)}0000000000a${i + 1}`)
 const FIXED_AT = "2026-11-01T12:00:00Z"
 
 // The real route asks an AI model, so its words differ on every call.
@@ -45,10 +49,11 @@ const INSIGHTS = [
 ]
 
 let donorId = ""
+let orgId = ""
 let fixedNow = new Date()
 
 async function removeFixtures() {
-  await admin.from("pledges").delete().in("id", PLEDGES.map((p) => p.id))
+  if (orgId) await admin.from("pledges").delete().eq("org_id", orgId).in("id", pledgeIds(orgId))
   if (donorId) await admin.from("donor_meters").delete().eq("donor_id", donorId)
 }
 
@@ -69,8 +74,9 @@ test.beforeAll(async ({}, testInfo) => {
     throw new Error("No baseline yet: run once with --update-snapshots on the commit before your change")
   }
 
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
+  orgId = org.id
   await admin.from("org_features").upsert(
     ["quick_log", "touchpoint_meter", "giving_pacing"].map((feature_key) => ({ org_id: org.id, feature_key, enabled: true })),
     { onConflict: "org_id,feature_key" }
@@ -98,8 +104,9 @@ test.beforeAll(async ({}, testInfo) => {
   })
   if (meter.error) throw new Error(meter.error.message)
   const pledges = await admin.from("pledges").insert(
-    PLEDGES.map((p) => ({
+    PLEDGES.map((p, i) => ({
       ...p,
+      id: pledgeIds(org.id)[i],
       org_id: org.id,
       donor_id: donorId,
       start_date: "2026-01-15",

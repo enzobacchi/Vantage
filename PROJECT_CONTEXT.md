@@ -150,15 +150,34 @@ Verified absent from the codebase. Not current stack — do not describe these a
 - [x] Share the menu, account and feedback code that is duplicated between sidebar and header (`frontend/components/app-shell.tsx`; see `CLAUDE.md` → Architecture → App shell. Also made Notifications, the search box and Pipeline donor names navigate from every page, and made the search box find donors by typed name)
 - [x] v2 tokens, fonts, menu and capture bar behind the switch (the frame only: existing screens keep their v1 layouts inside it; Campaigns, Grants and Mailings stay out of the menu until built; no menu badges, phone bottom bar, sentence or voice capture yet. See `CLAUDE.md` → Experience v2 for how it is scoped and how to turn it on for an organisation)
 - [x] v2 Home (2026-12-02; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/home.md`)
-- [ ] v2 Home: add the setup checklist before turning `experience_v2` on for a brand-new organisation
+- [ ] v2 Home: add the setup checklist before turning `experience_v2` on for a brand-new organisation (slice 16)
 - [x] v2 donor profile (2026-12-03; merged and deployed that day, PR #34; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donor-profile.md`)
 - [x] v2 donors list (2026-12-03; merged and deployed that day, PR #36; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donors.md`)
 - [x] v2 Major gifts (2026-12-03, PR #39; ready to ask, getting close, out of touch, asks in motion, portfolios; replaces the drag board for v2 organisations only. Migration `20261204000000_major_gifts` was applied to production by hand on 2026-12-03, with no migration-history entry. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/major-gifts.md`)
-- [ ] Giving inbox: review and approve arrived gifts with suggested tags and duplicate checks (needs a schema change). Found 2026-12-03: neither v2 organisation (Demo Ministry, SALT) has QuickBooks connected, and Stripe and Give Lively arrivals are not built, so the inbox would open empty; decide first where gifts will arrive from
-- [ ] Campaign goals (see `docs/plans/2026-11-campaign-goal-view.md`), grants, drafted thank-yous with approval
-- [ ] Sentence and voice capture of touchpoints (blocked on the Permissions-Policy conflict in 3.1)
-- [ ] Gifts arriving directly from Stripe and Give Lively; Gmail emails kept as touchpoints
-- [ ] v2 on the remaining screens and in the mobile app; then remove v1
+
+The rest was scoped against the design canvas on 2026-12-03 and split into slices planned side by side (rules for working on several at once: `CLAUDE.md` → Experience v2 → "Several slices at once"). One line per slice; tick your own line and leave the others as they are:
+
+- [ ] Slice 7 — Giving: the v2 Giving screen with All gifts and Trends, and Log a gift
+- [ ] Slice 8 — Donors on a map: List / Map toggle on the donors list, Plan a trip
+- [ ] Slice 9 — Campaigns: goals, dates and pace (needs a schema change; earlier proposal in `docs/plans/2026-11-campaign-goal-view.md`)
+- [ ] Slice 10 — Grants: grants, what is due, money received, documents (new tables; file storage)
+- [ ] Slice 11 — Mailings: thank-yous Scout drafts for approval, year-end statements, appeals (first v2 screen that calls an AI model)
+- [ ] Slice 12 — Reports: ask a question, saved and shared reports
+- [ ] Slice 13 — Connections screen
+- [ ] Slice 13 — Settings pages in v2
+- [ ] Slice 14 — Sentence capture: one note becomes several touchpoints to review
+- [ ] Slice 14 — Voice capture (blocked on the Permissions-Policy conflict in 3.1)
+- [ ] Slice 14 — Scout's chat window in v2 (Lora and the marigold dot; no gradient or sparkle)
+- [ ] Slice 15 — Phone layout: bottom bar, and the built screens at phone width
+- [ ] Slice 16 — v2 Tasks screen
+
+Not started, in this order:
+
+- [ ] Giving inbox ("Arrived" tab): review and approve arrived gifts with suggested tags and duplicate checks (needs a schema change; sits on slice 7's Giving screen; waits until a design partner has gifts arriving, since on 2026-12-03 neither Demo Ministry nor SALT had QuickBooks connected)
+- [ ] Gifts arriving directly from Stripe, Give Lively and Givebutter; Gmail emails kept as touchpoints
+- [ ] Menu badges ("1 ready", "12 new")
+- [ ] v2 in the mobile app
+- [ ] Turn v2 on for everyone and for new sign-ups (owner's call), then remove v1
 
 ### 3.3 Accepted risks — do not "fix"
 

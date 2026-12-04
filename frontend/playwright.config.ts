@@ -1,11 +1,15 @@
 import { defineConfig } from "@playwright/test"
 import { config } from "dotenv"
 
+import { BASE_URL } from "./e2e/env"
+
 // Browser tests run against the LOCAL stack only: `supabase start`, then
 // `npx tsx scripts/seed-sample-org.ts`, then `npm run test:e2e`.
+// Per worktree: E2E_BASE_URL (the port it is served on) and E2E_ORG_NAME (see e2e/env.ts).
 config({ path: ".env.local", quiet: true })
 
-const baseURL = "http://localhost:3000"
+const baseURL = BASE_URL
+const port = new URL(baseURL).port || "3000"
 
 export default defineConfig({
   testDir: "./e2e",
@@ -34,7 +38,7 @@ export default defineConfig({
   },
   globalSetup: "./e2e/global-setup.ts",
   webServer: {
-    command: "npm run dev",
+    command: port === "3000" ? "npm run dev" : `npx next dev -p ${port}`,
     url: `${baseURL}/login`,
     reuseExistingServer: true,
     timeout: 120_000,

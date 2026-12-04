@@ -1,0 +1,31 @@
+/** What the trip panel remembers for the browser tab. Pure: reading and writing storage is the caller's job. */
+
+import { AT_LEAST_CHOICES, WITHIN_CHOICES } from "./types"
+import type { TripState } from "./types"
+
+export const TRIP_STATE_KEY = "vantage:v2:donor-map-trip"
+
+export const DEFAULT_TRIP_STATE: TripState = { where: "", within: 25, atLeast: 1000 }
+
+const MAX_WHERE = 120
+
+export function parseTripState(raw: string | null): TripState {
+  if (raw === null) return { ...DEFAULT_TRIP_STATE }
+  let data: unknown
+  try {
+    data = JSON.parse(raw)
+  } catch {
+    return { ...DEFAULT_TRIP_STATE }
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data)) return { ...DEFAULT_TRIP_STATE }
+  const o = data as Record<string, unknown>
+  return {
+    where: typeof o.where === "string" ? o.where.slice(0, MAX_WHERE) : DEFAULT_TRIP_STATE.where,
+    within: WITHIN_CHOICES.find((w) => w === o.within) ?? DEFAULT_TRIP_STATE.within,
+    atLeast: AT_LEAST_CHOICES.find((a) => a === o.atLeast) ?? DEFAULT_TRIP_STATE.atLeast,
+  }
+}
+
+export function serialiseTripState(s: TripState): string {
+  return JSON.stringify(s)
+}

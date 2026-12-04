@@ -49,7 +49,6 @@ interface TripPanelProps {
 export function TripPanel(props: TripPanelProps) {
   const { fields, onFieldsChange, onPlan, status, trip, people, today, meterOn, selectedId, onSelect, onRetry } = props
   const uid = React.useId()
-  const headingId = `${uid}-heading`
   const whereId = `${uid}-where`
   const helpId = `${uid}-help`
   const errorId = `${uid}-error`
@@ -168,16 +167,9 @@ export function TripPanel(props: TripPanelProps) {
   }
 
   return (
-    <section
-      aria-labelledby={headingId}
-      data-testid="trip-panel"
-      // From 1024px the panel is exactly as tall as the map column beside it and its stops scroll inside it,
-      // so the page never scrolls past the map (its wrapper in donor-map-v2.tsx is `lg:relative`).
-      className="flex min-w-0 flex-col gap-5 rounded-[20px] border border-border p-6 lg:absolute lg:inset-0 lg:overflow-y-auto lg:overscroll-contain"
-    >
-      <h2 id={headingId} className="m-0 text-xl/7 font-bold">
-        Plan a trip
-      </h2>
+    // The "Plan a trip" tab of the panel beside the map (map-panel.tsx owns the box, the tab label and the
+    // scrolling).
+    <div data-testid="trip-panel" className="flex min-w-0 flex-col gap-5">
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field id={whereId} label="Where">
           <input
@@ -261,6 +253,6 @@ export function TripPanel(props: TripPanelProps) {
         </div>
       )}
       {result}
-    </section>
+    </div>
   )
 }

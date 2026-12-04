@@ -2,12 +2,16 @@
 
 import { z } from "zod"
 
+import { getOrgAssignees } from "@/app/actions/team"
 import { getCurrentUserOrg } from "@/lib/auth"
 import { centreOf, milesBetween, parseLatLng } from "@/lib/donor-map/geo"
 import { drivingTimes, findPlace } from "@/lib/donor-map/mapbox"
 import { legMiles, legSeconds, nearestNeighbourOrder, shortestOrder } from "@/lib/donor-map/order"
 import { loadMapPeople, loadYearTotals } from "@/lib/donor-map/service"
 import { pickStops } from "@/lib/donor-map/trip"
+import { loadFirstGifts, loadMonthlyStopped } from "@/lib/donors-list/service"
+import { standOf, toStandContext } from "@/lib/donors-list/stand"
+import type { IndexRow, OwnerOption } from "@/lib/donors-list/types"
 import {
   AT_LEAST_CHOICES,
   WITHIN_CHOICES,
@@ -31,7 +35,10 @@ import { createAdminClient } from "@/lib/supabase/admin"
  * giving at least (one of `AT_LEAST_CHOICES`). Every read in
  * lib/donor-map/service.ts filters by the session's organisation. Every
  * action refuses unless `experience_v2` is on for the organisation, and the
- * organisation check happens before any request to Mapbox. Nothing here
+ * organisation check happens before any request to Mapbox. The map's "Where
+ * they stand" labels and team list come from the donors list's own org-scoped
+ * reads (`loadFirstGifts`, `loadMonthlyStopped`, `getOrgAssignees`; team
+ * members as user id and name only), so the two pages agree. Nothing here
  * writes (meters are read through `listMeterFills`, never `getDonorMeter`,
  * which creates a meter row). Nothing here throws to the browser. A trip
  * carries donor ids and numbers only, never names, addresses or emails.
@@ -73,6 +80,42 @@ export async function getDonorMapV2(input: { timeZone?: string }): Promise<Donor
     const { admin, orgId, features } = ctx
     const { timeZone, today } = todayIn(input?.timeZone)
     const { total, people, notOnMap } = await loadMapPeople(admin, orgId, { meterOn: features.touchpoint_meter })
+
+    // "Where they stand" and "Looks after them" for Show me. Each failure hides only its own filter.
+    const rows: IndexRow[] = people.map((p) => ({
+      id: p.id,
+      name: p.name,
+      donorType: "individual",
+      city: p.city,
+      state: p.state,
+      lastGiftDate: p.lastGiftDate,
+      lastGiftAmount: p.lastGiftAmount,
+      assignedTo: p.assignedTo,
+    }))
+    const [firstGifts, monthlyStopped, team] = await Promise.allSettled([
+      loadFirstGifts(admin, orgId, today),
+      loadMonthlyStopped(admin, orgId, rows, today),
+      getOrgAssignees(),
+    ])
+    let standKnown = false
+    if (firstGifts.status === "fulfilled" && monthlyStopped.status === "fulfilled") {
+      const standCtx = toStandContext(today, { firstGifts: firstGifts.value, monthlyStopped: monthlyStopped.value, meters: null })
+      rows.forEach((row, i) => {
+        people[i].stand = standOf(row, standCtx)
+      })
+      standKnown = true
+    } else {
+      if (firstGifts.status === "rejected") console.error(`${LOG} first gifts failed`, firstGifts.reason)
+      if (monthlyStopped.status === "rejected") console.error(`${LOG} monthly stopped failed`, monthlyStopped.reason)
+    }
+    let owners: OwnerOption[] | null = null
+    // The signed-in user is always on the team, so an empty list means the read failed (it returns [] on error).
+    if (team.status === "fulfilled" && team.value.length > 0) {
+      owners = team.value.map((m) => ({ userId: m.user_id, name: m.name }))
+    } else {
+      console.error(`${LOG} team failed`, team.status === "rejected" ? team.reason : "no members returned")
+    }
+
     return {
       ok: true,
       data: {
@@ -83,6 +126,8 @@ export async function getDonorMapV2(input: { timeZone?: string }): Promise<Donor
         total,
         people,
         notOnMap,
+        standKnown,
+        owners,
       },
     }
   } catch (e) {

@@ -174,7 +174,20 @@ describe("loadMapPeople: what leaves", () => {
     ])
     const out = await loadMapPeople(f.admin, ORG, { meterOn: false })
     expect(Object.keys(out.people[0]).sort()).toEqual(
-      ["id", "name", "city", "state", "lat", "lng", "lastGiftDate", "lastGiftAmount", "lifetimeGiving", "meter"].sort()
+      [
+        "id",
+        "name",
+        "city",
+        "state",
+        "lat",
+        "lng",
+        "lastGiftDate",
+        "lastGiftAmount",
+        "lifetimeGiving",
+        "meter",
+        "assignedTo",
+        "stand",
+      ].sort()
     )
     expect(out.people[0]).toMatchObject({ city: "Orlando", state: "FL" })
   })

@@ -15,6 +15,7 @@ import {
 } from "@/lib/donor-map/format"
 import { milesBetween } from "@/lib/donor-map/geo"
 import { loadMapPeople } from "@/lib/donor-map/service"
+import { showMeCountLine } from "@/lib/donor-map/show-me"
 import { MAX_STOPS, type AtLeast, type LatLng, type Within } from "@/lib/donor-map/types"
 import { money } from "@/lib/donor-profile/format"
 import { lastGiftCell, meterText, peopleCount } from "@/lib/donors-list/format"
@@ -55,7 +56,12 @@ import { admin, assertLocalStack, ensureReviewDir, main, reviewShot, sampleOrgId
  *
  * Planned trips: the server allows 30 per user per five minutes, and changing "Within"
  * or "Giving at least" with a trip on screen plans again. Each test notes its count;
- * the suite plans 23 in all (1+0+0+1+3+4+1+1+1+1+1+1+1+0+2+0+1+1+1+0+0+2).
+ * the suite plans 25 in all (1+0+0+1+3+4+1+1+1+1+1+1+1+0+2+0+1+1+1+0+0+2 = 23 before Show
+ * me, and 1+0+0+1+0+0 = 2 in it).
+ *
+ * Show me: exact counts are asserted only for words this suite controls ("Zz8 …", "Linton"),
+ * so the sample organisation's own people never change them; with everyone shown, only the
+ * agreement between the count line, the legend and the dots is asserted.
  *
  * Dates: the server works out "today" in the browser's time zone, and the browser
  * runs on this machine, so the fixtures are built from this machine's local date
@@ -986,6 +992,8 @@ test("Open profile then Back: the fields are restored and the same trip is on sc
   await card(page).getByTestId("map-card-open").click()
   await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("big")}$`))
   await expect(page.getByTestId("profile-v2")).toBeVisible()
+  // See the Show me Back test: a profile server action finishing after Back puts the profile back.
+  await actionsSettled(page)
 
   await page.goBack()
   await expect(page.getByTestId("map-count")).toBeVisible()
@@ -1140,6 +1148,8 @@ test("the legend: four bands that add up to everyone placed; changed bands apply
   await openMap(page)
   test.skip(!(await mapReady(page)), "the legend sits on the map, which needs a Mapbox key")
   const placed = Number(await page.getByTestId("map-region").getAttribute("data-placed"))
+  await expect(page.getByTestId("map-legend-toggle")).toHaveAttribute("aria-expanded", "false")
+  await page.getByTestId("map-legend-toggle").click()
   await expect(page.getByTestId("map-legend-toggle")).toHaveAttribute("aria-expanded", "true")
   await expect(page.getByTestId("map-legend-band-0")).toContainText("Under $500")
   await expect(page.getByTestId("map-legend-band-3")).toContainText("$20,000 and up")
@@ -1166,6 +1176,7 @@ test("the legend: four bands that add up to everyone placed; changed bands apply
   await page.reload()
   await expect(page.getByTestId("map-count")).toBeVisible()
   await mapReady(page)
+  await page.getByTestId("map-legend-toggle").click()
   await expect(page.getByTestId("map-legend-band-0")).toContainText("Under $1")
 
   await page.getByTestId("map-legend-edit").click()
@@ -1175,15 +1186,17 @@ test("the legend: four bands that add up to everyone placed; changed bands apply
 })
 
 // Planned trips: 0.
-test("on a phone the legend starts folded to its title and opens", async ({ page }) => {
-  await openMap(page, 375)
-  test.skip(!(await mapReady(page)), "the legend sits on the map, which needs a Mapbox key")
-  const toggle = page.getByTestId("map-legend-toggle")
-  await expect(toggle).toHaveAttribute("aria-expanded", "false")
-  await expect(page.getByTestId("map-legend-band-0")).toBeHidden()
-  await toggle.click()
-  await expect(toggle).toHaveAttribute("aria-expanded", "true")
-  await expect(page.getByTestId("map-legend-band-0")).toBeVisible()
+test("at every width the legend starts folded to its title and opens when pressed", async ({ page }) => {
+  for (const width of [375, 1440]) {
+    await openMap(page, width)
+    test.skip(!(await mapReady(page)), "the legend sits on the map, which needs a Mapbox key")
+    const toggle = page.getByTestId("map-legend-toggle")
+    await expect(toggle).toHaveAttribute("aria-expanded", "false")
+    await expect(page.getByTestId("map-legend-band-0")).toBeHidden()
+    await toggle.click()
+    await expect(toggle).toHaveAttribute("aria-expanded", "true")
+    await expect(page.getByTestId("map-legend-band-0")).toBeVisible()
+  }
 })
 
 /* ───────── 23. The panel beside the map ───────── */
@@ -1196,14 +1209,16 @@ test("from 1024px the trip panel is as tall as the map and its stops scroll insi
   await plan(page, "B", { within: 10, atLeast: "recent" })
   await expect(stopRows(page)).toHaveCount(MAX_STOPS)
   const box = await page.evaluate(() => {
-    const panel = document.querySelector('[data-testid="trip-panel"]') as HTMLElement
+    // The panel's box (with its tabs) sits beside the map; the open tab's content is what scrolls.
+    const panel = document.querySelector('[data-testid="map-panel"]') as HTMLElement
+    const content = document.querySelector('[data-testid="map-panel-content-trip"]') as HTMLElement
     const map = document.querySelector('[data-testid="map-box"]') as HTMLElement
     const p = panel.getBoundingClientRect()
     const m = map.getBoundingClientRect()
     return {
       panelTop: p.top,
       mapTop: m.top,
-      panelScrolls: panel.scrollHeight > panel.clientHeight,
+      panelScrolls: content.scrollHeight > content.clientHeight,
       pageScroll: document.scrollingElement!.scrollHeight - window.innerHeight,
       mapBottom: m.bottom,
     }
@@ -1215,7 +1230,305 @@ test("from 1024px the trip panel is as tall as the map and its stops scroll insi
   expect(box.pageScroll).toBeLessThan(120)
 })
 
-/* ───────── 24. Screenshots for a human to look at (not assertions) ───────── */
+/* ───────── 24. Show me ───────── */
+
+const tab = (page: Page, which: "show" | "trip") => page.getByTestId(`map-panel-tab-${which}`)
+const showQ = (page: Page) => page.getByTestId("show-me-q")
+const showCount = (page: Page) => page.getByTestId("show-me-count")
+const showRows = (page: Page) => page.locator('[data-testid="show-me-list"] > li')
+const showRow = (page: Page, key: string) => page.getByTestId(`show-me-row-${idOf(key)}`)
+const showName = (page: Page, key: string) => page.getByTestId(`show-me-name-${idOf(key)}`)
+const filtersButton = (page: Page) => page.getByTestId("show-me-filters")
+/** This suite's placed people: ten around C and thirteen around B. */
+const ZZ8_PLACED = FIXTURES.filter((f) => f.centre !== null).length
+
+async function openShowMe(page: Page, width = 1440) {
+  await openMap(page, width)
+  await tab(page, "show").click()
+  await expect(page.getByTestId("show-me-panel")).toBeVisible()
+}
+
+async function openFilters(page: Page) {
+  if ((await filtersButton(page).getAttribute("aria-expanded")) !== "true") await filtersButton(page).click()
+  await expect(filtersButton(page)).toHaveAttribute("aria-expanded", "true")
+}
+
+/** The number at the start of the count line. */
+async function shownNumber(page: Page): Promise<number> {
+  const text = (await showCount(page).textContent()) ?? ""
+  const m = /^([\d,]+)/.exec(text)
+  if (!m) throw new Error(`No number in "${text}"`)
+  return Number(m[1].replace(/,/g, ""))
+}
+
+/**
+ * The count line, the legend's four counts and the dots drawn on the map all come from one list:
+ * with no trip and nobody selected, dots on the layer plus Ready pins are exactly the people kept.
+ */
+async function expectAgreement(page: Page, ready: boolean) {
+  await expect(async () => {
+    const n = await shownNumber(page)
+    const region = page.getByTestId("map-region")
+    const drawn =
+      Number(await region.getAttribute("data-on-layer")) + Number(await region.getAttribute("data-ready-pins"))
+    expect(drawn).toBe(n)
+    if (ready) expect((await bandCounts(page)).reduce((a, b) => a + b, 0)).toBe(n)
+    if (n > 0) expect(await showRows(page).count()).toBe(Math.min(n, 50))
+  }).toPass({ timeout: 10_000 })
+}
+
+/** Waits until no POST (server action) has been in flight for a full second. */
+async function actionsSettled(page: Page) {
+  let pending = 0
+  let quietSince = Date.now()
+  const start = (r: { method(): string }) => {
+    if (r.method() === "POST") pending++
+  }
+  const end = (r: { method(): string }) => {
+    if (r.method() !== "POST") return
+    // One that started before listening ends without having been counted: never below zero.
+    pending = Math.max(0, pending - 1)
+    quietSince = Date.now()
+  }
+  page.on("request", start)
+  page.on("requestfinished", end)
+  page.on("requestfailed", end)
+  try {
+    await expect.poll(() => pending === 0 && Date.now() - quietSince >= 1_000, { timeout: 20_000 }).toBe(true)
+  } finally {
+    page.off("request", start)
+    page.off("requestfinished", end)
+    page.off("requestfailed", end)
+  }
+}
+
+/** Every row on screen contains the text. */
+async function everyRowSays(page: Page, text: string) {
+  const texts = await showRows(page).allTextContents()
+  expect(texts.length).toBeGreaterThan(0)
+  for (const t of texts) expect(t).toContain(text)
+}
+
+// Planned trips: 1.
+test("the panel has two tabs: Plan a trip opens first, arrow keys move between them, a trip stays while Show me is open", async ({
+  page,
+}) => {
+  await openMap(page)
+  const list = page.getByRole("tablist", { name: "Map tools" })
+  await expect(list).toBeVisible()
+  await expect(list.getByRole("tab")).toHaveText(["Show me", "Plan a trip"])
+  await expect(tab(page, "trip")).toHaveAttribute("aria-selected", "true")
+  await expect(tab(page, "show")).toHaveAttribute("aria-selected", "false")
+  await expect(page.getByRole("tabpanel", { name: "Plan a trip" })).toBeVisible()
+  await expect(page.getByTestId("show-me-panel")).toBeHidden()
+
+  await tab(page, "trip").focus()
+  await page.keyboard.press("ArrowLeft")
+  await expect(tab(page, "show")).toBeFocused()
+  await expect(tab(page, "show")).toHaveAttribute("aria-selected", "true")
+  await expect(page.getByRole("tabpanel", { name: "Show me" })).toBeVisible()
+  await expect(whereInput(page)).toBeHidden()
+  await page.keyboard.press("ArrowRight")
+  await expect(tab(page, "trip")).toHaveAttribute("aria-selected", "true")
+
+  await plan(page, "C", { within: 50 })
+  const want = expectedTrip("C", 50, 1000, true)
+  await tab(page, "show").click()
+  await expect(page.getByTestId("show-me-trip-note")).toHaveText(
+    "The trip's numbered stops stay on the map whatever is chosen here."
+  )
+  await tab(page, "trip").click()
+  await expect(whereInput(page)).toHaveValue(centreText("C"))
+  await expectStops(page, want.stops)
+})
+
+// Planned trips: 0.
+test("Show me: a name finds the person; picking them selects them, opens their card and brings their pin into view", async ({
+  page,
+}) => {
+  await openShowMe(page)
+  const placed = Number(await page.getByTestId("map-region").getAttribute("data-placed"))
+  await expect(showCount(page)).toHaveText(showMeCountLine(placed, placed, false))
+  await expect(filtersButton(page)).toHaveAttribute("aria-expanded", "false")
+  await expect(filtersButton(page)).toHaveText("Filters")
+
+  await showQ(page).fill(`${PREFIX} Bea`)
+  await expect(showCount(page)).toHaveText(showMeCountLine(1, placed, true))
+  await expect(showRows(page)).toHaveCount(1)
+  await expect(showRow(page, "big")).toContainText(nameOf("big"))
+  await expect(showRow(page, "big")).toContainText("Bismarck, ND")
+
+  await showName(page, "big").click()
+  await expect(showName(page, "big")).toHaveAttribute("aria-pressed", "true")
+  await expect(card(page)).toBeVisible()
+  await expect(card(page).getByTestId("map-card-name")).toHaveText(nameOf("big"))
+  if (await mapReady(page)) {
+    // The map moves to the person: their pin ends up inside the map's box.
+    await expect(async () => {
+      const p = await pin(page, "big").boundingBox()
+      const m = await page.getByTestId("map-box").boundingBox()
+      expect(p && m).toBeTruthy()
+      expect(p!.x).toBeGreaterThanOrEqual(m!.x)
+      expect(p!.x + p!.width).toBeLessThanOrEqual(m!.x + m!.width)
+      expect(p!.y).toBeGreaterThanOrEqual(m!.y)
+      expect(p!.y + p!.height).toBeLessThanOrEqual(m!.y + m!.height)
+    }).toPass({ timeout: 15_000 })
+    await expect(pin(page, "big")).toHaveAttribute("data-selected", "true")
+  }
+
+  // Pressing the selected name again clears the selection.
+  await showName(page, "big").click()
+  await expect(showName(page, "big")).toHaveAttribute("aria-pressed", "false")
+  await expect(card(page)).toHaveCount(0)
+
+  // A town finds everyone placed there.
+  await showQ(page).fill("Linton")
+  const linton = FIXTURES.filter((f) => f.centre === "B").length
+  await expect(showCount(page)).toHaveText(showMeCountLine(linton, placed, true))
+  await everyRowSays(page, "Linton, ND")
+})
+
+// Planned trips: 0.
+test("Show me filters: each narrows, and the count line, the legend and the dots on the map always agree", async ({
+  page,
+}) => {
+  await openShowMe(page)
+  const ready = await mapReady(page)
+  const placed = Number(await page.getByTestId("map-region").getAttribute("data-placed"))
+  await expectAgreement(page, ready)
+
+  await showQ(page).fill(PREFIX)
+  await expect(showCount(page)).toHaveText(showMeCountLine(ZZ8_PLACED, placed, true))
+  await expectAgreement(page, ready)
+
+  // Where they stand: no gift ever, and nothing for over two years.
+  await openFilters(page)
+  await page.getByTestId("show-me-stand-none").click()
+  await expect(page.getByTestId("show-me-stand-none")).toHaveAttribute("aria-pressed", "true")
+  await expect(filtersButton(page)).toHaveText("Filters · 1")
+  await expect(showRow(page, "none")).toBeVisible()
+  await expect(showRow(page, "big")).toHaveCount(0)
+  await everyRowSays(page, "No gifts yet")
+  await expectAgreement(page, ready)
+  // Two choices in one filter add together.
+  await page.getByTestId("show-me-stand-quiet").click()
+  await expect(showRow(page, "none")).toBeVisible()
+  await expect(showRow(page, "old")).toBeVisible()
+  await expectAgreement(page, ready)
+  await page.getByTestId("show-me-stand-none").click()
+  await page.getByTestId("show-me-stand-quiet").click()
+  await expect(filtersButton(page)).toHaveText("Filters")
+
+  // Looks after them: nobody here is looked after, and the signed-in owner looks after none of them.
+  await page.getByTestId("show-me-owner").selectOption({ label: "No one" })
+  await expect(showCount(page)).toHaveText(showMeCountLine(ZZ8_PLACED, placed, true))
+  await page.getByTestId("show-me-owner").selectOption({ label: "You" })
+  await expect(showCount(page)).toHaveText(showMeCountLine(0, placed, true))
+  await expect(page.getByTestId("show-me-none")).toContainText("No one on the map matches.")
+  await expect(page.getByTestId("show-me-none")).toContainText("Try fewer filters.")
+  await expect(page.getByTestId("show-me-list")).toHaveCount(0)
+  await expect(page.getByTestId("show-me-fit")).toHaveCount(0)
+  await expectAgreement(page, ready)
+  await page.getByTestId("show-me-owner").selectOption({ label: "Anyone" })
+
+  // Ready to ask: the one full meter.
+  await page.getByTestId("show-me-ready").click()
+  await expect(showCount(page)).toHaveText(showMeCountLine(1, placed, true))
+  await expect(showRow(page, "ready")).toBeVisible()
+  await expectAgreement(page, ready)
+  await page.getByTestId("show-me-ready").click()
+
+  // Lifetime giving, with the words cleared: every row is in the band chosen.
+  await showQ(page).fill("")
+  await page.getByTestId("show-me-band-0").click()
+  const inBand = await shownNumber(page)
+  expect(inBand).toBeGreaterThan(0)
+  expect(inBand).toBeLessThanOrEqual(placed)
+  for (const band of await showRows(page).evaluateAll((els) => els.map((e) => e.getAttribute("data-band"))))
+    expect(band).toBe("0")
+  await expectAgreement(page, ready)
+
+  // Clear puts everyone back.
+  await page.getByTestId("show-me-clear").click()
+  await expect(showCount(page)).toHaveText(showMeCountLine(placed, placed, false))
+  await expect(showQ(page)).toHaveValue("")
+  await expect(filtersButton(page)).toHaveText("Filters")
+  await expect(page.getByTestId("show-me-clear")).toHaveCount(0)
+  await expectAgreement(page, ready)
+})
+
+// Planned trips: 1.
+test("Show me and a trip are separate: the trip's stops stay on the map whatever Show me keeps", async ({ page }) => {
+  await openMap(page)
+  const ready = await mapReady(page)
+  await plan(page, "C", { within: 50 })
+  const want = expectedTrip("C", 50, 1000, true)
+  await expectStops(page, want.stops)
+
+  await tab(page, "show").click()
+  // Only the people around B: none of the trip's stops.
+  await showQ(page).fill("Linton")
+  await expect(showRow(page, "big")).toHaveCount(0)
+  await expect(page.getByTestId("show-me-trip-note")).toBeVisible()
+  if (ready) await expect(page.locator("[data-testid^='map-pin-'][data-stop]")).toHaveCount(want.stops.length)
+
+  await tab(page, "trip").click()
+  await expectStops(page, want.stops)
+})
+
+// Planned trips: 0 (Open profile with no trip on screen: Back restores the panel and plans nothing).
+test("Show me: Open profile then Back brings the tab and its words back; a fresh visit opens on Plan a trip", async ({
+  page,
+}) => {
+  await openShowMe(page)
+  await showQ(page).fill(`${PREFIX} Bea`)
+  await showName(page, "big").click()
+  await card(page).getByTestId("map-card-open").click()
+  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("big")}$`))
+  await expect(page.getByTestId("profile-v2")).toBeVisible()
+  // The profile loads its sections with server actions. One still running when Back is pressed finishes
+  // afterwards and puts the profile back (seen in traces: map, then the profile again). Wait for them.
+  await actionsSettled(page)
+
+  await page.goBack()
+  await expect(page.getByTestId("map-count")).toBeVisible()
+  await expect(tab(page, "show")).toHaveAttribute("aria-selected", "true")
+  await expect(showQ(page)).toHaveValue(`${PREFIX} Bea`)
+  await expect(showRows(page)).toHaveCount(1)
+
+  await page.goto(MAP_URL)
+  await expect(page.getByTestId("map-count")).toBeVisible()
+  await expect(tab(page, "trip")).toHaveAttribute("aria-selected", "true")
+  await tab(page, "show").click()
+  await expect(showQ(page)).toHaveValue("")
+})
+
+// Planned trips: 0.
+test("Show me on a phone: no sideways scroll, and picking a person scrolls the map into view with their card", async ({
+  page,
+}) => {
+  await openShowMe(page, 375)
+  await showQ(page).fill(PREFIX)
+  await openFilters(page)
+  await noSidewaysScroll(page, 375)
+  // Every control in the tab is at least 44px tall.
+  const short = await page
+    .getByTestId("show-me-panel")
+    .locator("button:visible, input:visible, select:visible")
+    .evaluateAll((els) => els.filter((e) => e.getBoundingClientRect().height < 44).map((e) => e.outerHTML.slice(0, 80)))
+  expect(short).toEqual([])
+
+  await showName(page, "big").click()
+  await expect(card(page)).toBeVisible()
+  await expect(async () => {
+    const m = await page.getByTestId("map-box").boundingBox()
+    expect(m).toBeTruthy()
+    expect(m!.y).toBeGreaterThanOrEqual(-2)
+    expect(m!.y).toBeLessThan(200)
+  }).toPass({ timeout: 10_000 })
+})
+
+/* ───────── 25. Screenshots for a human to look at (not assertions) ───────── */
 
 /** The page scrolls inside the app frame: make the window as tall as the content. */
 async function growToContent(page: Page, width: number) {

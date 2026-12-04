@@ -38,6 +38,15 @@ export interface MapCanvasProps {
   active: boolean
   /** Where the giving bands start; the dots follow them. */
   breaks: Breaks
+  /**
+   * The people Show me keeps (null: everyone). Only they get a dot or a Ready pin; trip stops and the selected
+   * person are always drawn (owner's decision, 2026-12-04: the filters and a trip are separate).
+   */
+  shown: ReadonlySet<string> | null
+  /** Each new `id` fits the map to these people ("Zoom to fit" in Show me). */
+  fit: { id: number; people: readonly MapPerson[] } | null
+  /** Each new `id` takes the map in close to this person (picked by name in Show me). */
+  closeIn: { id: number; personId: string } | null
   /** Drawn in the map's top-left corner, above the dashed-line pill. */
   legend?: React.ReactNode
   onSelect: (id: string | null) => void
@@ -47,7 +56,13 @@ interface Colours {
   ink3: string
 }
 
-type Move = { kind: "bounds"; bounds: Bounds; padding: number; maxZoom?: number } | { kind: "person"; id: string }
+/** `close`: a person found by name in Show me, so the map goes in to town level even when they are in view. */
+type Move =
+  | { kind: "bounds"; bounds: Bounds; padding: number; maxZoom?: number }
+  | { kind: "person"; id: string; close?: boolean }
+
+/** How far in a person found by name is shown: a town and its streets. */
+const CLOSE_ZOOM = 11
 /** Moves waiting for the map to load or be shown: a fit and a person are kept apart so neither overwrites the other. */
 type Pending = { bounds: Extract<Move, { kind: "bounds" }> | null; person: Extract<Move, { kind: "person" }> | null }
 
@@ -132,7 +147,19 @@ function Pin({ person, order, ready, selected, tripPlanned, fill, onSelect }: Pi
   )
 }
 
-export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, legend, onSelect }: MapCanvasProps) {
+export function MapCanvas({
+  people,
+  trip,
+  selectedId,
+  meterOn,
+  active,
+  breaks,
+  shown,
+  fit,
+  closeIn,
+  legend,
+  onSelect,
+}: MapCanvasProps) {
   const { resolvedTheme } = useTheme()
   const ramp: BandColours = BAND_COLOURS[resolvedTheme === "dark" ? "dark" : "light"]
   const mapRef = React.useRef<MapRef | null>(null)
@@ -197,10 +224,11 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
     const wide = window.innerWidth >= 768
     const inCard = wide && at.x < 380 && at.y > h - 420
     const inView = at.x >= 56 && at.x <= w - 56 && at.y >= 56 && at.y <= h - 56
-    if (inView && !inCard) return
+    const goCloser = move.close === true && map.getZoom() < CLOSE_ZOOM
+    if (inView && !inCard && !goCloser) return
     map.easeTo({
       center: [person.lng, person.lat],
-      zoom: Math.max(map.getZoom(), 9),
+      zoom: Math.max(map.getZoom(), move.close ? CLOSE_ZOOM : 9),
       offset: wide ? [170, -60] : [0, 0],
       duration: duration(),
     })
@@ -229,6 +257,27 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
   React.useEffect(() => {
     if (selectedId) request({ kind: "person", id: selectedId })
   }, [selectedId, request])
+  // A person picked in Show me's list: each new press goes in close (after the plain selection move above).
+  const closeId = closeIn?.id ?? null
+  const closeRef = React.useRef(closeIn)
+  React.useEffect(() => {
+    closeRef.current = closeIn
+  }, [closeIn])
+  React.useEffect(() => {
+    const target = closeRef.current?.personId
+    if (closeId !== null && target) request({ kind: "person", id: target, close: true })
+  }, [closeId, request])
+  // "Zoom to fit" in Show me: only a new press moves the map, never a quiet reload.
+  const fitId = fit?.id ?? null
+  const fitRef = React.useRef(fit)
+  React.useEffect(() => {
+    fitRef.current = fit
+  }, [fit])
+  React.useEffect(() => {
+    if (fitId === null) return
+    const bounds = boundsOf(fitRef.current?.people ?? [])
+    if (bounds) request({ kind: "bounds", bounds, padding: 56, maxZoom: 12 })
+  }, [fitId, request])
 
   // Shown again, or just loaded: size the map, then make the moves that were waiting (the fit
   // first; a selected person is checked once it has finished, against the fitted view).
@@ -253,6 +302,7 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
   // Who is drawn how.
   const { stops, buttons, layerPeople } = React.useMemo(() => {
     const byId = new globalThis.Map(people.map((p) => [p.id, p]))
+    const isShown = (id: string): boolean => shown === null || shown.has(id)
     const stopList: Array<{ person: MapPerson; order: number }> = []
     for (const s of trip?.stops ?? []) {
       const person = byId.get(s.id)
@@ -263,7 +313,9 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
     const readyOnly: MapPerson[] = []
     if (meterOn) {
       for (const p of people) {
-        if (p.meter !== null && p.meter.fill >= p.meter.capacity && !stopIds.has(p.id)) readyOnly.push(p)
+        if (p.meter !== null && p.meter.fill >= p.meter.capacity && !stopIds.has(p.id) && isShown(p.id)) {
+          readyOnly.push(p)
+        }
       }
       readyOnly.sort((a, b) => a.name.localeCompare(b.name))
       for (const p of readyOnly.slice(0, MAX_READY_BUTTONS)) readyIds.add(p.id)
@@ -275,9 +327,9 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
     return {
       stops: stopList,
       buttons: { ready: readyButtons, extra },
-      layerPeople: people.filter((p) => !buttonIds.has(p.id)),
+      layerPeople: people.filter((p) => !buttonIds.has(p.id) && isShown(p.id)),
     }
-  }, [people, trip, meterOn, selectedId])
+  }, [people, trip, meterOn, selectedId, shown])
 
   const points = React.useMemo<GeoJSON.FeatureCollection<GeoJSON.Point, { id: string; band: number }>>(
     () => ({
@@ -330,6 +382,7 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
     "data-testid": "map-region",
     "data-placed": people.length,
     "data-on-layer": layerPeople.length,
+    "data-ready-pins": buttons.ready.length,
     // Mapbox's zoom buttons are 29px; here every control is 44px (important, since Mapbox's own
     // stylesheet is outside Tailwind's layers and would otherwise win). Their box takes the page's
     // background and border, and in dark mode the icons are inverted, so they are not a white block.

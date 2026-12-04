@@ -27,7 +27,7 @@ import type { MapPerson, NotOnMap } from "./types"
 type Admin = ReturnType<typeof createAdminClient>
 
 const MAP_COLUMNS =
-  "id, display_name, city, state, billing_address, zip, last_donation_date, last_donation_amount, total_lifetime_value, location_lat, location_lng"
+  "id, display_name, city, state, billing_address, zip, last_donation_date, last_donation_amount, total_lifetime_value, location_lat, location_lng, assigned_to"
 
 type MapDbRow = {
   id: string
@@ -41,6 +41,7 @@ type MapDbRow = {
   total_lifetime_value: unknown
   location_lat: unknown
   location_lng: unknown
+  assigned_to: string | null
 }
 
 /** Most `fetchGiftHistory` calls run side by side for one trip. */
@@ -109,6 +110,9 @@ export async function loadMapPeople(
       lastGiftAmount: numOrNull(r.last_donation_amount),
       lifetimeGiving: Math.max(0, numOrNull(r.total_lifetime_value) ?? 0),
       meter: opts.meterOn ? (meters[r.id] ?? null) : null,
+      assignedTo: r.assigned_to ?? null,
+      // Filled in by the caller once the standing reads are in (app/actions/donor-map.ts).
+      stand: null,
     })
   }
   return { total: rows.length, people, notOnMap }

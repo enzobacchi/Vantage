@@ -8,13 +8,16 @@
  * - Addresses never reach the browser: only towns and map positions.
  * - Exactly one filled indigo button on the page: "Find people" until a trip with stops shows, then
  *   "Open in Google Maps".
- * - The stop list is the map's text alternative; the map box only gets a size.
+ * - The stop list and Show me's list are the map's text alternative; the map box only gets a size.
  * - No AI model is called; the one Scout line is the donors list preview's.
- * - A fresh visit opens on everyone: the remembered trip only fills the fields in. It is planned again only
- *   when the visit is the way Back from a profile opened from this map with a trip on screen.
- * - From 1024px the map fits the window and the trip panel beside it is exactly as tall as the map column,
- *   scrolling its stops inside itself, so the page never scrolls past the map. (Sticky cannot do this: the
- *   document scrolls, and the shell's overflow box around the page only grows.)
+ * - Show me keeps one list of people (`shown`); the dots, the legend counts, Show me's count and its list
+ *   are all read from it. It never changes a trip, and a trip's stops always show (owner's decision).
+ * - A fresh visit opens on everyone, on Plan a trip, with nothing in Show me: the remembered trip only fills
+ *   the fields in. The trip is planned again, and the panel's tab and Show me restored, only when the visit
+ *   is the way Back from a profile opened from this map with a trip on screen or Show me open.
+ * - From 1024px the map fits the window and the panel beside it is exactly as tall as the map column,
+ *   scrolling its open tab inside itself, so the page never scrolls past the map. (Sticky cannot do this:
+ *   the document scrolls, and the shell's overflow box around the page only grows.)
  */
 
 import * as React from "react"
@@ -31,6 +34,8 @@ import { GivingLegend } from "@/components/v2/donor-map/giving-legend"
 import { MapUnavailable } from "@/components/v2/donor-map/map-unavailable"
 import { NotOnMap } from "@/components/v2/donor-map/not-on-map"
 import { PersonCard } from "@/components/v2/donor-map/person-card"
+import { MapPanel } from "@/components/v2/donor-map/map-panel"
+import { ShowMePanel } from "@/components/v2/donor-map/show-me-panel"
 import { TripPanel, type TripStatus } from "@/components/v2/donor-map/trip-panel"
 import { ViewToggle } from "@/components/v2/donor-map/view-toggle"
 import { AddPersonDialog } from "@/components/v2/donors/add-person-dialog"
@@ -40,10 +45,24 @@ import { BAND_COLOURS, DEFAULT_BREAKS, bandsKey, countByBand, parseBreaks, seria
 import type { Breaks } from "@/lib/donor-map/bands"
 import { retryResultLine } from "@/lib/donor-map/format"
 import {
+  EMPTY_SHOW_ME,
+  PANEL_STATE_KEY,
+  byNameOrder,
+  hasAnything,
+  parsePanelMemory,
+  serialisePanelMemory,
+  showMePeople,
+  usableShowMe,
+  type PanelTab,
+  type ShowMeState,
+} from "@/lib/donor-map/show-me"
+import {
   DEFAULT_TRIP_STATE,
   TRIP_RETURN_KEY,
   TRIP_STATE_KEY,
+  isRecentReturn,
   parseTripState,
+  returnFlag,
   serialiseTripState,
   shouldReplan,
 } from "@/lib/donor-map/trip-state"
@@ -151,6 +170,15 @@ function rememberTrip(fields: TripState) {
   }
 }
 
+/** The panel's open tab and Show me's choices, for the way Back from a profile. */
+function rememberPanel(tab: PanelTab, showMe: ShowMeState) {
+  try {
+    window.sessionStorage.setItem(PANEL_STATE_KEY, serialisePanelMemory({ tab, showMe }))
+  } catch {
+    // Not remembered; Back then opens on Plan a trip with nothing in Show me.
+  }
+}
+
 export function DonorMapV2() {
   const quickLog = useQuickLog()
   const { activeView } = useNav()
@@ -168,6 +196,10 @@ export function DonorMapV2() {
   const [retryUsed, setRetryUsed] = React.useState(false)
   const [retryResult, setRetryResult] = React.useState<string | null>(null)
   const [breaks, setBreaks] = React.useState<Breaks>(DEFAULT_BREAKS)
+  const [tab, setTab] = React.useState<PanelTab>("trip")
+  const [showMe, setShowMe] = React.useState<ShowMeState>(EMPTY_SHOW_ME)
+  const [fit, setFit] = React.useState<{ id: number; people: readonly MapPerson[] } | null>(null)
+  const [closeIn, setCloseIn] = React.useState<{ id: number; personId: string } | null>(null)
 
   const requestId = React.useRef(0)
   const hasData = React.useRef(false)
@@ -277,16 +309,28 @@ export function DonorMapV2() {
           setBreaks(readBreaks(next.viewerId))
           let saved: TripState = DEFAULT_TRIP_STATE
           let back: string | null = null
+          let panelRaw: string | null = null
           try {
             saved = parseTripState(window.sessionStorage.getItem(TRIP_STATE_KEY))
             back = window.sessionStorage.getItem(TRIP_RETURN_KEY)
+            panelRaw = window.sessionStorage.getItem(PANEL_STATE_KEY)
             window.sessionStorage.removeItem(TRIP_RETURN_KEY)
           } catch {
             // Storage can throw (private mode, blocked): start from the default.
           }
           rememberedWhere.current = saved.where
           setFields(saved)
-          if (shouldReplan(back, saved, Date.now())) void runPlan(saved, false)
+          const now = Date.now()
+          if (isRecentReturn(back, now)) {
+            const panel = parsePanelMemory(panelRaw)
+            setTab(panel.tab)
+            setShowMe(panel.showMe)
+          } else {
+            // A fresh visit opens on Plan a trip with nothing in Show me, and forgets an older visit's panel
+            // so a later Back cannot bring it back.
+            rememberPanel("trip", EMPTY_SHOW_ME)
+          }
+          if (shouldReplan(back, saved, now)) void runPlan(saved, false)
         } else if (quiet && planned.current !== null) {
           void runPlan(planned.current, true)
         }
@@ -371,7 +415,10 @@ export function DonorMapV2() {
     setSelectedId((prev) => (id === null || id === prev ? null : id))
   }, [])
 
-  /** A stop picked in the trip panel: as `select`, and below 1024px the map is brought back into view. */
+  /**
+   * A stop, or a person in Show me's list, picked in the panel: as `select`, and below 1024px the map is
+   * brought back into view.
+   */
   const selectStop = React.useCallback(
     (id: string | null) => {
       // Only when it selects someone new (pressing the selected stop again clears it).
@@ -389,9 +436,65 @@ export function DonorMapV2() {
     [data]
   )
 
+  const changeTab = React.useCallback(
+    (next: PanelTab) => {
+      setTab(next)
+      rememberPanel(next, showMe)
+    },
+    [showMe]
+  )
+
+  const changeShowMe = React.useCallback(
+    (next: ShowMeState) => {
+      setShowMe(next)
+      rememberPanel(tab, next)
+    },
+    [tab]
+  )
+
   const people = data?.people ?? NO_PEOPLE
   const byId = React.useMemo(() => new Map(people.map((p) => [p.id, p])), [people])
-  const bandCounts = React.useMemo(() => countByBand(people.map((p) => p.lifetimeGiving), breaks), [people, breaks])
+
+  // Show me: one list of the people kept, which the dots, the legend counts and the panel all read.
+  const view = React.useMemo(() => {
+    const usable = data
+      ? usableShowMe(showMe, { stand: data.standKnown, owners: data.owners, meter: data.features.meter })
+      : EMPTY_SHOW_ME
+    const kept = showMePeople(people, usable, breaks)
+    return {
+      narrowed: kept !== null,
+      list: kept ?? byNameOrder(people),
+      set: kept === null ? null : new Set(kept.map((p) => p.id)),
+    }
+  }, [data, showMe, people, breaks])
+  const bandCounts = React.useMemo(
+    () => countByBand(view.list.map((p) => p.lifetimeGiving), breaks),
+    [view, breaks]
+  )
+
+  // Someone the filters no longer keep is no longer selected (a trip's stops always stay).
+  if (
+    selectedId !== null &&
+    view.set !== null &&
+    !view.set.has(selectedId) &&
+    !(trip?.stops.some((s) => s.id === selectedId) ?? false)
+  ) {
+    setSelectedId(null)
+  }
+
+  /** A person picked in Show me's list: as a stop, and the map goes in close to them ("where is this donor?"). */
+  const selectFound = React.useCallback(
+    (id: string | null) => {
+      if (id !== null && id !== selectedId) setCloseIn((c) => ({ id: (c?.id ?? 0) + 1, personId: id }))
+      selectStop(id)
+    },
+    [selectStop, selectedId]
+  )
+
+  const zoomToFit = React.useCallback(() => {
+    setFit((f) => ({ id: (f?.id ?? 0) + 1, people: view.list }))
+    revealMap(mapBoxRef.current)
+  }, [view])
 
   // ── Not ready ─────────────────────────────────────────────────────────────
 
@@ -412,6 +515,7 @@ export function DonorMapV2() {
 
   const selected = selectedId === null ? null : (byId.get(selectedId) ?? null)
   const canRetry = placing === "done" && data.notOnMap.unplaced > 0 && !retryUsed
+  const fills = BAND_COLOURS[resolvedTheme === "dark" ? "dark" : "light"].fill
   const reloadKey = quickLog.version + loadVersion
   const card =
     selected === null ? null : (
@@ -422,11 +526,13 @@ export function DonorMapV2() {
         meterOn={data.features.meter}
         reloadKey={reloadKey}
         onOpenProfile={(e) => {
-          // Coming Back from this profile plans the trip on screen again (see the header). Not for a
-          // profile opened in another tab: this map stays as it is, and the flag would outlive the visit.
-          if (trip === null || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+          // Coming Back from this profile plans the trip on screen again and restores the panel (see the
+          // header). Not for a profile opened in another tab: this map stays as it is, and the flag would
+          // outlive the visit.
+          const worthKeeping = trip !== null || tab === "show" || hasAnything(showMe)
+          if (!worthKeeping || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
           try {
-            window.sessionStorage.setItem(TRIP_RETURN_KEY, String(Date.now()))
+            window.sessionStorage.setItem(TRIP_RETURN_KEY, returnFlag(Date.now(), trip !== null))
           } catch {
             // Back then opens on everyone, like a fresh visit.
           }
@@ -493,14 +599,10 @@ export function DonorMapV2() {
                   meterOn={data.features.meter}
                   active={activeView === "donor-map"}
                   breaks={breaks}
-                  legend={
-                    <GivingLegend
-                      breaks={breaks}
-                      counts={bandCounts}
-                      fills={BAND_COLOURS[resolvedTheme === "dark" ? "dark" : "light"].fill}
-                      onChange={changeBreaks}
-                    />
-                  }
+                  shown={view.set}
+                  fit={fit}
+                  closeIn={closeIn}
+                  legend={<GivingLegend breaks={breaks} counts={bandCounts} fills={fills} onChange={changeBreaks} />}
                   onSelect={select}
                 />
               </MapBoundary>
@@ -522,18 +624,43 @@ export function DonorMapV2() {
           />
         </div>
         <div className="min-w-0 lg:relative lg:self-stretch">
-          <TripPanel
-            fields={fields}
-            onFieldsChange={changeFields}
-            onPlan={plan}
-            status={status}
-            trip={trip}
-            people={byId}
-            today={data.today}
-            meterOn={data.features.meter}
-            selectedId={selectedId}
-            onSelect={selectStop}
-            onRetry={retryTrip}
+          <MapPanel
+            tab={tab}
+            onTabChange={changeTab}
+            showMe={
+              <ShowMePanel
+                state={showMe}
+                onChange={changeShowMe}
+                shown={view.list}
+                total={people.length}
+                narrowed={view.narrowed}
+                breaks={breaks}
+                fills={fills}
+                standKnown={data.standKnown}
+                owners={data.owners}
+                viewerId={data.viewerId}
+                meterOn={data.features.meter}
+                tripOn={trip !== null}
+                selectedId={selectedId}
+                onSelect={selectFound}
+                onZoomToFit={zoomToFit}
+              />
+            }
+            trip={
+              <TripPanel
+                fields={fields}
+                onFieldsChange={changeFields}
+                onPlan={plan}
+                status={status}
+                trip={trip}
+                people={byId}
+                today={data.today}
+                meterOn={data.features.meter}
+                selectedId={selectedId}
+                onSelect={selectStop}
+                onRetry={retryTrip}
+              />
+            }
           />
         </div>
       </div>

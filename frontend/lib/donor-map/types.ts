@@ -6,9 +6,10 @@
  * name ends in `Cents`.
  */
 
+import type { OwnerOption, Stand } from "@/lib/donors-list/types"
 import type { MeterReading } from "@/lib/home/types"
 
-export type { MeterReading }
+export type { MeterReading, OwnerOption, Stand }
 
 /** A map position. Always named fields: Mapbox wants longitude first and Google latitude first. */
 export interface LatLng {
@@ -57,6 +58,10 @@ export interface MapPerson {
   lifetimeGiving: number
   /** Null when `touchpoint_meter` is off or nothing has been logged. */
   meter: MeterReading | null
+  /** The team member's user id, or null when no one looks after them. */
+  assignedTo: string | null
+  /** Where they stand, by the donors list's rule; null when that could not be worked out (see `standKnown`). */
+  stand: Stand | null
 }
 
 /** Donors with no map position, by why. */
@@ -76,6 +81,10 @@ export interface DonorMapData {
   total: number
   people: MapPerson[]
   notOnMap: NotOnMap
+  /** False when the reads behind "Where they stand" failed: every `stand` is null and that filter is hidden. */
+  standKnown: boolean
+  /** The team, for "Looks after them" (user id and name only); null when it could not be read. */
+  owners: OwnerOption[] | null
 }
 
 // ── A trip ──────────────────────────────────────────────────────────────────

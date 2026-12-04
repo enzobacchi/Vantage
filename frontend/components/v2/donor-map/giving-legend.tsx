@@ -2,8 +2,9 @@
 
 /**
  * The legend over the v2 map's top-left corner: what the dots' colour and size mean (lifetime giving, in four
- * bands), how many people are in each, and "Change bands" to set where the bands start. Collapsed to its title
- * on phones until opened. Changes apply as they are typed, once all three amounts are valid.
+ * bands), how many of the people on the map are in each, and "Change bands" to set where the bands start.
+ * Folded to its title row (with the four swatches) at every width until pressed. Changes apply as they are
+ * typed, once all three amounts are valid.
  */
 
 import * as React from "react"
@@ -69,7 +70,8 @@ function Swatch({ fill, radius }: { fill: string; radius: number }) {
 }
 
 export function GivingLegend({ breaks, counts, fills, onChange }: GivingLegendProps) {
-  const [open, setOpen] = React.useState(() => window.matchMedia("(min-width: 768px)").matches)
+  // Folded at every width until pressed (owner's feedback, 2026-12-04: open, it crowds the map).
+  const [open, setOpen] = React.useState(false)
   const [editing, setEditing] = React.useState(false)
   const [drafts, setDrafts] = React.useState<string[]>(() => breaks.map(String))
   const [edited, setEdited] = React.useState<number | null>(null)

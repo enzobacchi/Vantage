@@ -14,7 +14,7 @@ Who is near where I am going, and in what order do I see them? The page shows wh
 2. **Map** — one hairline box, 20px radius. Everyone who has been placed is on it.
 3. **Selected person** — a card over the map's bottom-left corner (in the page under the map below 768px), only while someone is selected.
 4. **Not on the map** — one quiet line under the map.
-5. **Plan a trip** — a hairline panel, 360px wide beside the map from 1024px, full width under it below that: three fields, then the trip. Beside the map it is exactly as tall as the map column and scrolls its stops inside itself, so a long trip never pushes the page past the map (2026-12-04, owner's feedback). Below 1024px, picking a stop brings the map back into view.
+5. **The panel: Show me · Plan a trip** — a hairline panel, 360px wide beside the map from 1024px, full width under it below that. At its top, two tabs styled like the List / Map switch (a 44px `--surface-2` track, the open tab on `--bg`), with their icons: **Show me** (find a person, narrow who is on the map; see Show me) and **Plan a trip** (three fields, then the trip). It opens on Plan a trip. Beside the map the panel is exactly as tall as the map column and the open tab scrolls inside it, so a long trip or list never pushes the page past the map (2026-12-04, owner's feedback). Below 1024px, picking a stop or a person brings the map back into view. Tabs are real tabs (`role="tablist"`, arrow keys move between them); both stay in the page, so switching keeps each one's place and typing.
 
 ## The map
 
@@ -35,9 +35,9 @@ Who is near where I am going, and in what order do I see them? The page shows wh
 
 ## Legend (2026-12-04, from the first design partner's feedback)
 
-A hairline box over the map's top-left corner (the dashed-line pill sits under it), titled **Lifetime giving**, 44px title row that folds and unfolds it. Open from 768px, folded to its title (with the four swatches) on a phone.
+A hairline box over the map's top-left corner (the dashed-line pill sits under it), titled **Lifetime giving**, 44px title row that folds and unfolds it. Folded to its title (with the four swatches) at every width until pressed (owner's feedback, 2026-12-04: open, it crowded the map).
 
-- Four rows: a swatch at the band's real dot size and colour, the range, and how many placed people are in it ("Under $500 · 2,285", "$500 to $4,999", "$5,000 to $19,999", "$20,000 and up"). The counts add up to everyone on the map. Screen readers get one sentence with every count instead of the rows.
+- Four rows: a swatch at the band's real dot size and colour, the range, and how many people on the map are in it ("Under $500 · 2,285", "$500 to $4,999", "$5,000 to $19,999", "$20,000 and up"). The counts add up to the people the map shows: everyone placed, or the people Show me keeps. Screen readers get one sentence with every count instead of the rows.
 - **Change bands** (text button) opens a small window: "Second band starts at", "Third band starts at", "Top band starts at", each a dollar field. A change applies as it is typed, once all three are whole amounts from $1, each more than the one before; otherwise the field being typed in says why ("Must be less than $5,000.") and nothing changes. **Reset** goes back to $500 / $5,000 / $20,000 (v1's bands); **Done** closes.
 - Saved per user in this browser, like v1's bands. Lifetime giving is the donor's cached `total_lifetime_value`, as v1's map uses.
 - Colours: one indigo ramp per theme, never marigold (kept for Ready). Light: `#8F8BDB`, `#7A75D2`, `#5049B3`, `#312E81` (= `--indigo`), white outline. Dark: `#625FB2`, `#8480DD`, `#A5A3F7` (= `--indigo`), `#E2E1FF`, `#14132E` outline. Dot radius 3.5 / 5 / 6.5 / 8.5px, so the bands are told apart by size as well as colour. Literals in `lib/donor-map/bands.ts` because Mapbox paint cannot take `var()`.
@@ -61,6 +61,23 @@ Reasons, in the sans (they are the interface's words, not Scout's):
 ## Scout's words
 
 No AI model writes this page. The selected person's one line is **the donors list preview's line**, from the same code (`getDonorPreviewV2`), so list and map never disagree. In Lora with the dot, size `line`. Nothing else on the page is Scout's: the summary, the reasons and the not-on-the-map line are interface text in the sans.
+
+## Show me (2026-12-04, owner's request)
+
+Two questions the trip does not answer: "Where is this person?" and "Show me everyone who…". In order:
+
+1. **Name or town** — a text box with a visible label. Every word typed must be in the name or the town (case and accents ignored, as the donors list's matching); the list narrows as it is typed.
+2. **Filters** — a secondary pill button ("Filters", "Filters · 2" in the indigo-soft chip style when two are in use) that folds the filters away, so a name typed shows its answer right under the box. Starts folded unless a filter is in use. Inside, each with a visible label, every control 44px (the touch rule wins over MASTER's 28–30px chip height on this page):
+   - **Where they stand** — New · No gifts yet · Giving · Slipping away · Gone quiet: toggle chips (`aria-pressed`), the donors list's own rule and words. Hidden if that read failed.
+   - **Lifetime giving** — four toggle chips, one per band, each with its swatch and the legend's label; they follow the bands the user set.
+   - **Looks after them** — a select: Anyone · You · each team member by name · No one. Hidden if the team could not be read.
+   - **Meter** — one "Ready to ask" chip (a full meter). Only with `touchpoint_meter`.
+   - Choices in one filter add together; every filter in use must match; a filter with nothing chosen means anyone.
+3. **The count line** (`aria-live="polite"`): "2,950 people on the map", or once something narrows it "128 of 2,950 people on the map". Under it **Zoom to fit** (fits the map to the people kept; only when something narrows it and someone matches) and **Clear** (only when something is set), both text buttons. With a trip on screen, a quiet line: "The trip's numbered stops stay on the map whatever is chosen here."
+4. **The list** — the map's text alternative for the people kept, by name: each row's name is a button that selects the person, moves the map to them (zooming in to town level when the map is further out than that) and opens their card; pressing it again clears the selection. Under the name: town · where they stand, then "$4,200 in all" · the meter. The selected row is `--indigo-soft`. 50 rows, then "Show 50 more".
+5. **Nobody matches**: "No one on the map matches." / "Try fewer filters."
+
+The count line, the legend's counts and the dots on the map come from the one list Show me keeps, so they always agree. Show me and a trip are separate (owner's decision, 2026-12-04): Show me changes only the dots, the Ready pins, the legend counts and its own list; a trip's numbered stops always show, and the trip keeps its own rule. A selected person who is filtered out is no longer selected, unless they are a stop. No filled indigo button in this tab.
 
 ## Plan a trip
 
@@ -90,9 +107,9 @@ One line, `--ink-2`, with real counts: "212 people are not on the map: 180 have 
 ## Rules
 
 - One filled indigo button: "Find people" until a trip is on screen, then "Open in Google Maps" (Find people becomes secondary). Everything else is secondary or text.
-- **The stop list is the map's text alternative.** It carries everything the numbered pins do, and every stop is a button. If the map cannot start (no WebGL, no key, it crashes) the map box says "The map can't be shown here. You can still plan a trip and open it in Google Maps." and the rest of the page works. People in a counted circle or on a hollow pin cannot be reached with the keyboard on the map; they are in the List.
+- **The stop list and Show me's list are the map's text alternative.** The stop list carries everything the numbered pins do, and every stop is a button; Show me lists everyone the map shows, each a button. If the map cannot start (no WebGL, no key, it crashes) the map box says "The map can't be shown here. You can still plan a trip and open it in Google Maps." and the rest of the page works. People in a counted circle or on a hollow pin cannot be reached with the keyboard on the map; they are in the List.
 - Selecting from a pin or from the stop list selects the same person; selecting again or pressing Close clears it.
-- Where, Within and Giving at least are remembered for the browser tab (never a name or an id). A fresh visit opens on everyone with those fields filled in but no trip planned (owner's feedback, 2026-12-04: it should not open on the last town). Only the way Back from a profile opened with Open profile while a trip was on screen (a plain click, within half an hour) plans the same trip again.
+- Where, Within and Giving at least are remembered for the browser tab (never a name or an id). A fresh visit opens on everyone with those fields filled in but no trip planned (owner's feedback, 2026-12-04: it should not open on the last town). Only the way Back from a profile opened with Open profile while a trip was on screen or Show me was open (a plain click, within half an hour) plans the same trip again and reopens the same tab with Show me's words and filters. A fresh visit opens on Plan a trip with Show me empty.
 - The page reloads quietly after a touchpoint is logged or undone, after a person is added, and when returned to after a minute away.
 - The page itself never scrolls sideways at any width. All controls are 44px.
 - Addresses never reach the browser on this page: only towns and map positions.
@@ -119,7 +136,7 @@ Nothing is on screen that is not real. These wait for the feature behind them:
 - "See who" for the people not on the map: it needs a new suggestion on the donors list.
 - A route line on the map: the driving times come without a road shape, and a straight line would mislead.
 
-Not carried over from the v1 map and planner (owner's decision, 2026-12-03; the giving colour bands and their legend came back on 2026-12-04, above): the active/lapsed, assigned-to and lifetime-giving filters; the find-a-donor box; drawing a shape to pick people for a report; the AI Briefing button on a pin (the briefing is on the profile); Export CSV, Save as Report and Pin to recent; the 5 to 100 mile slider and the typed minimum by lifetime giving.
+Not carried over from the v1 map and planner (owner's decision, 2026-12-03; on 2026-12-04 the giving colour bands and their legend came back, and the find-a-donor box and the status, assigned-to and lifetime-giving filters came back in v2 form as Show me, above): drawing a shape to pick people for a report; the AI Briefing button on a pin (the briefing is on the profile); Export CSV, Save as Report and Pin to recent; the 5 to 100 mile slider and the typed minimum by lifetime giving.
 
 ## What leaves Vantage
 

@@ -11,7 +11,16 @@ const m = vi.hoisted(() => ({
   loadYearTotals: vi.fn(),
   findPlace: vi.fn(),
   drivingTimes: vi.fn(),
+  loadFirstGifts: vi.fn(),
+  loadMonthlyStopped: vi.fn(),
+  getOrgAssignees: vi.fn(),
 }))
+
+vi.mock("@/lib/donors-list/service", () => ({
+  loadFirstGifts: m.loadFirstGifts,
+  loadMonthlyStopped: m.loadMonthlyStopped,
+}))
+vi.mock("@/app/actions/team", () => ({ getOrgAssignees: m.getOrgAssignees }))
 
 vi.mock("@/lib/auth", () => ({ getCurrentUserOrg: m.getCurrentUserOrg }))
 vi.mock("@/lib/org-features", () => ({ getOrgFeatures: m.getOrgFeatures }))
@@ -41,6 +50,8 @@ function person(id: string, milesNorth: number, extra: Partial<MapPerson> = {}):
     lastGiftAmount: 100,
     lifetimeGiving: 100,
     meter: null,
+    assignedTo: null,
+    stand: null,
     ...extra,
   }
 }
@@ -87,6 +98,9 @@ beforeEach(() => {
   m.loadYearTotals.mockResolvedValue(new Map())
   m.findPlace.mockResolvedValue({ ok: false, reason: "not_found" })
   m.drivingTimes.mockResolvedValue(null)
+  m.loadFirstGifts.mockResolvedValue({})
+  m.loadMonthlyStopped.mockResolvedValue([])
+  m.getOrgAssignees.mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -389,9 +403,56 @@ describe("getDonorMapV2", () => {
         total: 5,
         people,
         notOnMap: { noAddress: 2, unplaced: 1 },
+        standKnown: true,
+        // An empty team means the read failed (the signed-in user is always on it): the filter hides.
+        owners: null,
       },
     })
     expect(m.loadMapPeople).toHaveBeenCalledWith(ADMIN, ORG, { meterOn: true })
+  })
+
+  it("labels where each person stands by the donors list's rule, and lists the team without emails", async () => {
+    const people = [
+      person("new", 1, { lastGiftDate: "2026-05-01" }),
+      person("none", 2, { lastGiftDate: null }),
+      person("giving", 3, { lastGiftDate: "2026-04-01" }),
+      person("slip", 4, { lastGiftDate: "2025-03-01" }),
+      person("monthly", 5, { lastGiftDate: "2026-02-01" }),
+      person("quiet", 6, { lastGiftDate: "2023-01-01", assignedTo: "u1" }),
+    ]
+    setPeople(people)
+    m.loadFirstGifts.mockResolvedValue({ new: { date: "2026-05-01", amount: 50 } })
+    m.loadMonthlyStopped.mockResolvedValue(["monthly"])
+    m.getOrgAssignees.mockResolvedValue([{ user_id: "u1", name: "Dana", email: "dana@example.org" }])
+    const result = await getDonorMapV2({ timeZone: "UTC" })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(Object.fromEntries(result.data.people.map((p) => [p.id, p.stand]))).toEqual({
+      new: "new",
+      none: "none",
+      giving: "giving",
+      slip: "slipping",
+      monthly: "slipping",
+      quiet: "quiet",
+    })
+    expect(result.data.people.find((p) => p.id === "quiet")?.assignedTo).toBe("u1")
+    expect(result.data.standKnown).toBe(true)
+    expect(result.data.owners).toEqual([{ userId: "u1", name: "Dana" }])
+    expect(JSON.stringify(result.data)).not.toContain("dana@example.org")
+    expect(m.loadFirstGifts).toHaveBeenCalledWith(ADMIN, ORG, "2026-06-15")
+    expect(m.loadMonthlyStopped.mock.calls[0][0]).toBe(ADMIN)
+    expect(m.loadMonthlyStopped.mock.calls[0][1]).toBe(ORG)
+  })
+
+  it("still answers when the standing reads or the team read fail, hiding only those filters", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {})
+    setPeople([person("a", 1)])
+    m.loadMonthlyStopped.mockRejectedValue(new Error("db down"))
+    m.getOrgAssignees.mockRejectedValue(new Error("auth down"))
+    const result = await getDonorMapV2({ timeZone: "UTC" })
+    expect(result.ok && result.data).toMatchObject({ standKnown: false, owners: null })
+    expect(result.ok && result.data.people[0].stand).toBeNull()
+    spy.mockRestore()
   })
 
   it("falls back to UTC for an invalid time zone", async () => {

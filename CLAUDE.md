@@ -143,6 +143,7 @@ Multi-step onboarding wizard (`frontend/components/onboarding-wizard.tsx`) with 
 These describe the **shipped (v1) interface**. A new look and navigation, "Experience v2", was approved on 2026-11-30; **only the parts listed under "What is built" there exist, behind a per-organisation switch that is off by default** — see "Experience v2" below before starting any design work.
 
 - **Shadcn UI** exclusively — no other component libraries.
+- **One copy of Radix for layered pieces.** `components/ui/sheet.tsx`, `dialog.tsx`, `alert-dialog.tsx`, the chat window and the menus, popovers and selects import the `@radix-ui/react-*` packages, never the `radix-ui` bundle (which carries its own copy). Two copies keep two stacks of focus traps and layers: a window opened over a sheet then loses typing, a click in it closes the sheet, and the page can stay unclickable. `e2e/sheet-dialog.e2e.ts` checks it.
 - **Lucide React** icons only, at **1.5px stroke width**.
 - **Both light and dark mode** — always implement design changes for both modes. Use theme-aware tokens (`bg-background`, `bg-card`, `text-foreground`, `text-muted-foreground`, `border-border`) instead of hardcoded colors. Test that new UI looks correct in both themes.
 - Light-mode specifics when hardcoded values are needed: `bg-white` / `bg-zinc-50/50` backgrounds, `text-zinc-950` headings, `text-zinc-500` metadata, `border-zinc-200` borders.

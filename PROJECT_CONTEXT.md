@@ -153,7 +153,7 @@ Verified absent from the codebase. Not current stack — do not describe these a
 - [ ] v2 Home: add the setup checklist before turning `experience_v2` on for a brand-new organisation
 - [x] v2 donor profile (2026-12-03; merged and deployed that day, PR #34; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donor-profile.md`)
 - [x] v2 donors list (2026-12-03; merged and deployed that day, PR #36; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donors.md`)
-- [x] v2 Major gifts (2026-12-03; ready to ask, getting close, out of touch, asks in motion, portfolios; replaces the drag board for v2 organisations only. Needs migration `20261204000000_major_gifts` on production before it is merged. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/major-gifts.md`)
+- [x] v2 Major gifts (2026-12-03, PR #39; ready to ask, getting close, out of touch, asks in motion, portfolios; replaces the drag board for v2 organisations only. Migration `20261204000000_major_gifts` was applied to production by hand on 2026-12-03, with no migration-history entry. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/major-gifts.md`)
 - [ ] Giving inbox: review and approve arrived gifts with suggested tags and duplicate checks (needs a schema change). Found 2026-12-03: neither v2 organisation (Demo Ministry, SALT) has QuickBooks connected, and Stripe and Give Lively arrivals are not built, so the inbox would open empty; decide first where gifts will arrive from
 - [ ] Campaign goals (see `docs/plans/2026-11-campaign-goal-view.md`), grants, drafted thank-yous with approval
 - [ ] Sentence and voice capture of touchpoints (blocked on the Permissions-Policy conflict in 3.1)

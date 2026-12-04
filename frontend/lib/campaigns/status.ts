@@ -37,12 +37,12 @@ export function windowDays(c: Dates): number | null {
   return n >= 1 ? n : null
 }
 
-/** The same calendar day a year later; 29 February becomes 1 March. */
+/** The same calendar day a year later; 29 February becomes 28 February (as Postgres does, so "a year or less" agrees with `campaign_prior_year_people`). */
 export function addOneYear(date: IsoDate): IsoDate {
   const [y, m, d] = date.split("-").map(Number)
-  const next = new Date(Date.UTC(y + 1, m - 1, d, 12))
+  const lastDay = new Date(Date.UTC(y + 1, m, 0, 12)).getUTCDate()
   const pad = (n: number, w = 2) => String(n).padStart(w, "0")
-  return `${pad(next.getUTCFullYear(), 4)}-${pad(next.getUTCMonth() + 1)}-${pad(next.getUTCDate())}`
+  return `${pad(y + 1, 4)}-${pad(m)}-${pad(Math.min(d, lastDay))}`
 }
 
 /** The same calendar day a year earlier; 29 February becomes 28 February (as Postgres does). */

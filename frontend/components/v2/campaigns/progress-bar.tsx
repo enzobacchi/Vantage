@@ -22,7 +22,10 @@ export function ProgressBar({ campaign }: { campaign: Pick<Campaign, "name" | "g
       className="block h-3 w-full overflow-hidden rounded-full bg-surface-2"
     >
       <span
-        className="block h-full rounded-full bg-indigo transition-[width] duration-500 ease-out motion-reduce:transition-none"
+        // A first gift shows as a full dot, never a sliver.
+        className={`block h-full rounded-full bg-indigo transition-[width] duration-500 ease-out motion-reduce:transition-none ${
+          grown && percent > 0 ? "min-w-3" : ""
+        }`}
         style={{ width: `${grown ? percent : 0}%` }}
       />
     </span>

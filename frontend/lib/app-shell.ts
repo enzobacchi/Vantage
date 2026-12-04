@@ -34,7 +34,7 @@ export function viewHref(view: NavView): string {
 /**
  * The Experience v2 menu. Pure data: the icons live in `components/v2/app-sidebar-v2.tsx`.
  * An item opens a dashboard `view` (through the nav context) or goes to an `href`.
- * Screens that do not exist yet (Campaigns, Grants, Mailings) are deliberately absent.
+ * Screens that do not exist yet (Grants, Mailings) are deliberately absent.
  */
 export type V2MenuItem = {
   id: string
@@ -66,6 +66,7 @@ export const V2_MENU: { main: readonly (readonly V2MenuItem[])[]; setup: readonl
         view: "donations",
         children: [{ id: "log-gift", label: "Log a gift", href: "/dashboard/donations/entry" }],
       },
+      { id: "campaigns", label: "Campaigns", href: "/dashboard/campaigns" },
       { id: "reports", label: "Reports", view: "saved-reports" },
     ],
   ],
@@ -95,6 +96,7 @@ export function v2ActiveItem(pathname: string, search: string): string | null {
     return isNavView(view) ? V2_VIEW_ITEM[view] : null
   }
   if (under("/dashboard/pipeline")) return "major-gifts"
+  if (under("/dashboard/campaigns")) return "campaigns"
   if (under("/dashboard/donations/entry")) return "log-gift"
   if (under("/dashboard/donors") || under("/donors")) return "donors"
   if (under(SETTINGS_PATH)) return params.get("tab") === "integrations" ? "connections" : "settings"

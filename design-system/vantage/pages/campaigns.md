@@ -102,17 +102,17 @@ Drawn as SVG from a pure function (no chart library), only for a campaign with a
 - **If giving holds**: from today's dot to the forecast point (the goal on the forecast day, or the projected amount on the end date), `--indigo`, 2px dotted, ending in a hollow dot. Only when a forecast is allowed.
 - **Steady pace to the goal**: from zero at the start to the goal at the end, `--ink-3`, 1.5px dashed, with a small hollow dot on today.
 - The goal is a hairline across the top labelled "$100,000 goal"; today is a faint dotted upright.
-- Direct labels: today's raised figure (bold, `--indigo-text`), "$49,180 at a steady pace", and "Goal around Dec 14" or "About $81,400 by Dec 31". Date labels under the axis: the start, "Today, Nov 30" (bold), the end, and up to two in between when there is room.
+- Direct labels: today's raised figure (bold, `--indigo-text`), "$49,180 at a steady pace", and "Goal around Dec 14" or "About $81,400 by Dec 31". Date labels under the axis: the start, "Today, Nov 30" (bold), the end, and up to two in between when there is room. A label sits beside its dot where no line runs: the higher of today's two dots is labelled up and to the left, the lower down and to the right. Label text carries a halo in the page colour, so a line that must pass behind it does not strike it through.
 - A finished campaign shows the whole raised line and the steady line, no today marker and no forecast; the final figure is labelled.
 - A legend under the chart names each line beside a sample of its style: Raised so far · If giving holds · Steady pace to the goal.
 - The chart is `role="img"` with a sentence that states the numbers: "Year-end 2026 since November 1. Raised $68,400 by November 30, against $49,180 at a steady pace toward the $100,000 goal. At this rate the goal is reached around December 14."
-- From 640px wide it is drawn 688 units wide; below that it is redrawn 340 wide with three date labels. It never scrolls sideways. No label leaves the drawing.
+- When the chart itself has 576px or more (a container query, not the window: beside the menu the card is much narrower than the screen) it is drawn 688 units wide; below that it is redrawn 340 wide with three date labels and never shown wider than 440px, so its text stays near its drawn size. It never scrolls sideways. No label leaves the drawing.
 
 ## Rules
 
 - No filled indigo button on this page except "Start a campaign" in the empty state. (The board's filled button is "Draft an appeal", left out below.) The Save button inside the campaign window is that window's own and is secondary.
 - One big figure per card: the amount raised (44px in the lead card, 700, tabular figures). Everything else is body size or small.
-- The progress bar is a 12px pill, `--surface-2` track, `--indigo` fill, `role="img"` with its numbers in the label ("Year-end 2026: $68,400 of $100,000, 68 percent"). No goal: no bar. It never turns green or marigold; "goal met" is said in words.
+- The progress bar is a 12px pill, `--surface-2` track, `--indigo` fill, `role="img"` with its numbers in the label ("Year-end 2026: $68,400 of $100,000, 68 percent"). No goal: no bar. It never turns green or marigold; "goal met" is said in words. Anything raised shows at least a full dot of fill, never a sliver.
 - "Ready to ask" is the shared chip (marigold), shown only when `touchpoint_meter` is on and the person's meter is full. Reach out opens the quick log for that person and shows only when `quick_log` is on.
 - Other campaigns are `--surface` panels with no border, in a grid that fits as many 320px columns as there is room for; each whole panel is one button. Lists are ruled, not boxed. Nothing is nested in a card.
 - The campaign window: visible labels above each field; Goal is a text field with a "$" in front and a numeric keyboard, accepting "25000", "25,000" or "$25,000.50"; Starts and Ends are date fields; every field but Name may be left empty, and emptying one that was filled removes it. Errors sit under their field, are announced, and the first one takes focus. Saving shows "Saving…", then a toast: "Started Year-end 2026" or "Saved Year-end 2026".
@@ -136,7 +136,7 @@ Drawn as SVG from a pure function (no chart library), only for a campaign with a
 Nothing is on screen that is not real. These wait for the feature behind them:
 
 - "Draft an appeal to these 86 people", "Write personally" and "Nothing is sent until you have read and approved it": drafting is Mailings.
-- "Plan the ask" on a ready person: the Major gifts ask window. Until that page exists the chip stands alone.
+- "Plan the ask" on a ready person: the ask window lives on the Major gifts page and cannot yet be opened for one person from an address (and not everyone on this list is on that page). The chip stands alone; the name opens the profile.
 - "212 gifts tagged to this campaign as they arrived" and "3 gifts might belong here · Confirm 3": suggesting a campaign for a gift is the Giving inbox. Nothing tags a campaign automatically today.
 - "See the gifts": the Giving list cannot be opened on one campaign from an address.
 - Pledges in the total, goals on funds, a campaign card on Home, a menu badge, deleting a campaign (Settings → Donation options does that), exporting the last-year list, Undo after saving (reopening the window is the undo).

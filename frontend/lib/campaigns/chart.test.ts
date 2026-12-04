@@ -269,3 +269,41 @@ describe("edges", () => {
     assertSound(m)
   })
 })
+
+describe("labels keep off the lines", () => {
+  /** Points one pixel apart along a two-point path ("Mx y Lx y"). */
+  function along(path: string): { x: number; y: number }[] {
+    const [x1, y1, x2, y2] = path.replace(/[ML]/g, " ").trim().split(/\s+/).map(Number)
+    const steps = Math.ceil(Math.hypot(x2 - x1, y2 - y1))
+    return Array.from({ length: steps + 1 }, (_, i) => ({ x: x1 + ((x2 - x1) * i) / steps, y: y1 + ((y2 - y1) * i) / steps }))
+  }
+  function struck(m: ChartModel, path: string): string[] {
+    const points = along(path)
+    return m.labels
+      .filter((l) => {
+        const w = textWidth(l.text, l.bold)
+        const left = l.anchor === "start" ? l.x : l.anchor === "end" ? l.x - w : l.x - w / 2
+        const top = l.y - (l.bold ? 13 : 11)
+        return points.some((p) => p.x > left && p.x < left + w && p.y > top && p.y < l.y + 3)
+      })
+      .map((l) => l.text)
+  }
+  for (const [name, days] of [["ahead", ahead], ["close ahead", closeAhead], ["close behind", closeBehind]] as const) {
+    for (const width of ["wide", "narrow"] as const) {
+      it(`${name}, ${width}: no label is crossed by the steady or the forecast line`, () => {
+        const m = chart(days, width)
+        expect(struck(m, m.steadyPath)).toEqual([])
+        expect(struck(m, m.forecastPath!)).toEqual([])
+      })
+    }
+  }
+  it("ahead: the raised label is up and to the left of its dot, the steady label down and to the right", () => {
+    const m = chart(ahead, "wide")
+    const today = m.dots.find((d) => d.kind === "today")!
+    const steady = m.dots.find((d) => d.kind === "steady")!
+    const raised = m.labels.find((l) => l.text === "$68,400")!
+    const label = m.labels.find((l) => l.text.endsWith("steady pace"))!
+    expect([raised.anchor, raised.x < today.x, raised.y < today.y]).toEqual(["end", true, true])
+    expect([label.anchor, label.x > steady.x, label.y > steady.y]).toEqual(["start", true, true])
+  })
+})

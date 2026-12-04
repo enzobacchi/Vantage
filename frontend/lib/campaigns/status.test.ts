@@ -65,9 +65,10 @@ describe("isSetUp, daysLeft, windowDays", () => {
 })
 
 describe("addOneYear", () => {
-  it("keeps the day and moves 29 February to 1 March", () => {
+  it("keeps the day and moves 29 February to 28 February, as Postgres does", () => {
     expect(addOneYear("2026-01-01")).toBe("2027-01-01")
-    expect(addOneYear("2028-02-29")).toBe("2029-03-01")
+    expect(addOneYear("2028-02-29")).toBe("2029-02-28")
+    expect(addOneYear("2027-02-28")).toBe("2028-02-28")
   })
 })
 
@@ -128,8 +129,9 @@ describe("cardParts", () => {
   })
   it("handles a 29 February start", () => {
     const today = "2028-06-01"
-    expect(cardParts({ goal: null, startsOn: "2028-02-29", endsOn: "2029-02-28" }, today).priorYear).toBe(true)
-    expect(cardParts({ goal: null, startsOn: "2028-02-29", endsOn: "2029-03-01" }, today).priorYear).toBe(false)
+    // The database asks `ends_on < (starts_on + interval '1 year')::date`, which is 2029-02-28 here.
+    expect(cardParts({ goal: null, startsOn: "2028-02-29", endsOn: "2029-02-27" }, today).priorYear).toBe(true)
+    expect(cardParts({ goal: null, startsOn: "2028-02-29", endsOn: "2029-02-28" }, today).priorYear).toBe(false)
   })
 })
 

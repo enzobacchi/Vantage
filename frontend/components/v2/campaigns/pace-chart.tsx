@@ -87,7 +87,11 @@ function Drawing({ model, className }: { model: ChartModel; className: string })
           textAnchor={l.anchor}
           fontSize={l.bold ? 13 : 11}
           fontWeight={l.bold ? 700 : 400}
-          className={TONE[l.tone]}
+          // A halo in the page colour, so a line that has to pass behind a label does not strike it through.
+          paintOrder="stroke"
+          strokeWidth={4}
+          strokeLinejoin="round"
+          className={`${TONE[l.tone]} stroke-background`}
         >
           {l.text}
         </text>
@@ -123,7 +127,7 @@ function LegendItem({ name, children }: { name: string; children: React.ReactNod
   )
 }
 
-/** Draws what `buildChart` returns: a wide drawing from 640px, a narrow one below, with a legend. */
+/** Draws what `buildChart` returns: a wide drawing when the chart has 576px or more, a narrow one below, with a legend. */
 export function PaceChart({
   campaign,
   days,
@@ -144,9 +148,11 @@ export function PaceChart({
     [name, goal, startsOn, endsOn, days, today, pace]
   )
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <Drawing model={wide} className="hidden h-auto w-full sm:block" />
-      <Drawing model={narrow} className="block h-auto w-full sm:hidden" />
+    // Which drawing shows depends on the room the chart itself has, not on the window:
+    // beside the menu the card can be far narrower than the screen.
+    <div className="@container flex min-w-0 flex-col gap-3">
+      <Drawing model={wide} className="hidden h-auto w-full @xl:block" />
+      <Drawing model={narrow} className="block h-auto w-full max-w-[440px] @xl:hidden" />
       <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1 p-0 text-sm text-ink-2">
         <LegendItem name="Raised so far">
           <line x1="1" x2="27" y1="5" y2="5" className="stroke-indigo" strokeWidth={3.5} strokeLinecap="round" />

@@ -31,7 +31,13 @@ export function CampaignsV2() {
 
   const [data, setData] = React.useState<CampaignsData | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
-  const [dialog, setDialog] = React.useState<DialogState>(null)
+  // The window stays mounted and is opened and closed, so focus goes back to the button that opened it.
+  const [dialog, setDialogTarget] = React.useState<DialogState>(null)
+  const [dialogOpen, setDialogOpen] = React.useState(false)
+  const setDialog = React.useCallback((next: DialogState) => {
+    if (next) setDialogTarget(next)
+    setDialogOpen(next !== null)
+  }, [])
   /** A quiet reload failed: the chart and the last-year list of a newly opened campaign say so. */
   const [quietFailed, setQuietFailed] = React.useState(false)
 
@@ -81,7 +87,8 @@ export function CampaignsV2() {
   React.useEffect(() => {
     paramRef.current = campaignParam
     const quiet = loadedAt.current !== null
-    void Promise.resolve().then(() => load(!quiet))
+    // The first load reports a failure on the page; a later one only in the sections it was for.
+    void Promise.resolve().then(() => load(quiet))
     if (quiet) headingRef.current?.focus()
   }, [campaignParam, load])
 
@@ -126,7 +133,7 @@ export function CampaignsV2() {
       if (result.created) open(result.id)
       else refresh()
     },
-    [open, refresh]
+    [open, refresh, setDialog]
   )
 
   if (failure && !data) {
@@ -219,7 +226,7 @@ export function CampaignsV2() {
 
       {dialog && (
         <CampaignDialog
-          open
+          open={dialogOpen}
           campaign={dialog.mode === "edit" ? dialog.campaign : null}
           onClose={() => setDialog(null)}
           onSaved={onSaved}

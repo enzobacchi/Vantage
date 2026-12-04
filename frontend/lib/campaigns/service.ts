@@ -126,7 +126,8 @@ export async function loadCampaigns(admin: Admin, orgId: string): Promise<Campai
     const t = byCampaign.get(label.id)
     const largestAmount = t ? numOrNull(t.largest_amount) : null
     let largest: Campaign["largest"] = null
-    if (t && largestAmount !== null) {
+    // A campaign holding only refunds has no largest gift to show.
+    if (t && largestAmount !== null && largestAmount > 0) {
       const anonymous = t.largest_is_anonymous === true
       const found = !anonymous && t.largest_donor_id ? names.get(t.largest_donor_id) : undefined
       largest = {

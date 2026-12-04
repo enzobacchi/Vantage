@@ -50,6 +50,14 @@ export function PriorYearList({ campaignId, list, features, onRetry }: PriorYear
   }, [])
 
   const data = list !== "pending" && list.ok ? list.data : null
+  // A reload that changed who is on the list (new dates, someone gave) drops the pages loaded for the old one.
+  const signature = data ? `${data.from}|${data.to}|${data.people}|${data.total}` : null
+  const [seenSignature, setSeenSignature] = React.useState(signature)
+  if (signature !== null && signature !== seenSignature) {
+    setSeenSignature(signature)
+    setExtra([])
+    setExhausted(false)
+  }
   const rows = React.useMemo(() => {
     if (!data) return []
     const seen = new Set<string>()

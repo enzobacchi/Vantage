@@ -6,6 +6,7 @@ import { saveCampaignV2 } from "@/app/actions/campaigns"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, INPUT } from "@/components/v2/donor/edit-donor-dialog"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
+import { useReturnFocus } from "@/components/v2/return-focus"
 import { parseCampaignInput, toCampaignInput } from "@/lib/campaigns/input"
 import type { Campaign, CampaignField, CampaignInput } from "@/lib/campaigns/types"
 
@@ -38,9 +39,14 @@ function titleOf(campaign: Campaign | null): string {
 }
 
 export function CampaignDialog(props: CampaignDialogProps) {
+  const returnFocus = useReturnFocus()
   return (
     <Dialog open={props.open} onOpenChange={(next) => !next && props.onClose()}>
-      <DialogContent data-testid="campaign-dialog" className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        data-testid="campaign-dialog"
+        className="max-h-[85dvh] overflow-y-auto sm:max-w-lg"
+        {...returnFocus}
+      >
         <DialogHeader>
           <DialogTitle className="text-xl leading-7 font-bold">{titleOf(props.campaign)}</DialogTitle>
           <DialogDescription className="sr-only">Name, goal and dates for this campaign.</DialogDescription>

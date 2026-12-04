@@ -51,11 +51,11 @@ test("the frame: v2 scope, menu in order, Home current, nothing from v1", async 
   await loaded(page, "/dashboard")
   await expect(page.locator("html")).toHaveAttribute("data-ui", "v2")
   await expect(main(page).getByRole("link")).toHaveText([
-    "Home", "Donors", "Map", "Tasks", "Major gifts", "Giving", "Log a gift", "Reports",
+    "Home", "Donors", "Map", "Tasks", "Major gifts", "Giving", "Log a gift", "Campaigns", "Reports",
   ])
   await expect(setup(page).getByRole("link")).toHaveText(["Connections", "Settings"])
   await expect(main(page).getByRole("link", { name: "Home", exact: true })).toHaveAttribute("aria-current", "page")
-  for (const absent of ["Campaigns", "Grants", "Mailings"]) {
+  for (const absent of ["Grants", "Mailings"]) {
     await expect(sidebar(page).getByText(absent, { exact: true })).toHaveCount(0)
   }
   await expect(page.getByRole("button", { name: /^Search/ })).toHaveCount(0)
@@ -69,6 +69,7 @@ const ITEMS: { name: string; nav: "Main" | "Setup"; path: string }[] = [
   { name: "Major gifts", nav: "Main", path: "/dashboard/pipeline" },
   { name: "Giving", nav: "Main", path: "/dashboard?view=donations" },
   { name: "Log a gift", nav: "Main", path: "/dashboard/donations/entry" },
+  { name: "Campaigns", nav: "Main", path: "/dashboard/campaigns" },
   { name: "Reports", nav: "Main", path: "/dashboard?view=saved-reports" },
   { name: "Connections", nav: "Setup", path: "/settings?tab=integrations" },
   { name: "Settings", nav: "Setup", path: "/settings" },

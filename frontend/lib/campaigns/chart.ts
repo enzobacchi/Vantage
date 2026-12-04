@@ -71,6 +71,40 @@ function overlaps(a: Box, b: Box, gap = 2): boolean {
   return a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap
 }
 
+type Point = { x: number; y: number }
+type Segment = { a: Point; b: Point }
+type Spot = "right-below" | "right-above" | "right" | "left-below" | "left-above" | "left"
+
+/** The square a dot takes up, for keeping labels off it. */
+function dotBox(d: Point): Box {
+  return { left: d.x - 5, right: d.x + 5, top: d.y - 5, bottom: d.y + 5 }
+}
+
+/** Whether a straight line passes through a box grown by `pad` (Liang-Barsky clipping). */
+function crosses(s: Segment, b: Box, pad = 2): boolean {
+  const dx = s.b.x - s.a.x
+  const dy = s.b.y - s.a.y
+  let t0 = 0
+  let t1 = 1
+  const edges: [number, number][] = [
+    [-dx, s.a.x - (b.left - pad)],
+    [dx, b.right + pad - s.a.x],
+    [-dy, s.a.y - (b.top - pad)],
+    [dy, b.bottom + pad - s.a.y],
+  ]
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) return false
+      continue
+    }
+    const t = q / p
+    if (p < 0) t0 = Math.max(t0, t)
+    else t1 = Math.min(t1, t)
+    if (t0 > t1) return false
+  }
+  return true
+}
+
 function r1(n: number): number {
   return Math.round(n * 10) / 10
 }
@@ -171,56 +205,93 @@ export function buildChart(input: {
     placed.push(boxOf(label.x, label.y, text, bold, anchor))
   }
 
-  /** Right of a dot when the text fits there, otherwise left of it. */
-  function sideOf(dotX: number, w: number): { dx: number; anchor: Anchor } {
-    if (dotX + GAP + w <= width - EDGE) return { dx: GAP, anchor: "start" }
-    return { dx: -GAP, anchor: "end" }
-  }
+  // Everything drawn that a label must not sit on.
+  const segments: Segment[] = [{ a: { x: x0, y: goalY }, b: { x: x1, y: goalY } }]
+  for (let i = 1; i < raisedPoints.length; i++) segments.push({ a: raisedPoints[i - 1], b: raisedPoints[i] })
+  segments.push({ a: { x: xOf(0), y: yOf(0) }, b: { x: xOf(D), y: goalY } })
+  if (forecastDot) segments.push({ a: todayDot, b: forecastDot })
+  if (running) segments.push({ a: { x: todayDot.x, y: goalY }, b: { x: todayDot.x, y: baseY } })
 
-  /** Add a label near its dot, moving it up or down until it clears the ones already placed. */
-  function addNear(dot: { x: number; y: number }, dy: number, text: string, tone: ChartLabel["tone"], bold: boolean) {
-    const { dx, anchor } = sideOf(dot.x, textWidth(text, bold))
-    const x = fitX(dot.x + dx, text, bold, anchor)
-    for (const step of [0, -14, 14, -28, 28, -42, 42]) {
-      const y = dot.y + dy + step
-      if (y < minBaseline || y > maxBaseline) continue
-      if (placed.every((b) => !overlaps(boxOf(x, y, text, bold, anchor), b))) {
-        add(x, y, text, anchor, tone, bold)
-        return
-      }
+  /**
+   * Add a label beside its dot at the first of `spots` that fits inside the plot
+   * and touches no other label, dot or line. Every line here rises to the right,
+   * so "below and right" and "above and left" are the spots a dot's own line
+   * leaves free. If no spot is clear of the lines, the first that clears the
+   * other labels is used (the text has a halo, so a line behind it stays readable).
+   */
+  function addBeside(
+    dot: { x: number; y: number },
+    text: string,
+    tone: ChartLabel["tone"],
+    bold: boolean,
+    spots: Spot[]
+  ) {
+    const h = bold ? 13 : 11
+    // Each spot beside the dot first, then the same spots a line or more further away.
+    const candidates = [0, 14, 28, 42].flatMap((away) =>
+      spots
+        .filter((spot) => away === 0 || spot.includes("-"))
+        .map((spot) => {
+          const anchor: Anchor = spot.startsWith("right") ? "start" : "end"
+          const x = dot.x + (anchor === "start" ? GAP : -GAP)
+          const y = spot.endsWith("below")
+            ? dot.y + h + 5 + away
+            : spot.endsWith("above")
+              ? dot.y - 9 - away
+              : dot.y + 4
+          return { x, y, anchor, box: boxOf(x, y, text, bold, anchor) }
+        })
+    )
+    const inside = candidates.filter(
+      (c) => c.box.left >= EDGE && c.box.right <= width - EDGE && c.box.top >= EDGE && c.box.bottom <= baseY - 2
+    )
+    const free = inside.filter(
+      (c) =>
+        placed.every((b) => !overlaps(c.box, b)) &&
+        dots.every((d) => (d.x === dot.x && d.y === dot.y) || !overlaps(c.box, dotBox(d)))
+    )
+    const best = free.find((c) => segments.every((s) => !crosses(s, c.box))) ?? free[0] ?? inside[0]
+    if (best) {
+      add(best.x, best.y, text, best.anchor, tone, bold)
+      return
     }
-    add(x, dot.y + dy, text, anchor, tone, bold)
+    // No room beside the dot at all (a very short text box): clamp the first spot into the drawing.
+    const first = candidates[0]
+    add(dot.x + (first.anchor === "start" ? GAP : -GAP), first.y, text, first.anchor, tone, bold)
   }
 
   const raisedText = money(Math.round(pace.raisedToDate))
   if (running) {
     const steadyText = `${money(Math.round(pace.steady))} at a steady pace`
-    const wider = Math.max(textWidth(raisedText, true), textWidth(steadyText, false))
-    const { dx, anchor } = sideOf(todayDot.x, wider)
-    let raisedY = todayDot.y + 4
-    let steadyY = steadyDot.y + 4
-    const rBox = boxOf(todayDot.x + dx, raisedY, raisedText, true, anchor)
-    const sBox = boxOf(steadyDot.x + dx, steadyY, steadyText, false, anchor)
-    if (overlaps(rBox, sBox)) {
-      if (pace.difference >= 0) {
-        raisedY = todayDot.y - 8
-        steadyY = steadyDot.y + 16
-      } else {
-        raisedY = todayDot.y + 18
-        steadyY = steadyDot.y - 8
-      }
-    }
-    add(todayDot.x + dx, raisedY, raisedText, anchor, "indigo", true)
-    add(steadyDot.x + dx, steadyY, steadyText, anchor, "muted", false)
+    const ahead = pace.difference >= 0
+    // The upper of the two dots takes the space above it, the lower the space below.
+    addBeside(
+      todayDot,
+      raisedText,
+      "indigo",
+      true,
+      ahead
+        ? ["left-above", "right-below", "right-above", "left-below", "right", "left"]
+        : ["right-below", "left-below", "left-above", "right-above", "right", "left"]
+    )
+    addBeside(
+      steadyDot,
+      steadyText,
+      "muted",
+      false,
+      ahead
+        ? ["right-below", "left-below", "left-above", "right-above", "right", "left"]
+        : ["left-above", "right-above", "right-below", "left-below", "right", "left"]
+    )
     if (forecast && forecastDot) {
       const text =
         forecast.kind === "date"
           ? `Goal around ${shortDate(forecast.date, today)}`
           : `About ${aboutMoney(forecast.amount)} by ${shortDate(endsOn, today)}`
-      addNear(forecastDot, -9, text, "indigo", false)
+      addBeside(forecastDot, text, "indigo", false, ["right-above", "left-above", "left-below", "right-below", "left", "right"])
     }
   } else if (finished) {
-    addNear(todayDot, -9, raisedText, "indigo", true)
+    addBeside(todayDot, raisedText, "indigo", true, ["left-above", "left-below", "left", "right-above", "right-below"])
   }
   const goalText = `${money(goal)} goal`
   const goalBox = boxOf(x0, goalY - 6, goalText, false, "start")

@@ -1,6 +1,6 @@
 # Plan: Campaign goal view
 
-**Status: proposed — not built. Needs owner approval (includes a schema change).**
+**Status: superseded on 2026-12-04 by Experience v2 slice 9 (Campaigns).** Its database idea (goal and dates on the campaign label) was kept; its screen was not. See `design-system/vantage/pages/campaigns.md` and `CLAUDE.md` → Experience v2.
 Written 2026-11-03 for the Andrews University Advancement pilot.
 
 ## Why

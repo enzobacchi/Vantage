@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /**
  * The frame around every screen: sidebar, header, the two account menus, the
@@ -18,7 +19,7 @@ test.beforeAll(async () => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://unset"
   if (!["127.0.0.1", "localhost"].includes(new URL(url).hostname)) throw new Error("Local Supabase stack only")
   const admin = createClient(url, process.env.SUPABASE_SERVICE_ROLE_KEY ?? "", { auth: { persistSession: false } })
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
   const { data: donor } = await admin
     .from("donors")
@@ -100,7 +101,7 @@ for (const start of ["/dashboard/pipeline", "/settings?tab=team"]) {
 
 test("sidebar: organisation name goes Home, Settings opens settings, Scout opens the chat window", async ({ page }) => {
   await page.goto("/dashboard/pipeline")
-  await sidebar(page).getByRole("link", { name: /Sample Outreach \(Local\)/ }).click()
+  await sidebar(page).getByRole("link", { name: SAMPLE_ORG_NAME }).click()
   await expect(page).toHaveURL("/dashboard")
 
   await sidebar(page).getByRole("link", { name: "Settings", exact: true }).click()
@@ -116,7 +117,7 @@ test("sidebar: organisation name goes Home, Settings opens settings, Scout opens
 test("header: logo, search, Scout, Feedback and the theme switch", async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("theme", "light"))
   await page.goto("/dashboard/pipeline")
-  await expect(header(page).getByText("Sample Outreach (Local)")).toBeVisible()
+  await expect(header(page).getByText(SAMPLE_ORG_NAME)).toBeVisible()
 
   await header(page).getByRole("button", { name: /Search/ }).click()
   await expect(searchBox(page)).toBeVisible()

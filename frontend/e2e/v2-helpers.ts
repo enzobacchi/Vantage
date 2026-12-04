@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs"
 
 import type { Page } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /** Shared by the Experience v2 browser suites. Local Supabase stack only. */
 
@@ -22,7 +23,7 @@ export function assertLocalStack() {
 /** The sample organisation's id (after the localhost guard). */
 export async function sampleOrgId(): Promise<string> {
   assertLocalStack()
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
   return org.id
 }

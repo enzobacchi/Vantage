@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
 
 import { runFilterQuery } from "@/lib/reports/run-filter-query"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /**
  * The report builder's query, run directly against the local 3,000-donor
@@ -16,7 +17,7 @@ const admin = createClient(
 )
 
 async function sampleOrgId(): Promise<string> {
-  const { data } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!data) throw new Error("Sample org not seeded")
   return data.id as string
 }

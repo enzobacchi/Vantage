@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
 
 import { logTouchpoint } from "@/lib/meter/log-touchpoint"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /** The Ready to ask card on Home and the meter column in the donor list. */
 
@@ -23,7 +24,7 @@ async function cleanup() {
 }
 
 test.beforeAll(async () => {
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
   const { data } = await admin
     .from("donors")

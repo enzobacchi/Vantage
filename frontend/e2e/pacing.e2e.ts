@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
 
 import { loadGivingPacing } from "@/lib/pacing/service"
+import { SAMPLE_ORG_NAME } from "./env"
 
 /** Giving pacing on Home: the card's numbers equal a direct sum of the gifts table. */
 
@@ -43,7 +44,7 @@ async function sumGifts(start: string, end: string) {
 }
 
 test.beforeAll(async () => {
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
   orgId = org.id
 })

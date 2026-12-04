@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
+import { SAMPLE_ORG_NAME } from "./env"
 
 // These are the paths an organisation WITHOUT any design-partner feature uses
 // every day, so the per-organisation switches are turned off for this file and
@@ -10,7 +11,7 @@ const admin = createClient(
   { auth: { persistSession: false } }
 )
 async function setSampleOrgFeatures(enabled: boolean) {
-  const { data: org } = await admin.from("organizations").select("id").eq("name", "Sample Outreach (Local)").single()
+  const { data: org } = await admin.from("organizations").select("id").eq("name", SAMPLE_ORG_NAME).single()
   if (!org) throw new Error("Sample org not seeded")
   await admin.from("org_features").update({ enabled }).eq("org_id", org.id).neq("feature_key", "experience_v2")
 }
@@ -26,7 +27,7 @@ test.afterAll(() => setSampleOrgFeatures(true))
 test("dashboard shows the organisation's headline numbers", async ({ page }) => {
   await page.goto("/dashboard")
   await expect(page.getByRole("heading", { name: "Dashboard", level: 1 })).toBeVisible()
-  await expect(page.getByText("Sample Outreach (Local)").first()).toBeVisible()
+  await expect(page.getByText(SAMPLE_ORG_NAME).first()).toBeVisible()
   await expect(page.getByText(/Total Donors\s*3,000/)).toBeVisible()
   await expect(page.getByText(/Total Revenue\s*\$[\d,]+/)).toBeVisible()
 })

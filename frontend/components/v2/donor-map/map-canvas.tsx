@@ -96,7 +96,9 @@ function Pin({ person, order, ready, selected, tripPlanned, fill, onSelect }: Pi
     ? "ring-[3px] ring-indigo ring-offset-4 ring-offset-background"
     : ready
       ? "ring-[3px] ring-marigold"
-      : ""
+      : order !== null
+        ? "ring-2 ring-background"
+        : ""
   return (
     <button
       type="button"
@@ -363,10 +365,23 @@ export function MapCanvas({ people, trip, selectedId, meterOn, active, breaks, l
     layout: { "circle-sort-key": ["get", "band"] },
     paint: {
       "circle-color": bandMatch(ramp.fill),
-      "circle-radius": bandMatch(BAND_RADIUS),
+      // A little smaller zoomed out (where dots crowd) and larger zoomed right in.
+      "circle-radius": [
+        "interpolate",
+        ["linear"],
+        ["zoom"],
+        3,
+        bandMatch(BAND_RADIUS.map((r) => r * 0.7)),
+        9,
+        bandMatch(BAND_RADIUS),
+        14,
+        bandMatch(BAND_RADIUS.map((r) => r * 1.35)),
+      ],
       "circle-stroke-width": 1,
       "circle-stroke-color": ramp.stroke,
-      "circle-opacity": 0.92,
+      // With a trip on screen everyone else steps back, so the numbered stops stand out.
+      "circle-opacity": trip ? 0.35 : 0.92,
+      "circle-stroke-opacity": trip ? 0.35 : 1,
     },
   }
   const hitLayer: LayerProps = {

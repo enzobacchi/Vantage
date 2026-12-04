@@ -12,6 +12,7 @@
 > - donor profile (`pages/donor-profile.md`)
 > - donors list (`pages/donors.md`)
 > - Major gifts (`pages/major-gifts.md`)
+> - Giving, All gifts and Trends (`pages/giving.md`)
 > - donors map and Plan a trip (`pages/donor-map.md`)
 
 **Project:** Vantage

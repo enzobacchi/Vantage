@@ -7,6 +7,7 @@ import { useAppShell } from "@/components/app-shell"
 import { useNav } from "@/components/nav-context"
 import { DonorMapSkeleton } from "@/components/v2/donor-map/donor-map-skeleton"
 import { DonorsSkeleton } from "@/components/v2/donors/donors-skeleton"
+import { GivingSkeleton } from "@/components/v2/giving/giving-skeleton"
 import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
 import { SettingsView } from "@/components/views/settings-view"
 import { DashboardView } from "@/components/views/dashboard-view"
@@ -41,6 +42,18 @@ function DonorsView() {
   return ui === "v2" ? <DonorsListV2 /> : <DonorCRMView />
 }
 
+// The Experience v2 Giving screen, loaded on demand in the same way.
+const GivingV2 = dynamic(
+  () => import("@/components/v2/giving/giving-v2").then((m) => m.GivingV2),
+  { loading: () => <GivingSkeleton /> }
+)
+
+/** Giving: the v2 screen when the organisation's frame is v2, otherwise today's donations view. */
+function GivingView() {
+  const { ui } = useAppShell()
+  return ui === "v2" ? <GivingV2 /> : <DonationsView />
+}
+
 // The Experience v2 map, loaded on demand in the same way.
 const DonorMapV2 = dynamic(
   () => import("@/components/v2/donor-map/donor-map-v2").then((m) => m.DonorMapV2),
@@ -56,7 +69,7 @@ function MapView() {
 const VIEWS = {
   dashboard: HomeView,
   "donor-crm": DonorsView,
-  donations: DonationsView,
+  donations: GivingView,
   "donor-map": MapView,
   "saved-reports": SavedReportsView,
   settings: SettingsView,

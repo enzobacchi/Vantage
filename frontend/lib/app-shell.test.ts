@@ -113,7 +113,7 @@ describe("V2_MENU", () => {
     expect(V2_MENU.main.map((group) => group.map((item) => item.id))).toEqual([
       ["home"],
       ["donors", "major-gifts"],
-      ["giving", "reports"],
+      ["giving", "campaigns", "reports"],
     ])
     expect(V2_MENU.setup.map((item) => item.id)).toEqual(["connections", "settings"])
   })
@@ -135,10 +135,11 @@ describe("V2_MENU", () => {
     expect(byId["major-gifts"]).toMatchObject({ label: "Major gifts", href: "/dashboard/pipeline" })
     expect(byId.giving).toMatchObject({ label: "Giving", view: "donations" })
     expect(byId["log-gift"]).toMatchObject({ label: "Log a gift", href: "/dashboard/donations/entry" })
+    expect(byId.campaigns).toMatchObject({ label: "Campaigns", href: "/dashboard/campaigns" })
     expect(byId.reports).toMatchObject({ label: "Reports", view: "saved-reports" })
     expect(byId.connections).toMatchObject({ label: "Connections", href: "/settings?tab=integrations" })
     expect(byId.settings).toMatchObject({ label: "Settings", href: "/settings" })
-    expect(flat).toHaveLength(9)
+    expect(flat).toHaveLength(10)
   })
 
   it("gives every item exactly one target", () => {
@@ -149,7 +150,7 @@ describe("V2_MENU", () => {
 
   it("has no entry for screens that do not exist yet", () => {
     const labels = allItems([...V2_MENU.main.flat(), ...V2_MENU.setup]).map((item) => item.label)
-    for (const missing of ["Campaigns", "Grants", "Mailings"]) expect(labels).not.toContain(missing)
+    for (const missing of ["Grants", "Mailings"]) expect(labels).not.toContain(missing)
   })
 })
 
@@ -165,6 +166,8 @@ describe("v2ActiveItem", () => {
     ["/dashboard", "?view=saved-reports", "reports"],
     ["/dashboard/pipeline", "", "major-gifts"],
     ["/dashboard/pipeline/anything", "", "major-gifts"],
+    ["/dashboard/campaigns", "", "campaigns"],
+    ["/dashboard/campaigns", "?campaign=abc", "campaigns"],
     ["/dashboard/donations/entry", "", "log-gift"],
     ["/settings", "", "settings"],
     ["/settings", "?tab=team", "settings"],

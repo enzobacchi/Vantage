@@ -325,6 +325,8 @@ async function generate(args: { system: string; prompt: string }): Promise<unkno
       system: args.system,
       prompt: args.prompt,
       temperature: 0,
+      // Same as askReportV2 in app/actions/reports-v2.ts.
+      providerOptions: { anthropic: { structuredOutputMode: "jsonTool" } },
     })
   try {
     return (await run()).object

@@ -376,6 +376,10 @@ export async function askReportV2(input: {
               maxOutputTokens: ASK_MAX_OUTPUT_TOKENS,
               maxRetries: 1,
               abortSignal: AbortSignal.timeout(ASK_TIMEOUT_MS),
+              // The flat answer schema has more optional fields than Anthropic's native
+              // structured output accepts ("Schema is too complex"); the JSON tool has no
+              // such limit and Haiku 4.5 supports forced tool use.
+              providerOptions: { anthropic: { structuredOutputMode: "jsonTool" } },
             })
             answered = true
             return result.object

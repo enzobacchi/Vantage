@@ -1,0 +1,487 @@
+/**
+ * v2 Reports: every database read and the two writes. Server-only.
+ * Spec: design-system/vantage/pages/reports-v2.md.
+ *
+ * Callers pass an organisation derived from the signed-in user. The admin
+ * client bypasses RLS, so every query here filters by that organisation:
+ * `saved_reports`, `report_folders`, `organization_members` and `tags` by
+ * `organization_id`; `donors` and `donations` by `org_id`; `organizations` by
+ * its own `id`; `report_shares` (no organisation column) through its report
+ * with `saved_reports!inner(organization_id)`. The shared engine
+ * (lib/reports/run-filter-query.ts), `loadIndex`, `loadMonthlyStopped` and
+ * `listMeterFills` take the same organisation and filter by it themselves.
+ * Every function throws on a database error rather than returning a partial
+ * result. Whether the feature is on is the caller's check
+ * (app/actions/reports-v2.ts).
+ */
+
+import { loadIndex, loadMonthlyStopped } from "@/lib/donors-list/service"
+import { loadFiscalStartMonth } from "@/lib/major-gifts/service"
+import { listMeterFills } from "@/lib/meter/service"
+import {
+  MAX_ROWS,
+  REPORT_COLUMN_CONFIG,
+  csvCell,
+  mapRowToOutputColumns,
+  runFilterQuery,
+} from "@/lib/reports/run-filter-query"
+import type { createAdminClient } from "@/lib/supabase/admin"
+import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
+import type { Json } from "@/types/database"
+
+import { compile } from "./criteria"
+import { buildRows, defaultSort, sortRows, totalOf } from "./results"
+import type {
+  Answer,
+  Clock,
+  Criteria,
+  ExportTable,
+  FolderOption,
+  StoredReport,
+  TagOption,
+  Teammate,
+  Visibility,
+} from "./types"
+
+type Admin = ReturnType<typeof createAdminClient>
+
+type PageResult<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+
+// ── Team, tags, folders, fiscal year ────────────────────────────────────────
+
+/** The name rule of lib/org-member-profiles.ts (`toProfile`), kept identical. */
+function displayName(user: { email?: string | null; user_metadata?: Record<string, unknown> | null } | null): string {
+  const email = user?.email ?? ""
+  const name =
+    (user?.user_metadata?.full_name as string) ?? (user?.user_metadata?.name as string) ?? email.split("@")[0] ?? "—"
+  return String(name).trim() || "—"
+}
+
+/** Every member's user id. No auth lookups. */
+export async function loadMemberIds(admin: Admin, orgId: string): Promise<Set<string>> {
+  const rows = await fetchAllRows<{ user_id: string }>((from, to) =>
+    admin
+      .from("organization_members")
+      .select("user_id")
+      .eq("organization_id", orgId)
+      .order("user_id")
+      .range(from, to)
+  )
+  return new Set(rows.map((r) => r.user_id))
+}
+
+/**
+ * Every member of the organisation with a display name, from the same sources
+ * as `getOrgAssignees` (membership rows, then each user's auth record). Unlike
+ * that helper it throws when anything fails, including one auth lookup: a
+ * teammate missing here is a teammate whose name is not hidden from the model.
+ */
+export async function loadTeam(admin: Admin, orgId: string): Promise<Teammate[]> {
+  const rows = await fetchAllRows<{ user_id: string; created_at: string }>((from, to) =>
+    admin
+      .from("organization_members")
+      .select("user_id, created_at")
+      .eq("organization_id", orgId)
+      .order("created_at", { ascending: false })
+      .order("user_id")
+      .range(from, to)
+  )
+  const seen = new Set<string>()
+  const unique = rows.filter((r) => (seen.has(r.user_id) ? false : (seen.add(r.user_id), true)))
+  const team = await Promise.all(
+    unique.map(async (r): Promise<Teammate | null> => {
+      const { data, error } = await admin.auth.admin.getUserById(r.user_id)
+      // A membership left behind by a deleted login has no name to hide and no one to share with.
+      if (error && error.status === 404) return null
+      if (error) throw new Error(error.message)
+      return { userId: r.user_id, name: displayName(data?.user ?? null) }
+    })
+  )
+  return team.filter((t): t is Teammate => t !== null)
+}
+
+export async function loadTags(admin: Admin, orgId: string): Promise<TagOption[]> {
+  const rows = await fetchAllRows<{ id: string; name: string | null }>((from, to) =>
+    admin.from("tags").select("id, name").eq("organization_id", orgId).order("name").order("id").range(from, to)
+  )
+  return rows.map((r) => ({ id: r.id, name: r.name ?? "" }))
+}
+
+export async function loadFolders(admin: Admin, orgId: string): Promise<FolderOption[]> {
+  const rows = await fetchAllRows<{ id: string; name: string }>((from, to) =>
+    admin
+      .from("report_folders")
+      .select("id, name")
+      .eq("organization_id", orgId)
+      .order("name")
+      .order("id")
+      .range(from, to)
+  )
+  return rows.map((r) => ({ id: r.id, name: r.name }))
+}
+
+/** 1 to 12; 1 when not set. Reads the organisation's own row. */
+export async function loadFiscalStart(admin: Admin, orgId: string): Promise<number> {
+  return loadFiscalStartMonth(admin, orgId)
+}
+
+// ── Stored reports ──────────────────────────────────────────────────────────
+
+/**
+ * Never `content` or the whole `filter_criteria`: older rows keep a
+ * multi-megabyte table inside. Three paths of it only.
+ */
+const STORED_COLUMNS =
+  "id, title, type, created_at, created_by_user_id, visibility, folder_id, " +
+  "source:filter_criteria->>reportSource, filters:filter_criteria->filters, " +
+  "v2:filter_criteria->v2, selectedColumns:filter_criteria->selectedColumns"
+
+type StoredDbRow = {
+  id: string
+  title: string
+  type: string | null
+  created_at: string
+  created_by_user_id: string | null
+  visibility: string | null
+  folder_id: string | null
+  source: string | null
+  filters: unknown
+  v2: unknown
+  selectedColumns: unknown
+}
+
+/**
+ * The column is `text`, default 'shared'. Anything that is not one of the
+ * three known values is read as "private": shown only to its maker (or to
+ * everyone when it has none), never wider than the existing routes show it.
+ */
+function toVisibility(v: string | null): Visibility {
+  return v === "shared" || v === "specific" || v === "private" ? v : "private"
+}
+
+function toStored(r: StoredDbRow): StoredReport {
+  return {
+    id: r.id,
+    title: r.title,
+    type: r.type,
+    createdAt: r.created_at,
+    createdBy: r.created_by_user_id,
+    visibility: toVisibility(r.visibility),
+    folderId: r.folder_id,
+    source: typeof r.source === "string" ? r.source : null,
+    filters: r.filters ?? null,
+    v2: r.v2 ?? null,
+    selectedColumns: r.selectedColumns ?? null,
+  }
+}
+
+/** Every report of the organisation, newest first then id. Visibility is the caller's check. */
+export async function listStoredReports(admin: Admin, orgId: string): Promise<StoredReport[]> {
+  const rows = await fetchAllRows<StoredDbRow>(
+    (from, to) =>
+      admin
+        .from("saved_reports")
+        .select(STORED_COLUMNS)
+        .eq("organization_id", orgId)
+        .order("created_at", { ascending: false })
+        .order("id")
+        .range(from, to) as unknown as PageResult<StoredDbRow>
+  )
+  return rows.map(toStored)
+}
+
+/** One report, pinned by id AND organisation; null when there is none. */
+export async function loadStoredReport(admin: Admin, orgId: string, reportId: string): Promise<StoredReport | null> {
+  const { data, error } = await admin
+    .from("saved_reports")
+    .select(STORED_COLUMNS)
+    .eq("id", reportId)
+    .eq("organization_id", orgId)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return data ? toStored(data as unknown as StoredDbRow) : null
+}
+
+/** Report id → the user ids it is shared with. Scoped through the report's organisation. */
+export async function loadShares(admin: Admin, orgId: string, reportIds?: string[]): Promise<Map<string, string[]>> {
+  type Row = { report_id: string; user_id: string }
+  const base = () =>
+    admin
+      .from("report_shares")
+      .select("report_id, user_id, saved_reports!inner(organization_id)")
+      .eq("saved_reports.organization_id", orgId)
+
+  let rows: Row[]
+  if (reportIds === undefined) {
+    rows = await fetchAllRows<Row>(
+      (from, to) => base().order("id").range(from, to) as unknown as PageResult<Row>
+    )
+  } else if (reportIds.length === 0) {
+    rows = []
+  } else {
+    rows = await fetchAllByIds<Row>(
+      reportIds,
+      (ids, from, to) => base().in("report_id", ids).order("id").range(from, to) as unknown as PageResult<Row>
+    )
+  }
+
+  const out = new Map<string, string[]>()
+  for (const r of rows) {
+    const list = out.get(r.report_id)
+    if (list) {
+      if (!list.includes(r.user_id)) list.push(r.user_id)
+    } else {
+      out.set(r.report_id, [r.user_id])
+    }
+  }
+  return out
+}
+
+// ── Running conditions ──────────────────────────────────────────────────────
+
+const toCents = (amount: unknown): number => {
+  const n = Number(amount)
+  return Number.isFinite(n) ? Math.round(n * 100) : 0
+}
+
+/** Each donor's gifts dated from `from` to `to`, both included (refunds are negative), in dollars. */
+async function loadWindowSums(admin: Admin, orgId: string, from: string, to: string): Promise<Map<string, number>> {
+  type Row = { id: string; donor_id: string | null; amount: unknown }
+  const rows = await fetchAllRows<Row>(
+    (start, end) =>
+      admin
+        .from("donations")
+        .select("id, donor_id, amount")
+        .eq("org_id", orgId)
+        .gte("date", from)
+        .lte("date", to)
+        .order("id")
+        .range(start, end) as unknown as PageResult<Row>
+  )
+  const cents = new Map<string, number>()
+  for (const r of rows) {
+    if (!r.donor_id) continue
+    cents.set(r.donor_id, (cents.get(r.donor_id) ?? 0) + toCents(r.amount))
+  }
+  const out = new Map<string, number>()
+  for (const [id, c] of cents) out.set(id, c / 100)
+  return out
+}
+
+type Run = {
+  answer: Answer
+  /** The engine's rows by donor id, with the requested columns; empty when no columns were asked for. */
+  columnRows: Map<string, Record<string, unknown>>
+}
+
+/**
+ * The one place a report is worked out. With `columns`, the same engine call
+ * that picks the people also reads those columns, so an export runs the
+ * conditions once.
+ */
+async function run(
+  admin: Admin,
+  orgId: string,
+  args: { criteria: Criteria; clock: Clock; touchpointMeter: boolean; columns: string[] }
+): Promise<Run> {
+  const { criteria, clock, touchpointMeter, columns } = args
+  const compiled = compile(criteria, clock)
+  const engineNeeded = compiled.filters.length > 0
+  const wantColumns = columns.length > 0
+
+  const [engine, index] = await Promise.all([
+    engineNeeded || wantColumns
+      ? runFilterQuery({ orgId, filters: compiled.filters, selectedColumns: columns, allowEmpty: true })
+      : Promise.resolve(null),
+    loadIndex(admin, orgId),
+  ])
+
+  const matchedIds: string[] = engineNeeded
+    ? (engine?.rows ?? []).map((r) => r.id).filter((id): id is string => typeof id === "string")
+    : index.map((r) => r.id)
+
+  // Identical windows are read once.
+  const byKey = new Map<string, Promise<Map<string, number>>>()
+  const windowSums = await Promise.all(
+    compiled.windows.map((w) => {
+      const key = `${w.from}|${w.to}`
+      let p = byKey.get(key)
+      if (!p) {
+        p = loadWindowSums(admin, orgId, w.from, w.to)
+        byKey.set(key, p)
+      }
+      return p
+    })
+  )
+
+  const [monthly, fills] = await Promise.all([
+    compiled.monthlyMissed ? loadMonthlyStopped(admin, orgId, index, clock.today) : Promise.resolve(null),
+    touchpointMeter ? listMeterFills(admin, orgId, { minFill: 1 }) : Promise.resolve([]),
+  ])
+  const readyIds = new Set(fills.filter((f) => f.ready).map((f) => f.donorId))
+
+  const rows = sortRows(
+    buildRows({
+      matchedIds,
+      index,
+      compiled,
+      windowSums,
+      readyIds,
+      monthlyMissedIds: monthly === null ? null : new Set(monthly),
+    }),
+    defaultSort(compiled.windows.length > 0)
+  )
+
+  const first = compiled.windows[0]
+  const answer: Answer = {
+    criteria,
+    rows,
+    window: first ? { from: first.from, to: first.to } : null,
+    total: totalOf(rows),
+    // Without engine filters nothing is cut: every donor in the index is read.
+    mayBeIncomplete:
+      engineNeeded && index.length > MAX_ROWS && (compiled.narrowsLate || matchedIds.length >= MAX_ROWS),
+    today: clock.today,
+  }
+
+  const columnRows = new Map<string, Record<string, unknown>>()
+  if (wantColumns) {
+    for (const r of engine?.rows ?? []) if (typeof r.id === "string") columnRows.set(r.id, r)
+    // With no engine filters the engine still stops at MAX_ROWS donors; read the rest directly.
+    const missing = rows.map((r) => r.id).filter((id) => !columnRows.has(id))
+    if (missing.length > 0) {
+      for (const r of await loadDonorColumns(admin, orgId, missing, columns)) columnRows.set(r.id as string, r)
+    }
+  }
+  return { answer, columnRows }
+}
+
+/** The export columns' database fields for these donors, filtered by the organisation. */
+async function loadDonorColumns(
+  admin: Admin,
+  orgId: string,
+  donorIds: string[],
+  columns: string[]
+): Promise<Array<Record<string, unknown>>> {
+  const fields = new Set<string>(["id"])
+  for (const c of columns) for (const f of REPORT_COLUMN_CONFIG[c]?.dbColumns ?? []) fields.add(f)
+  return fetchAllByIds<Record<string, unknown>>(
+    donorIds,
+    (ids, from, to) =>
+      admin
+        .from("donors")
+        .select([...fields].join(","))
+        .eq("org_id", orgId)
+        .in("id", ids)
+        .order("id")
+        .range(from, to) as unknown as PageResult<Record<string, unknown>>
+  )
+}
+
+/** A cell as v1's generate route writes it before quoting: null is empty, anything else its text. */
+const cellText = (value: unknown): string => (value == null ? "" : String(value))
+
+function tableOf(answer: Answer, columnRows: Map<string, Record<string, unknown>>, columns: string[]): ExportTable {
+  const headers = columns.map((id) => REPORT_COLUMN_CONFIG[id]?.label ?? id)
+  const rows = answer.rows.map((row) => {
+    const raw = columnRows.get(row.id) ?? { id: row.id }
+    const out = mapRowToOutputColumns(raw, columns)
+    return columns.map((id) => cellText(out[id]))
+  })
+  return { headers, rows }
+}
+
+export async function runCriteria(
+  admin: Admin,
+  orgId: string,
+  args: { criteria: Criteria; clock: Clock; touchpointMeter: boolean }
+): Promise<Answer> {
+  return (await run(admin, orgId, { ...args, columns: [] })).answer
+}
+
+/** The answer and its table in one run (used when saving, so the conditions run once). */
+export async function runWithTable(
+  admin: Admin,
+  orgId: string,
+  args: { criteria: Criteria; clock: Clock; columns: string[]; touchpointMeter: boolean }
+): Promise<{ answer: Answer; table: ExportTable }> {
+  const { answer, columnRows } = await run(admin, orgId, args)
+  return { answer, table: tableOf(answer, columnRows, args.columns) }
+}
+
+/** The people `runCriteria` returns, in the same order, with the chosen columns as text. */
+export async function exportTable(
+  admin: Admin,
+  orgId: string,
+  args: { criteria: Criteria; clock: Clock; columns: string[]; touchpointMeter: boolean }
+): Promise<ExportTable> {
+  return (await runWithTable(admin, orgId, args)).table
+}
+
+/**
+ * The stored CSV copy the phone app and the v1 screen read: v1's `csvCell`,
+ * "\n" between lines, exactly as the generate route and Scout's chat tool
+ * write it (not the formula-guarded download).
+ */
+export function contentCsv(table: ExportTable): string {
+  return [table.headers.map(csvCell).join(","), ...table.rows.map((r) => r.map(csvCell).join(","))].join("\n")
+}
+
+// ── Writes ──────────────────────────────────────────────────────────────────
+
+/** A new report, private to its maker. Same columns as Scout's `create_custom_report`. */
+export async function insertReport(
+  admin: Admin,
+  orgId: string,
+  args: {
+    userId: string
+    title: string
+    filterCriteria: Record<string, unknown>
+    content: string
+    rowCount: number
+    summary: string
+  }
+): Promise<StoredReport> {
+  const { data, error } = await admin
+    .from("saved_reports")
+    .insert({
+      organization_id: orgId,
+      title: args.title,
+      type: "CSV",
+      content: args.content,
+      query: "",
+      summary: args.summary,
+      records_count: args.rowCount,
+      visibility: "private",
+      created_by_user_id: args.userId,
+      filter_criteria: args.filterCriteria as Json,
+    })
+    .select(STORED_COLUMNS)
+    .single()
+  if (error) throw new Error(error.message)
+  if (!data) throw new Error("insert returned no row")
+  return toStored(data as unknown as StoredDbRow)
+}
+
+/** Pinned by id AND organisation; null when no row matched. Title, maker and visibility are left as they are. */
+export async function updateReport(
+  admin: Admin,
+  orgId: string,
+  reportId: string,
+  args: { filterCriteria: Record<string, unknown>; content: string; rowCount: number; summary: string }
+): Promise<StoredReport | null> {
+  const { data, error } = await admin
+    .from("saved_reports")
+    .update({
+      content: args.content,
+      summary: args.summary,
+      records_count: args.rowCount,
+      filter_criteria: args.filterCriteria as Json,
+    })
+    .eq("id", reportId)
+    .eq("organization_id", orgId)
+    .select(STORED_COLUMNS)
+    .maybeSingle()
+  if (error) throw new Error(error.message)
+  return data ? toStored(data as unknown as StoredDbRow) : null
+}

@@ -37,7 +37,7 @@ A back link, "All mailings", then the subject as the page title ("New group emai
 2. **What it says** — the subject; a two-way choice of look (**With your logo** / **Plain, like a personal email**); a two-way choice of who it is from ("Dana Whitfield, Sample Outreach" / "Sample Outreach") with the address it will come from and where replies go shown under it in `--ink-2`; then the blocks. Each block is a hairline box with its kind as a small label, its fields, and three icon buttons with labels for screen readers: Move up, Move down, Remove. **Add a block** is a menu: Greeting, Heading, Text, Picture, Video, Button, Divider. The footer is shown under the blocks as a fixed, greyed box: the organisation's name, postal address and "Unsubscribe", with "Always included" beside it.
 3. **Check and send** — **Send a test to myself** (secondary; "Goes only to dana@example.org") and **Send to 412 people** (the page's one filled button; 48px tall).
 
-**The preview** is the real email in a frame, with a Phone / Computer width switch above it. From 1280px it sits beside sections 1 to 3 and stays in view while the page scrolls; below that it sits between "What it says" and "Check and send". It follows the editor a moment after typing stops.
+**The preview** is the real email in a frame, with a Phone / Computer width switch above it. From 1280px it sits beside sections 1 to 3 and is meant to stay in view while the page scrolls (**not working yet**, see Responsive); below that it sits between "What it says" and "Check and send". It follows the editor a moment after typing stops. The frame always keeps the email's true width (375px for Phone, 640px for Computer), so the email wraps exactly as it will in an inbox; when the box is narrower than that, the whole frame is drawn smaller to fit and the line under the switch adds "Made smaller here to fit." It never scrolls sideways. It opens on Computer unless that would have to be drawn below 60% of its size (a phone), where it opens on Phone; once the person picks a width, their choice stays.
 
 **Saving** is automatic: a short line near the title says "Saving…" then "Saved." A failed save says "Couldn't save. Try again" and keeps what was typed.
 
@@ -107,9 +107,9 @@ Not inside the app frame; no menu, no sign-in. Centred, calm, the organisation's
 
 ## Responsive
 
-- 375: one column. Radio rows, selects and block boxes take the full width. The preview is its own section above "Check and send" at phone width. The people sheet is full width.
-- 768 and 1024: one column, 720px at most, the preview section at computer width inside a box that scrolls sideways within itself if it must. The page never scrolls sideways.
-- 1280 and up: two columns, the editor (about 560px) and the preview (the rest, at most 640px), with the preview staying in view.
+- 375: one column. Radio rows, selects and block boxes take the full width. The preview is its own section above "Check and send", opening on Phone, drawn slightly smaller to fit. The people sheet is full width.
+- 768 and 1024: one column, 720px at most, the preview section on Computer, at full size at 768 and a touch smaller at 1024 (the menu takes room there). Neither the page nor the preview scrolls sideways at any width.
+- 1280 and up: two columns, the editor (about 560px) and the preview (the rest, at most 672px: the 640px email and the box's padding), with the preview meant to stay in view. **Today it does not**: it is marked to stick, but the app frame scrolls the whole window rather than its own inner area, so the preview scrolls away with the page (measured 2026-12-04). The cure is in the shared frame (`app/dashboard/dashboard-shell.tsx`: give the v2 content column the window's height so its inner area is what scrolls), which is not this slice's file and waits for the owner's decision; when that lands, also shorten the frame (`FRAME` in `mailing-editor-v2.tsx`) by about 2rem so the line under it is not cut off. Between 1280 and about 1580 the Computer preview is drawn a little smaller to fit its column. Spare height goes below the last section, never between sections.
 - Every control is 44px tall; icon buttons are 44px squares with 8px between them.
 
 ## Accessibility
@@ -143,4 +143,5 @@ Not carried over from v1: the Gmail compose window stays where it is (the donors
 - The skill recommends shadcn's Form with react-hook-form and Zod in the browser. The project keeps client state in `useState` and validates on the server with Zod; this screen follows the project, with the same Zod schema imported for the messages beside fields.
 - The skill prefers server actions wired to `<form action>`. This screen autosaves and sends in batches, so it calls its actions from handlers, as the other v2 screens do.
 - The skill suggests offering a keyboard alternative to drag and drop. There is no drag and drop at all: Move up and Move down are the only way, for everyone.
+- The first draft of this page let the preview scroll sideways inside its own box on narrow screens. The skill's `horizontal-scroll` and `scroll-behavior` rules (no sideways scrolling, no scroll area nested in the page) won: the frame is drawn smaller instead.
 - The skill suggests toasts for success. Results that matter here (sent, failed, test sent) are shown in place, where the person is looking, as `MASTER.md` asks; toasts are kept for results elsewhere on the screen.

@@ -158,8 +158,12 @@ function HoldLine({ send }: { send: SendHook }) {
 function ConfirmSendDialog({ send, fromName }: { send: SendHook; fromName: string }) {
   const state = send.state
   const open = state.kind === "confirm"
-  const count = state.kind === "confirm" ? state.count : 0
-  const changed = state.kind === "confirm" && state.changed
+  // The window fades out after it closes: it keeps saying what it asked, not "0 people".
+  const [asked, setAsked] = React.useState({ count: 0, changed: false })
+  if (state.kind === "confirm" && (asked.count !== state.count || asked.changed !== state.changed)) {
+    setAsked({ count: state.count, changed: state.changed })
+  }
+  const { count, changed } = asked
   return (
     <Dialog open={open} onOpenChange={(next) => !next && send.cancelConfirm()}>
       <DialogContent className="sm:max-w-md" data-testid="confirm-send">

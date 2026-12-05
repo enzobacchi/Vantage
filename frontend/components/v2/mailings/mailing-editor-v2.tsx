@@ -283,7 +283,7 @@ function DraftEditor({ data, onSent }: { data: MailingEditorData; onSent: () => 
         <SaveLine status={autosave.status} onRetry={() => void flush()} />
       </header>
 
-      <div className="flex flex-col gap-10 xl:grid xl:grid-cols-[minmax(0,560px)_minmax(0,640px)] xl:gap-x-10">
+      <div className="flex flex-col gap-10 xl:grid xl:grid-cols-[minmax(0,560px)_minmax(0,672px)] xl:grid-rows-[auto_auto_1fr] xl:gap-x-10">
         <section aria-labelledby="section-who" inert={holding} className={`flex min-w-0 flex-col gap-4 ${LOCKED}`}>
           <h2 id="section-who" className={SECTION_TITLE}>
             1. Who it goes to

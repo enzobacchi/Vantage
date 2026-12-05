@@ -698,7 +698,8 @@ export async function sendMailingTestV2(input: {
     const result = await transport.sendOne(email, `mailing-test/${randomUUID()}`)
     if (!result.ok) {
       console.error(`${LOG} test send failed (${result.kind})`, result.message)
-      return { ok: false, reason: "send_failed", message: result.message }
+      // The mail service's own wording stays in the server log: it can name the plan or the domain.
+      return { ok: false, reason: "send_failed" }
     }
     return { ok: true, to: viewer.email }
   } catch (e) {

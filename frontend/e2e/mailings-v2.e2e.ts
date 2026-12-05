@@ -714,7 +714,12 @@ test.describe("Mailings v2", () => {
   })
 
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => window.localStorage.setItem("theme", "light"))
+    // The script also runs inside the sandboxed preview frame, which has no storage: ignore it there.
+    await page.addInitScript(() => {
+      try {
+        window.localStorage.setItem("theme", "light")
+      } catch {}
+    })
     // A page that is sending warns before it is left; leaving it is the point of some tests.
     page.on("dialog", (dialog) => void dialog.accept().catch(() => undefined))
   })
@@ -1018,6 +1023,24 @@ test.describe("Mailings v2", () => {
     await expect(previewFrame(page)).toHaveCSS("width", "375px")
     await page.getByRole("radio", { name: "Computer", exact: true }).check()
     await expect(previewFrame(page)).toHaveCSS("width", "640px")
+
+    // The email is never cut off: when its box is narrower than the email, the whole email is shown smaller.
+    const fitsItsBox = async () => {
+      const shown = await page.getByTestId("preview-frame").boundingBox()
+      const box = await page.getByTestId("email-preview").boundingBox()
+      return shown !== null && box !== null && shown.x >= box.x && shown.x + shown.width <= box.x + box.width + 0.5
+    }
+    await expect.poll(fitsItsBox).toBe(true)
+    await expect(page.getByTestId("email-preview")).toContainText("Made smaller here to fit.")
+
+    // On a phone it opens at phone width, and still fits.
+    await openDraft(page, mail1Id, 375)
+    await expect(page.getByRole("radio", { name: "Phone", exact: true })).toBeChecked()
+    await expect(previewFrame(page)).toHaveCSS("width", "375px")
+    await expect.poll(fitsItsBox).toBe(true)
+    // On a computer it opens at computer width.
+    await openDraft(page, mail1Id)
+    await expect(page.getByRole("radio", { name: "Computer", exact: true })).toBeChecked()
   })
 
   /* ───────── 4. See who they are, untick, add addresses ───────── */
@@ -1288,8 +1311,8 @@ test.describe("Mailings v2", () => {
       expect((await optOutRows(orgId, chenKey))[0]).toMatchObject({ reason: "unsubscribed", mailing_id: mail1Id })
 
       // A new draft to the same tag counts that person as unsubscribed.
-      const id = await draftForTag(page, TAG_BOARD, `${PREFIX} Opt-out check`, expectedAudience(BOARD, { optedOut: new Set(["chen"]) }).count)
-      const unsubscribed = expectedAudience(BOARD, { optedOut: new Set(["chen"]) })
+      const id = await draftForTag(page, TAG_BOARD, `${PREFIX} Opt-out check`, expectedAudience(BOARD, { optedOut: new Set([chenKey]) }).count)
+      const unsubscribed = expectedAudience(BOARD, { optedOut: new Set([chenKey]) })
       expect(unsubscribed.leftOut.optedOut).toBe(1)
       await expectCount(page, unsubscribed)
       await expect(audienceRegion(page)).toContainText("1 has unsubscribed")
@@ -1680,7 +1703,11 @@ test.describe("Mailings v2", () => {
       test.use({ colorScheme: scheme })
 
       test.beforeEach(async ({ page }) => {
-        await page.addInitScript((value) => window.localStorage.setItem("theme", value), scheme)
+        await page.addInitScript((value) => {
+          try {
+            window.localStorage.setItem("theme", value)
+          } catch {}
+        }, scheme)
       })
 
       /** The page scrolls inside the app frame: make the window as tall as the content. */
@@ -1722,6 +1749,10 @@ test.describe("Mailings v2", () => {
         await growToContent(page, 1440)
         await expectNoSidewaysScroll(page, `list ${scheme}`)
         await reviewShot(page, `mailings-list-1440-${scheme}`, true)
+        await page.setViewportSize({ width: 375, height: 900 })
+        await growToContent(page, 375)
+        await expectNoSidewaysScroll(page, `list 375px ${scheme}`)
+        await reviewShot(page, `mailings-list-375-${scheme}`, true)
 
         // The draft editor with its preview, at four widths.
         const review = await insertDraft({
@@ -1730,12 +1761,14 @@ test.describe("Mailings v2", () => {
           createdBy: ownerId,
           withButton: true,
         })
-        for (const width of [1440, 768, 375]) {
+        for (const width of [1440, 1024, 768, 375]) {
           await openDraft(page, review, width)
           await expectCount(page, expectedAudience(BOARD))
           await previewHtml(page, "Unsubscribe")
           await page.waitForLoadState("networkidle")
           await growToContent(page, width)
+          // The frame has drawn the email, not only been handed it.
+          await expect(page.frameLocator('iframe[title="Preview of the email"]').getByText("Unsubscribe")).toBeVisible()
           await expectNoSidewaysScroll(page, `editor ${width}px ${scheme}`)
           await reviewShot(page, `mailings-editor-${width}-${scheme}`, true)
         }
@@ -1767,6 +1800,7 @@ test.describe("Mailings v2", () => {
         const unslow = await slowActions(page, 1_500)
         await dialog.getByTestId("send-now").click()
         await expect(page.getByTestId("send-hold")).toContainText("Sending in")
+        await expect(dialog).toBeHidden()
         await reviewShot(page, `mailings-hold-1440-${scheme}`)
         await expect(page.getByText(new RegExp(`^Sending\\. [1-9][0-9,]* of ${BULK_COUNT}\\.$`))).toBeVisible({ timeout: 90_000 })
         await reviewShot(page, `mailings-progress-1440-${scheme}`)

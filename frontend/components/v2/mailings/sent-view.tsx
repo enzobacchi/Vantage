@@ -89,7 +89,7 @@ export function SentView({ data }: { data: MailingEditorData }) {
         <h1 className={`${PAGE_TITLE} break-words`}>{mailing.subject.trim() || "Group email"}</h1>
       </header>
 
-      <div className="flex flex-col gap-10 xl:grid xl:grid-cols-[minmax(0,560px)_minmax(0,640px)] xl:gap-x-10">
+      <div className="flex flex-col gap-10 xl:grid xl:grid-cols-[minmax(0,560px)_minmax(0,672px)] xl:grid-rows-[auto_1fr] xl:gap-x-10">
         <div className="flex min-w-0 flex-col gap-6">
           <p
             className={`m-0 flex items-center gap-2 text-lg font-semibold tabular-nums ${stopped ? "text-ink" : "text-green"}`}

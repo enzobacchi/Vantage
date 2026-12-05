@@ -11,6 +11,8 @@ type Width = "phone" | "computer"
 const SAMPLE_FIRST_NAME = "Maria"
 const PLACEHOLDER_ADDRESS = "Your postal address"
 const FRAME_WIDTH: Record<Width, number> = { phone: 375, computer: 640 }
+/** Shrunk below this share of its true size the computer width is too small to read: open at phone width instead. */
+const MIN_COMPUTER_SCALE = 0.6
 
 interface PreviewInput {
   subject: string
@@ -26,7 +28,7 @@ interface EmailPreviewProps extends PreviewInput {
   postalAddress: string | null
   /** Heading level is fixed (h2); the id lets a section point at it. */
   headingId?: string
-  /** The frame's height; it scrolls inside. */
+  /** The frame's height; the email scrolls up and down inside it. */
   frameClassName?: string
 }
 
@@ -57,7 +59,29 @@ export function EmailPreview({
   headingId = "preview-heading",
   frameClassName = "h-[560px]",
 }: EmailPreviewProps) {
-  const [width, setWidth] = React.useState<Width>("computer")
+  // Null until the person picks a width: until then it follows the room there is.
+  const [choice, setChoice] = React.useState<Width | null>(null)
+  const boxRef = React.useRef<HTMLDivElement>(null)
+  const [room, setRoom] = React.useState<number | null>(null)
+
+  // The frame keeps its true width, so the email is laid out as a mail program would, and is
+  // shrunk as a whole when the box is narrower. It never scrolls sideways.
+  React.useLayoutEffect(() => {
+    const box = boxRef.current
+    if (!box) return
+    const measure = () => {
+      const style = getComputedStyle(box)
+      setRoom(box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(box)
+    return () => observer.disconnect()
+  }, [])
+
+  const fits = (w: Width) => (room === null || room <= 0 ? 1 : Math.min(1, room / FRAME_WIDTH[w]))
+  const width: Width = choice ?? (fits("computer") < MIN_COMPUTER_SCALE ? "phone" : "computer")
+  const scale = fits(width)
   const live = { subject, look, blocks, orgName, logoUrl, postalAddress }
   const [shown, setShown] = React.useState(live)
 
@@ -87,24 +111,37 @@ export function EmailPreview({
           hideLegend
           name={`${headingId}-width`}
           value={width}
-          onChange={setWidth}
+          onChange={setChoice}
           options={[
             { value: "phone", label: "Phone" },
             { value: "computer", label: "Computer" },
           ]}
         />
       </div>
-      <div className="overflow-x-auto rounded-[20px] border border-border bg-surface p-3 sm:p-4">
-        <iframe
-          sandbox=""
-          srcDoc={html}
-          title="Preview of the email"
-          style={{ width: FRAME_WIDTH[width] }}
-          className={`mx-auto block shrink-0 rounded-xl border-0 bg-white ${width === "computer" ? "" : "max-w-full"} ${frameClassName}`}
-        />
+      <div ref={boxRef} className="overflow-hidden rounded-[20px] border border-border bg-surface p-3 sm:p-4">
+        <div
+          className={`mx-auto overflow-hidden rounded-xl bg-white ${frameClassName}`}
+          style={{ width: FRAME_WIDTH[width] * scale }}
+          data-testid="preview-frame"
+          data-scale={scale.toFixed(3)}
+        >
+          <iframe
+            sandbox=""
+            srcDoc={html}
+            title="Preview of the email"
+            style={{
+              width: FRAME_WIDTH[width],
+              height: `${100 / scale}%`,
+              transform: scale < 1 ? `scale(${scale})` : undefined,
+              transformOrigin: "top left",
+            }}
+            className="block max-w-none border-0 bg-white"
+          />
+        </div>
       </div>
       <p className="m-0 text-sm leading-5 text-ink-2">
         Shown as {SAMPLE_FIRST_NAME} would see it. Each person gets their own first name.
+        {scale < 1 && " Made smaller here to fit."}
       </p>
     </section>
   )

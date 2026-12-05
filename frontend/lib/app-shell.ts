@@ -64,6 +64,9 @@ export const V2_MENU: { main: readonly (readonly V2MenuItem[])[]; setup: readonl
         children: [{ id: "log-gift", label: "Log a gift", href: "/dashboard/donations/entry" }],
       },
       { id: "campaigns", label: "Campaigns", href: "/dashboard/campaigns" },
+    ],
+    [
+      { id: "mailings", label: "Mailings", href: "/dashboard/mailings" },
       { id: "reports", label: "Reports", view: "saved-reports" },
     ],
   ],
@@ -94,6 +97,7 @@ export function v2ActiveItem(pathname: string, search: string): string | null {
   }
   if (under("/dashboard/pipeline")) return "major-gifts"
   if (under("/dashboard/campaigns")) return "campaigns"
+  if (under("/dashboard/mailings")) return "mailings"
   if (under("/dashboard/donations/entry")) return "log-gift"
   if (under("/dashboard/donors") || under("/donors")) return "donors"
   if (under(SETTINGS_PATH)) return params.get("tab") === "integrations" ? "connections" : "settings"

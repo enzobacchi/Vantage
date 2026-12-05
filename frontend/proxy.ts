@@ -2,12 +2,17 @@ import { createServerClient } from "@supabase/ssr"
 import { type NextRequest, NextResponse } from "next/server"
 
 // Routes that do NOT require an active subscription
-const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/terms", "/privacy", "/settings", "/docs"]
+const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/terms", "/privacy", "/settings", "/docs", "/unsubscribe"]
 
 const MUTATION_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
 // Webhook/cron endpoints that receive external calls (not subject to CSRF)
-const CSRF_EXEMPT = ["/api/stripe/webhook", "/api/cron/sync", "/api/cron/digest"]
+const CSRF_EXEMPT = [
+  "/api/stripe/webhook",
+  "/api/cron/sync",
+  "/api/cron/digest",
+  "/api/mailings/unsubscribe", // one-click unsubscribe from a mail program: no Origin header; the token is the proof
+]
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))
@@ -84,6 +89,7 @@ const BILLING_EXEMPT_API = [
   "/api/auth/", // auth callbacks
   "/api/export", // CSV data export — a locked/canceled org must still get its data out (Terms §10)
   "/api/account/export", // emailed full export (mobile + web)
+  "/api/mailings/unsubscribe", // a donor's unsubscribe must work whatever the organisation's plan
 ]
 
 /**

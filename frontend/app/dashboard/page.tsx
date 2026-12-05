@@ -9,6 +9,7 @@ import { DonorMapSkeleton } from "@/components/v2/donor-map/donor-map-skeleton"
 import { DonorsSkeleton } from "@/components/v2/donors/donors-skeleton"
 import { GivingSkeleton } from "@/components/v2/giving/giving-skeleton"
 import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
+import { ReportsSkeleton } from "@/components/v2/reports-v2/reports-skeleton"
 import { SettingsView } from "@/components/views/settings-view"
 import { DashboardView } from "@/components/views/dashboard-view"
 import { DonationsView } from "@/components/views/donations-view"
@@ -66,12 +67,24 @@ function MapView() {
   return ui === "v2" ? <DonorMapV2 /> : <DonorMapView />
 }
 
+// The Experience v2 Reports screen, loaded on demand in the same way.
+const ReportsV2 = dynamic(
+  () => import("@/components/v2/reports-v2/reports-v2").then((m) => m.ReportsV2),
+  { loading: () => <ReportsSkeleton /> }
+)
+
+/** Reports: the v2 screen when the organisation's frame is v2, otherwise today's saved reports. */
+function ReportsView() {
+  const { ui } = useAppShell()
+  return ui === "v2" ? <ReportsV2 /> : <SavedReportsView />
+}
+
 const VIEWS = {
   dashboard: HomeView,
   "donor-crm": DonorsView,
   donations: GivingView,
   "donor-map": MapView,
-  "saved-reports": SavedReportsView,
+  "saved-reports": ReportsView,
   settings: SettingsView,
   tasks: TasksView,
 } as const

@@ -542,7 +542,7 @@ export async function updateReportCriteriaV2(input: {
       visibility: found.stored.visibility,
       exportColumns: chosenColumns ?? effectiveColumns(found.stored.selectedColumns),
     })
-    const updated = await updateReport(ctx.admin, ctx.orgId, found.stored.id, built.stored)
+    const updated = await updateReport(ctx.admin, ctx.orgId, found.stored.id, found.stored.createdBy, built.stored)
     if (!updated) return { ok: false, reason: "not_found" }
 
     return {

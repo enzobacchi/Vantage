@@ -463,14 +463,19 @@ export async function insertReport(
   return toStored(data as unknown as StoredDbRow)
 }
 
-/** Pinned by id AND organisation; null when no row matched. Title, maker and visibility are left as they are. */
+/**
+ * Pinned by id, organisation AND the maker the caller checked (`createdBy`, or
+ * no maker on record), so a report whose maker changed after that check is not
+ * written; null when no row matched. Title, maker and visibility are left as they are.
+ */
 export async function updateReport(
   admin: Admin,
   orgId: string,
   reportId: string,
+  createdBy: string | null,
   args: { filterCriteria: Record<string, unknown>; content: string; rowCount: number; summary: string }
 ): Promise<StoredReport | null> {
-  const { data, error } = await admin
+  const base = admin
     .from("saved_reports")
     .update({
       content: args.content,
@@ -480,8 +485,8 @@ export async function updateReport(
     })
     .eq("id", reportId)
     .eq("organization_id", orgId)
-    .select(STORED_COLUMNS)
-    .maybeSingle()
+  const pinned = createdBy === null ? base.is("created_by_user_id", null) : base.eq("created_by_user_id", createdBy)
+  const { data, error } = await pinned.select(STORED_COLUMNS).maybeSingle()
   if (error) throw new Error(error.message)
   return data ? toStored(data as unknown as StoredDbRow) : null
 }

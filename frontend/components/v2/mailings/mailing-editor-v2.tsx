@@ -96,7 +96,7 @@ export function MailingEditorV2({ id }: { id: string }) {
 
 // ── The draft ───────────────────────────────────────────────────────────────
 
-const FRAME = "h-[560px] xl:h-[calc(100dvh-15rem)] xl:min-h-[420px]"
+const FRAME = "h-[560px] xl:h-[calc(100dvh-17rem)] xl:min-h-[420px]"
 const PAGE_WRAP =
   "mx-auto flex w-full max-w-[720px] flex-col gap-8 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10 xl:max-w-[1208px]"
 

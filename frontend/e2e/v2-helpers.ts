@@ -51,5 +51,20 @@ export async function loaded(page: Page, path: string) {
 
 /** Saves a review screenshot (not an assertion) under `e2e/.v2-review/`. */
 export async function reviewShot(page: Page, name: string, fullPage = false) {
-  await page.screenshot({ path: `${REVIEW_DIR}/${name}.png`, fullPage })
+  if (!fullPage) {
+    await page.screenshot({ path: `${REVIEW_DIR}/${name}.png` })
+    return
+  }
+  // The v2 frame is held to the window's height and scrolls its own content area, so a whole-page
+  // picture would stop at the window's edge. Let the page grow for the picture, then put it back.
+  const lift = await page.addStyleTag({
+    content:
+      '[data-ui="v2"] [data-slot="sidebar-inset"]{height:auto!important}' +
+      '[data-slot="page-scroll"]{overflow:visible!important}',
+  })
+  try {
+    await page.screenshot({ path: `${REVIEW_DIR}/${name}.png`, fullPage: true })
+  } finally {
+    await lift.evaluate((el) => (el as HTMLElement).remove())
+  }
 }

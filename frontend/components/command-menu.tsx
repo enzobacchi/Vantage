@@ -10,6 +10,7 @@ import {
   House,
   LayoutDashboard,
   Link2,
+  Mail,
   Map,
   MapPin,
   MessageSquare,
@@ -312,6 +313,10 @@ export function CommandMenu() {
             <CommandItem onSelect={push("/dashboard/campaigns")}>
               <Flag className="mr-2 size-4" strokeWidth={1.75} />
               Campaigns
+            </CommandItem>
+            <CommandItem onSelect={push("/dashboard/mailings")}>
+              <Mail className="mr-2 size-4" strokeWidth={1.75} />
+              Mailings
             </CommandItem>
             <CommandItem onSelect={goTo("saved-reports")}>
               <ChartColumn className="mr-2 size-4" strokeWidth={1.75} />

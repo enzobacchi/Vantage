@@ -4,6 +4,7 @@ import React from "react"
 
 import { AppHeader } from "@/components/app-header"
 import { AppShellProvider } from "@/components/app-shell"
+import { cn } from "@/lib/utils"
 import { UiScope } from "@/components/v2/ui-scope"
 import type { ShellUi } from "@/lib/app-shell"
 import { QuickLogProvider } from "@/components/touchpoints/quick-log"
@@ -88,12 +89,23 @@ export default function DashboardShell({
         <ChatProvider>
         <DonorPopupProvider>
           {ui === "v2" ? <AppSidebarV2 /> : <AppSidebar />}
-          {/* v2: the column may shrink, so a wide table scrolls inside it instead of widening the page. */}
-          <SidebarInset className={ui === "v2" ? "min-w-0" : undefined}>
+          {/* v2: the column may shrink, so a wide table scrolls inside it instead of widening the page.
+              It is also held to the window's height, so the content area below scrolls rather than the
+              window: that keeps the header in place and lets `sticky` parts of a page (the Mailings
+              preview) stay in view. */}
+          <SidebarInset className={ui === "v2" ? "h-svh min-w-0" : undefined}>
             {ui === "v2" ? <AppHeaderV2 /> : <AppHeader />}
             <QuickBooksReconnectBanner />
             <UsageAlertBanner />
-            <div className="flex min-h-0 flex-1 flex-col overflow-auto bg-background">
+            {/* v2: `relative` so absolutely placed parts of a page (screen-reader-only labels) scroll and
+                clip with it instead of stretching the window. */}
+            <div
+              data-slot={ui === "v2" ? "page-scroll" : undefined}
+              className={cn(
+                "flex min-h-0 flex-1 flex-col overflow-auto bg-background",
+                ui === "v2" && "relative"
+              )}
+            >
               <PageSlot>{children}</PageSlot>
             </div>
           </SidebarInset>

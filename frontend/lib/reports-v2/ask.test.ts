@@ -34,6 +34,9 @@ const team: Teammate[] = [
 
 const noDonors = (text: string) => text
 
+/** No donor name words and no places. */
+const noNames = { donorNames: [] as string[], places: [] as string[] }
+
 /** Stand-in for ChatPIIRedactor.redactUserText with one known donor. */
 const donorRedactor = (text: string) => text.replace(/Ruth Henderson/gi, "[DONOR_1]")
 
@@ -94,7 +97,7 @@ describe("hideNames", () => {
   it("runs the donor redactor first and leaves its placeholders intact", () => {
     const { text, placeholders: map } = hideNames(
       "Did Ruth Henderson give? Is she on the Board?",
-      { tags, team },
+      { tags, team, ...noNames },
       donorRedactor,
     )
     expect(text).toBe("Did [DONOR_1] give? Is she on the [TAG_1]?")
@@ -106,22 +109,22 @@ describe("hideNames", () => {
       { userId: "u-april", name: "April Jones" },
       { userId: "u-sam", name: "Sam Lee" },
     ]
-    const { text, placeholders: map } = hideNames("Who gave in April?", { tags: [], team: mates }, noDonors)
+    const { text, placeholders: map } = hideNames("Who gave in April?", { tags: [], team: mates, ...noNames }, noDonors)
     expect(text).toBe("Who gave in April?")
     expect(map.size).toBe(0)
-    expect(hideNames("April Jones's donors", { tags: [], team: mates }, noDonors).text).toBe("[TEAMMATE_1]'s donors")
+    expect(hideNames("April Jones's donors", { tags: [], team: mates, ...noNames }, noDonors).text).toBe("[TEAMMATE_1]'s donors")
   })
 
   it("never replaces inside an existing bracketed placeholder", () => {
     const sneaky: TagOption[] = [{ id: "t-donor", name: "DONOR_1" }, { id: "t-fund", name: "Fund" }]
-    const { text } = hideNames("[DONOR_1] and [FUND_2] and the fund", { tags: sneaky, team: [] }, noDonors)
+    const { text } = hideNames("[DONOR_1] and [FUND_2] and the fund", { tags: sneaky, team: [], ...noNames }, noDonors)
     expect(text).toBe("[DONOR_1] and [FUND_2] and the [TAG_1]")
   })
 
   it("matches whatever the capitals and accents", () => {
     const { text, placeholders: map } = hideNames(
       "cafe friends and CAFÉ FRIENDS who know jose alvarez",
-      { tags, team },
+      { tags, team, ...noNames },
       noDonors,
     )
     expect(text).toBe("[TAG_1] and [TAG_1] who know [TEAMMATE_1]")
@@ -130,7 +133,7 @@ describe("hideNames", () => {
   })
 
   it("matches whole words only", () => {
-    const { text, placeholders: map } = hideNames("onboarding boards and Boarders", { tags, team }, noDonors)
+    const { text, placeholders: map } = hideNames("onboarding boards and Boarders", { tags, team, ...noNames }, noDonors)
     expect(text).toBe("onboarding boards and Boarders")
     expect(map.size).toBe(0)
   })
@@ -138,7 +141,7 @@ describe("hideNames", () => {
   it("prefers the longest name when two tags share a word", () => {
     const { text, placeholders: map } = hideNames(
       "Board Member donors and Board donors",
-      { tags, team },
+      { tags, team, ...noNames },
       noDonors,
     )
     expect(text).toBe("[TAG_1] donors and [TAG_2] donors")
@@ -155,20 +158,38 @@ describe("hideNames", () => {
       { id: "5", name: "Lapsed" },
     ]
     const q = "new donors with monthly gifts who lapsed"
-    const { text, placeholders: map } = hideNames(q, { tags: stopTags, team: [] }, noDonors)
+    const { text, placeholders: map } = hideNames(q, { tags: stopTags, team: [], ...noNames }, noDonors)
     expect(text).toBe(q)
     expect(map.size).toBe(0)
   })
 
-  it("skips names under 3 characters", () => {
-    const { text } = hideNames("XY donors with Jo", { tags, team }, noDonors)
-    expect(text).toBe("XY donors with Jo")
+  it("skips tag names under 3 characters, but hides a 2-letter teammate name", () => {
+    const { text, placeholders: map } = hideNames("XY donors with Jo", { tags, team, ...noNames }, noDonors)
+    expect(text).toBe("XY donors with [TEAMMATE_1]")
+    expect(map.get("[TEAMMATE_1]")).toEqual({ type: "teammate", id: "u-jo" })
+  })
+
+  it("never hides a short English word or a single letter as a teammate", () => {
+    const mates: Teammate[] = [
+      { userId: "u-me", name: "Me Lin" },
+      { userId: "u-in", name: "In Park" },
+      { userId: "u-j", name: "J" },
+      { userId: "u-jo", name: "Jo Park" },
+    ]
+    const { text, placeholders: map } = hideNames(
+      "donors Jo looks after for me in J",
+      { tags: [], team: mates, ...noNames },
+      noDonors,
+    )
+    expect(text).toBe("donors [TEAMMATE_1] looks after for me in J")
+    expect(map.size).toBe(1)
+    expect(map.get("[TEAMMATE_1]")).toEqual({ type: "teammate", id: "u-jo" })
   })
 
   it("hides a teammate's full name and unique first name with the same placeholder", () => {
     const { text, placeholders: map } = hideNames(
       "Dana Whitfield's donors, and dana's donors",
-      { tags, team },
+      { tags, team, ...noNames },
       noDonors,
     )
     expect(text).toBe("[TEAMMATE_1]'s donors, and [TEAMMATE_1]'s donors")
@@ -176,29 +197,141 @@ describe("hideNames", () => {
     expect(map.get("[TEAMMATE_1]")).toEqual({ type: "teammate", id: "u-dana" })
   })
 
-  it("leaves a first name shared by two teammates alone, but hides the full names", () => {
+  it("hides a first name shared by two teammates as [NAME_n] (not usable), and the full names as teammates", () => {
     const { text, placeholders: map } = hideNames(
       "donors Sam looks after, Sam Okafor and Sam Carter",
-      { tags, team },
+      { tags, team, ...noNames },
       noDonors,
     )
-    expect(text).toBe("donors Sam looks after, [TEAMMATE_1] and [TEAMMATE_2]")
+    expect(text).toBe("donors [NAME_1] looks after, [TEAMMATE_1] and [TEAMMATE_2]")
     expect(map.get("[TEAMMATE_1]")).toEqual({ type: "teammate", id: "u-sam-b" })
     expect(map.get("[TEAMMATE_2]")).toEqual({ type: "teammate", id: "u-sam-a" })
+    expect(map.has("[NAME_1]")).toBe(false)
+  })
+
+  it("hides a teammate's surname typed alone as [NAME_n]", () => {
+    const { text, placeholders: map } = hideNames("donors Whitfield looks after", { tags, team, ...noNames }, noDonors)
+    expect(text).toBe("donors [NAME_1] looks after")
+    expect(map.size).toBe(0)
   })
 
   it("returns the text unchanged with no names", () => {
-    const { text, placeholders: map } = hideNames("who gave last year?", { tags: [], team: [] }, noDonors)
+    const { text, placeholders: map } = hideNames("who gave last year?", { tags: [], team: [], ...noNames }, noDonors)
     expect(text).toBe("who gave last year?")
     expect(map.size).toBe(0)
   })
 
   it("rethrows when the donor redactor throws", () => {
     expect(() =>
-      hideNames("who gave", { tags, team }, () => {
+      hideNames("who gave", { tags, team, ...noNames }, () => {
         throw new Error("names not loaded")
       }),
     ).toThrow("names not loaded")
+  })
+})
+
+describe("hideNames: parts of donor names", () => {
+  const donorNames = ["Margaret Smith", "Robert Jones", "Ann Lee"]
+
+  function hide(question: string, extra: Partial<{ donorNames: string[]; places: string[]; team: Teammate[] }> = {}) {
+    return hideNames(
+      question,
+      { tags, team: extra.team ?? [], donorNames: extra.donorNames ?? donorNames, places: extra.places ?? [] },
+      noDonors,
+    )
+  }
+
+  it("hides a surname on its own", () => {
+    const { text, placeholders: map } = hide("Did Smith give last year?")
+    expect(text).toBe("Did [NAME_1] give last year?")
+    // Donor words are never usable in a condition, so they are not in the map.
+    expect(map.size).toBe(0)
+  })
+
+  it("hides a first name on its own, whatever the capitals", () => {
+    expect(hide("did MARGARET give, and robert?").text).toBe("did [NAME_1] give, and [NAME_2]?")
+  })
+
+  it("numbers by first appearance and reuses the token for the same word", () => {
+    expect(hide("Jones, Smith and smith again").text).toBe("[NAME_1], [NAME_2] and [NAME_2] again")
+  })
+
+  it("hides plurals and possessives", () => {
+    expect(hide("Did the Smiths give? Smith's gifts and the Joneses").text).toBe(
+      "Did the [NAME_1] give? [NAME_1]'s gifts and the [NAME_2]",
+    )
+  })
+
+  it("hides the joined form of a name with an apostrophe or hyphen", () => {
+    const names = { donorNames: ["Kevin O'Neil", "Mary-Ann Price"] }
+    expect(hide("Did Oneil or ONeil give?", names).text).toBe("Did [NAME_1] or [NAME_1] give?")
+    expect(hide("Did O'Neil give?", names).text).toBe("Did O'[NAME_1] give?")
+    expect(hide("gifts from Maryann", names).text).toBe("gifts from [NAME_1]")
+  })
+
+  it("hides a name typed without letters that accents alone don't cover", () => {
+    const names = { donorNames: ["Søren Łukasz", "Ægir Strauß"] }
+    expect(hide("Did Soren and Lukasz give?", names).text).toBe("Did [NAME_1] and [NAME_2] give?")
+    expect(hide("Did Aegir Strauss give?", names).text).toBe("Did [NAME_1] [NAME_2] give?")
+    expect(hide("Did Søren give?", names).text).toBe("Did [NAME_1] give?")
+  })
+
+  it("hides a name broken by an invisible character or typed in full-width letters", () => {
+    expect(hide("Did Sm\u200Bith give?").text).toBe("Did [NAME_1] give?")
+    expect(hide("Did Smi\u00ADth give?").text).toBe("Did [NAME_1] give?")
+    expect(hide("Did \uFF33\uFF4D\uFF49\uFF54\uFF48 give?").text).toBe("Did [NAME_1] give?")
+  })
+
+  it("never hides the words for kinds of organisation", () => {
+    const names = { donorNames: ["Grace Community Church", "Smith Family Trust", "Hope Foundation Inc"] }
+    expect(hide("which churches and family trusts gave? any foundation?", names).text).toBe(
+      "which churches and family trusts gave? any foundation?",
+    )
+    expect(hide("did Smith give?", names).text).toBe("did [NAME_1] give?")
+  })
+
+  it("does not hide a donor name inside a longer word", () => {
+    expect(hide("annual donors and Leeway").text).toBe("annual donors and Leeway")
+  })
+
+  it("keeps a town that is also a donor name, but hides the rest of that donor's name", () => {
+    const { text } = hide("who lives in Austin, like Reed?", { donorNames: ["Austin Reed"], places: ["Austin", "TX"] })
+    expect(text).toBe("who lives in Austin, like [NAME_1]?")
+    expect(hide("who lives in Austin", { donorNames: ["Austin Reed"], places: ["Austin, TX"] }).text).toBe(
+      "who lives in Austin",
+    )
+  })
+
+  it("keeps question words and words of the instructions even when a donor has that name", () => {
+    const { text } = hide("Who has given this year, like Grace?", { donorNames: ["Grace Given", "Thi Has", "Me In"] })
+    expect(text).toBe("Who has given this year, like [NAME_1]?")
+  })
+
+  it("lets a teammate's name win over a donor with the same name", () => {
+    const mates: Teammate[] = [
+      { userId: "u-viewer", name: "Enzo Rossi" },
+      { userId: "u-dana", name: "Dana Whitfield" },
+    ]
+    const { text, placeholders: map } = hide("Dana's donors, not Brooks", {
+      donorNames: ["Dana Brooks"],
+      team: mates,
+    })
+    expect(text).toBe("[TEAMMATE_1]'s donors, not [NAME_1]")
+    expect(map.size).toBe(1)
+    expect(map.get("[TEAMMATE_1]")).toEqual({ type: "teammate", id: "u-dana" })
+  })
+
+  it("never re-hides the donor redactor's placeholders", () => {
+    const { text } = hideNames(
+      "Did Ruth Henderson give? And Henderson?",
+      { tags: [], team: [], donorNames: ["Ruth Henderson", "Donor Redacted"], places: [] },
+      donorRedactor,
+    )
+    expect(text).toBe("Did [DONOR_1] give? And [NAME_1]?")
+  })
+
+  it("ignores single letters and empty names", () => {
+    expect(hide("A B gave", { donorNames: ["A B", "", "  "] }).text).toBe("A B gave")
   })
 })
 
@@ -240,6 +373,7 @@ describe("SYSTEM_PROMPT and buildPrompt", () => {
       expect(SYSTEM_PROMPT).toContain(preset)
     }
     expect(SYSTEM_PROMPT).toMatch(/ignore/i)
+    expect(SYSTEM_PROMPT).toContain("[NAME_n]")
   })
 
   it("builds a prompt with only the date, the question and the hidden names", () => {
@@ -478,6 +612,12 @@ describe("interpret", () => {
     ).toEqual({ kind: "unclear" })
   })
 
+  it("is unclear when a hidden part of a donor's name appears in a condition", () => {
+    expect(interpret(list({ kind: "city", match: "is", text: "[NAME_1]" }), ctx)).toEqual({ kind: "unclear" })
+    expect(interpret(list({ kind: "owner", text: "[NAME_1]" }), ctx)).toEqual({ kind: "unclear" })
+    expect(interpret(list({ kind: "tagged", values: ["[NAME_2]"] }), ctx)).toEqual({ kind: "unclear" })
+  })
+
   it("is unclear for malformed answers", () => {
     expect(interpret(null, ctx)).toEqual({ kind: "unclear" })
     expect(interpret("list", ctx)).toEqual({ kind: "unclear" })
@@ -548,6 +688,8 @@ describe("askQuestion", () => {
     team,
     viewerId: "u-viewer",
     redactDonorText: donorRedactor,
+    donorNames: ["Ruth Henderson"],
+    places: ["Austin", "TX"],
     validate: passThrough,
   }
 
@@ -616,6 +758,17 @@ describe("askQuestion", () => {
     const generate = vi.fn(async (_args: { system: string; prompt: string }) => list({ kind: "owner", text: "me" }))
     const out = await askQuestion({ ...base, team: [team[0]], question: "my donors", generate })
     expect(generate.mock.calls[0][0].prompt).toContain("never use owner")
+    expect(out).toEqual({ kind: "unclear" })
+  })
+
+  it("hides a donor's surname typed on its own, and an answer that uses it is unclear", async () => {
+    const generate = vi.fn(async (_args: { system: string; prompt: string }) =>
+      list({ kind: "city", match: "is", text: "[NAME_1]" }),
+    )
+    const out = await askQuestion({ ...base, question: "Did Henderson give in Austin?", generate })
+    const { prompt } = generate.mock.calls[0][0]
+    expect(prompt).toContain("Did [NAME_1] give in Austin?")
+    expect(prompt).not.toContain("Henderson")
     expect(out).toEqual({ kind: "unclear" })
   })
 

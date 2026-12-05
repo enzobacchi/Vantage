@@ -527,6 +527,18 @@ export function fixedCopyLine(kind: "copy" | "list", createdAt: string): string 
 /** Text a spreadsheet would run as a formula gets a leading single quote. Only the first character is checked. */
 const guard = (value: string): string => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value)
 
+/**
+ * The guard for the stored copy that v1's preview and the phone app show as
+ * text (and v1's download saves as is). Softer than `guard`: a cell starting
+ * with + or - is left alone when it is only a number or a phone number, so
+ * "+1 555 123 4567" and "-50" don't show a stray quote there.
+ */
+export function storedCell(value: string): string {
+  if (/^[=@\t\r]/.test(value)) return `'${value}`
+  if (/^[+-]/.test(value) && !/^[+-][\d\s().,$-]*$/.test(value)) return `'${value}`
+  return value
+}
+
 function quote(value: string): string {
   return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
 }

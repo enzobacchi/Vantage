@@ -589,7 +589,7 @@ async function savedReportCount(): Promise<number> {
 
 /** The words the page's sentences use, read the same way the server reads them. */
 async function words(): Promise<{ lookups: Lookups; resolve: Resolve }> {
-  const [team, tags] = await Promise.all([loadTeam(admin, orgId), loadTags(admin, orgId)])
+  const [team, tags] = await Promise.all([loadTeam(admin, orgId, { onUnknownName: "placeholder" }), loadTags(admin, orgId)])
   const clock = { today: TODAY, fiscalYearStartMonth: fiscalMonth }
   return { lookups: { viewerId: ownerId, team, tags, clock }, resolve: (p) => resolvePeriod(p, clock) }
 }
@@ -1016,7 +1016,7 @@ test("the page loads: heading, the labelled question box, three suggestions, Bui
   await expect(answer(page)).toHaveCount(0)
 
   // Reports the owner can see that this suite did not make (other suites may have left some).
-  const [reports, shares, team] = await Promise.all([listStoredReports(admin, orgId), loadShares(admin, orgId), loadTeam(admin, orgId)])
+  const [reports, shares, team] = await Promise.all([listStoredReports(admin, orgId), loadShares(admin, orgId), loadTeam(admin, orgId, { onUnknownName: "placeholder" })])
   const visible = reports.flatMap((r) => {
     const sharedWith = shares.get(r.id) ?? []
     return canSee(r, ownerId, sharedWith) ? [toListItem(r, { viewerId: ownerId, team, sharedWith })] : []
@@ -1783,7 +1783,7 @@ test("another organisation: its report does not open by address, a report moved 
   const members = await loadMemberIds(admin, orgId)
   expect(members.has(ownerId) && members.has(teammateId)).toBe(true)
   expect(await loadMemberIds(admin, otherOrg.id)).toEqual(new Set())
-  expect((await loadTeam(admin, otherOrg.id)).map((t) => t.userId)).not.toContain(teammateId)
+  expect((await loadTeam(admin, otherOrg.id, { onUnknownName: "throw" })).map((t) => t.userId)).not.toContain(teammateId)
 
   const clock = { today: TODAY, fiscalYearStartMonth: fiscalMonth }
   const theirTag: Criteria = { conditions: [{ kind: "tagged", tagIds: [otherOrg.tagId] }] }

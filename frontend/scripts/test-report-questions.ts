@@ -57,6 +57,10 @@ function redactDonorText(text: string): string {
     .replace(/\bCarlos\s+Mendez\b/gi, "[DONOR_2]")
 }
 
+/** The invented donors' names and towns, as the server passes them. */
+const DONOR_NAMES = ["Ruth Henderson", "Carlos Mendez"]
+const PLACES = ["Springfield"]
+
 /** Every invented name (and the first and last names of people) that must never reach the model. */
 const FORBIDDEN_NAMES = [
   "Ruth Henderson",
@@ -352,6 +356,8 @@ async function runCase(c: Case): Promise<Result> {
       clock: CLOCK,
       tags: TAGS,
       team: TEAM,
+      donorNames: DONOR_NAMES,
+      places: PLACES,
       viewerId: VIEWER,
       redactDonorText,
       validate: parseCriteria,

@@ -20,6 +20,7 @@ import {
   exportTable,
   insertReport,
   listStoredReports,
+  loadDonorWordSources,
   loadFiscalStart,
   loadFolders,
   loadMemberIds,
@@ -166,7 +167,7 @@ export async function getReportsV2(input: { timeZone: string }): Promise<Result<
     const today = todayIn(input?.timeZone)
 
     const [team, tags, fiscal, folders, lists] = await Promise.allSettled([
-      loadTeam(admin, orgId),
+      loadTeam(admin, orgId, { onUnknownName: "placeholder" }),
       loadTags(admin, orgId),
       loadFiscalStart(admin, orgId),
       loadFolders(admin, orgId),
@@ -266,7 +267,7 @@ export async function openReportV2(input: {
 
     const found = await visibleReport(ctx, reportId.data)
     if (!found) return { ok: false, reason: "not_found" }
-    const team = await loadTeam(ctx.admin, ctx.orgId)
+    const team = await loadTeam(ctx.admin, ctx.orgId, { onUnknownName: "placeholder" })
     const item = toListItem(found.stored, { viewerId: ctx.userId, team, sharedWith: found.sharedWith })
 
     const kind = classifyStored(found.stored)
@@ -314,9 +315,12 @@ export async function askReportV2(input: {
     let tags: TagOption[]
     let clock: Clock
     let redactor: ChatPIIRedactor
+    let donorNames: string[]
+    let places: string[]
     try {
-      const [teamRows, tagRows, fiscal, donors, options] = await Promise.all([
-        loadTeam(admin, orgId),
+      const [teamRows, tagRows, fiscal, donors, options, wordSources] = await Promise.all([
+        // A teammate whose name can't be loaded can't be hidden, so the question is not sent.
+        loadTeam(admin, orgId, { onUnknownName: "throw" }),
         loadTags(admin, orgId),
         loadFiscalStart(admin, orgId),
         loadDonorPiiIndex(admin, orgId),
@@ -329,18 +333,20 @@ export async function askReportV2(input: {
             .order("id", { ascending: true })
             .range(from, to)
         ),
+        loadDonorWordSources(admin, orgId),
       ])
       team = teamRows
       tags = tagRows
       clock = { today: todayIn(input?.timeZone), fiscalYearStartMonth: fiscal }
       redactor = new ChatPIIRedactor()
       // A record named only "Cash" or "Online" is a bookkeeping bucket: its name stays, its email and phone are still hidden.
-      redactor.seedFromDonors(
-        donors.map((d) =>
-          d.display_name && isOrdinaryWord(d.display_name) ? { ...d, display_name: null } : d
-        )
+      const named = donors.map((d) =>
+        d.display_name && isOrdinaryWord(d.display_name) ? { ...d, display_name: null } : d
       )
+      redactor.seedFromDonors(named)
       redactor.seedOptions(options)
+      donorNames = [...named.flatMap((d) => (d.display_name ? [d.display_name] : [])), ...wordSources.nameParts]
+      places = wordSources.places
     } catch (e) {
       console.error(`${LOG} ask names failed`, errorMessage(e))
       return { ok: false, reason: "unavailable" }
@@ -354,6 +360,8 @@ export async function askReportV2(input: {
         clock,
         tags,
         team,
+        donorNames,
+        places,
         viewerId: userId,
         redactDonorText: (t) => redactor.redactUserText(t),
         validate: parseCriteria,
@@ -453,7 +461,8 @@ async function buildStored(
   stored: { filterCriteria: Record<string, unknown>; content: string; rowCount: number; summary: string }
 }> {
   const [team, tags, run] = await Promise.all([
-    loadTeam(ctx.admin, ctx.orgId),
+    // A write: the summary names the owner and is stored, so a name that can't be loaded fails the save.
+    loadTeam(ctx.admin, ctx.orgId, { onUnknownName: "throw" }),
     loadTags(ctx.admin, ctx.orgId),
     runWithTable(ctx.admin, ctx.orgId, {
       criteria: args.criteria,

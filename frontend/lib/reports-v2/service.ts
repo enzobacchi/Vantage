@@ -30,7 +30,7 @@ import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 import type { Json } from "@/types/database"
 
 import { compile } from "./criteria"
-import { buildRows, defaultSort, sortRows, totalOf } from "./results"
+import { buildRows, defaultSort, sortRows, storedCell, totalOf } from "./results"
 import type {
   Answer,
   Clock,
@@ -70,13 +70,26 @@ export async function loadMemberIds(admin: Admin, orgId: string): Promise<Set<st
   return new Set(rows.map((r) => r.user_id))
 }
 
+/** The name shown for a member whose auth record could not be read. */
+const UNKNOWN_TEAMMATE = "A teammate"
+
 /**
  * Every member of the organisation with a display name, from the same sources
- * as `getOrgAssignees` (membership rows, then each user's auth record). Unlike
- * that helper it throws when anything fails, including one auth lookup: a
- * teammate missing here is a teammate whose name is not hidden from the model.
+ * as `getOrgAssignees` (membership rows, then each user's auth record). A
+ * membership whose login is gone (404) is skipped. When any other auth lookup
+ * fails:
+ * - `onUnknownName: "throw"` throws. Use it before asking the model: a
+ *   teammate whose name is not loaded is a name that cannot be hidden.
+ * - `onUnknownName: "placeholder"` keeps the member, named "A teammate", and
+ *   logs the error (never the user id or a name), so one failed lookup does
+ *   not break a screen that only shows names.
+ * The membership query failing throws in both modes.
  */
-export async function loadTeam(admin: Admin, orgId: string): Promise<Teammate[]> {
+export async function loadTeam(
+  admin: Admin,
+  orgId: string,
+  opts: { onUnknownName: "throw" | "placeholder" }
+): Promise<Teammate[]> {
   const rows = await fetchAllRows<{ user_id: string; created_at: string }>((from, to) =>
     admin
       .from("organization_members")
@@ -93,11 +106,59 @@ export async function loadTeam(admin: Admin, orgId: string): Promise<Teammate[]>
       const { data, error } = await admin.auth.admin.getUserById(r.user_id)
       // A membership left behind by a deleted login has no name to hide and no one to share with.
       if (error && error.status === 404) return null
-      if (error) throw new Error(error.message)
+      if (error) {
+        if (opts.onUnknownName === "throw") throw new Error(error.message)
+        console.error("[reports-v2] teammate name lookup failed", error.message)
+        return { userId: r.user_id, name: UNKNOWN_TEAMMATE }
+      }
       return { userId: r.user_id, name: displayName(data?.user ?? null) }
     })
   )
   return team.filter((t): t is Teammate => t !== null)
+}
+
+/**
+ * Every distinct, non-empty town and state on the organisation's donors, as
+ * stored. Words of these are never hidden as parts of donor names, so "who
+ * lives in Austin" keeps Austin even with a donor called Austin Reed.
+ */
+/**
+ * What a question's names are checked against, beyond `display_name` (which
+ * the chat redactor already has): the words of every donor's first name, last
+ * name and household greeting, and every town and state, whose words are never
+ * hidden. Distinct, non-empty, raw.
+ */
+export async function loadDonorWordSources(
+  admin: Admin,
+  orgId: string
+): Promise<{ nameParts: string[]; places: string[] }> {
+  const rows = await fetchAllRows<{
+    first_name: string | null
+    last_name: string | null
+    household_greeting: string | null
+    city: string | null
+    state: string | null
+  }>((from, to) =>
+    admin
+      .from("donors")
+      .select("first_name, last_name, household_greeting, city, state")
+      .eq("org_id", orgId)
+      .order("id")
+      .range(from, to)
+  )
+  const nameParts = new Set<string>()
+  const places = new Set<string>()
+  const keep = (into: Set<string>, value: string | null) => {
+    if (typeof value === "string" && value.trim() !== "") into.add(value)
+  }
+  for (const r of rows) {
+    keep(nameParts, r.first_name)
+    keep(nameParts, r.last_name)
+    keep(nameParts, r.household_greeting)
+    keep(places, r.city)
+    keep(places, r.state)
+  }
+  return { nameParts: [...nameParts], places: [...places] }
 }
 
 export async function loadTags(admin: Admin, orgId: string): Promise<TagOption[]> {
@@ -419,12 +480,14 @@ export async function exportTable(
 }
 
 /**
- * The stored CSV copy the phone app and the v1 screen read: v1's `csvCell`,
- * "\n" between lines, exactly as the generate route and Scout's chat tool
- * write it (not the formula-guarded download).
+ * The stored CSV copy the phone app and the v1 screen read: v1's `csvCell`
+ * quoting and "\n" between lines, as the generate route and Scout's chat tool
+ * write it, plus `storedCell`'s formula guard, because v1's download saves
+ * this copy to a file as is.
  */
 export function contentCsv(table: ExportTable): string {
-  return [table.headers.map(csvCell).join(","), ...table.rows.map((r) => r.map(csvCell).join(","))].join("\n")
+  const cell = (value: string) => csvCell(storedCell(value))
+  return [table.headers.map(cell).join(","), ...table.rows.map((r) => r.map(cell).join(","))].join("\n")
 }
 
 // ── Writes ──────────────────────────────────────────────────────────────────

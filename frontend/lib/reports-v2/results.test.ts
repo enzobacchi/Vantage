@@ -21,6 +21,7 @@ import {
   showingLine,
   showingRange,
   sortRows,
+  storedCell,
   totalOf,
   understoodLine,
   visibilityLabel,
@@ -944,6 +945,30 @@ describe("buildCsv", () => {
   })
   it("only the first character matters", () => {
     expect(buildCsv(["h"], [["a=b"], ["a-b"]])).toBe("h\r\na=b\r\na-b")
+  })
+})
+
+describe("storedCell", () => {
+  it.each([
+    ["=", "=HYPERLINK(\"http://x\")"],
+    ["@", "@SUM(A1)"],
+    ["tab", "\tx"],
+    ["carriage return", "\rx"],
+    ["+ with letters", "+cmd|' /C calc'!A0"],
+    ["- with letters", "-2+3+cmd|' /C calc'!A0"],
+  ])("guards a cell starting with %s", (_n, value) => {
+    expect(storedCell(value)).toBe(`'${value}`)
+  })
+  it.each([["+1 555 123 4567"], ["+44 (20) 7946-0958"], ["-50"], ["-$1,250.00"], ["-"]])(
+    "leaves a number or phone number readable: %s",
+    (value) => {
+      expect(storedCell(value)).toBe(value)
+    }
+  )
+  it("leaves ordinary text and a symbol later in the text alone", () => {
+    expect(storedCell("Mary Smith")).toBe("Mary Smith")
+    expect(storedCell("a=b")).toBe("a=b")
+    expect(storedCell("")).toBe("")
   })
 })
 

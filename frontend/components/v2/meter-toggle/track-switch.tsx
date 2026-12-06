@@ -23,6 +23,8 @@ export function TrackSwitch({ donorId, on, firstName, onChanged }: TrackSwitchPr
   const value = pending ?? on
 
   async function change(next: boolean) {
+    // Ignored rather than disabled while saving, so keyboard focus stays on the switch.
+    if (saving) return
     setPending(next)
     setSaving(true)
     try {
@@ -43,7 +45,14 @@ export function TrackSwitch({ donorId, on, firstName, onChanged }: TrackSwitchPr
       <label htmlFor={id} className="cursor-pointer font-semibold text-ink">
         Track with a meter
       </label>
-      <Switch id={id} data-testid="meter-track-switch" checked={value} disabled={saving} onCheckedChange={change} />
+      <Switch
+        id={id}
+        data-testid="meter-track-switch"
+        checked={value}
+        aria-disabled={saving || undefined}
+        aria-busy={saving || undefined}
+        onCheckedChange={change}
+      />
     </div>
   )
 }

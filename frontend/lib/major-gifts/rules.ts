@@ -93,7 +93,8 @@ export function groupOf(p: PersonRow, today: string, opts: { meterOn: boolean })
   const m = opts.meterOn ? p.meter : null
   if (m && m.capacity > 0 && m.fill >= m.capacity) return "ready"
   if (isOutOfTouch(p.lastTouch?.date ?? null, today)) return "out_of_touch"
-  if (!opts.meterOn) return "in_touch"
+  // With the meter off, or for someone without one (the organisation chooses who has a meter).
+  if (!opts.meterOn || p.meter === null) return "in_touch"
   return isReadyOrClose(m) ? "close" : "building"
 }
 

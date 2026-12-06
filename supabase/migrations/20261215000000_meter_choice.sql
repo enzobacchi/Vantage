@@ -217,7 +217,9 @@ BEGIN
             ON CONFLICT ("donor_id") DO UPDATE
                 SET "tracked" = true,
                     "tracked_changed_at" = "now"(),
-                    "tracked_by" = "p_user_id"
+                    "tracked_by" = "p_user_id",
+                    "updated_by" = "p_user_id",
+                    "updated_at" = "now"()
                 WHERE "public"."donor_meters"."org_id" = "p_org_id"
                   AND "public"."donor_meters"."tracked" IS NULL;
         END IF;
@@ -265,7 +267,9 @@ BEGIN
     ON CONFLICT ("donor_id") DO UPDATE
         SET "tracked" = "p_tracked",
             "tracked_changed_at" = "now"(),
-            "tracked_by" = "p_user_id"
+            "tracked_by" = "p_user_id",
+            "updated_by" = "p_user_id",
+            "updated_at" = "now"()
         WHERE m."org_id" = "p_org_id"
           AND m."tracked" IS DISTINCT FROM "p_tracked"
     RETURNING m."donor_id";

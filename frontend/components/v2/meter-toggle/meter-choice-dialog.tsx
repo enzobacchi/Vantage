@@ -45,17 +45,19 @@ export function MeterChoiceDialog(props: MeterChoiceDialogProps) {
   )
 }
 
-/** How many people would have a meter under `mode`; null while loading or if it can't be worked out. */
-function useCount(mode: MeterMode, wanted: boolean): number | null {
-  const [state, setState] = React.useState<{ mode: MeterMode; count: number } | null>(null)
+/** How many people would have a meter under `mode`: null while loading, "failed" if it can't be worked out. */
+function useCount(mode: MeterMode, wanted: boolean): number | null | "failed" {
+  const [state, setState] = React.useState<{ mode: MeterMode; count: number | "failed" } | null>(null)
   React.useEffect(() => {
     if (!wanted || mode !== "chosen") return
     let stale = false
     previewMeterModeV2(mode)
       .then((res) => {
-        if (!stale && res.ok) setState({ mode, count: res.count })
+        if (!stale) setState({ mode, count: res.ok ? res.count : "failed" })
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!stale) setState({ mode, count: "failed" })
+      })
     return () => {
       stale = true
     }
@@ -69,7 +71,8 @@ function ChoiceBody({ onOpenChange, mode, canEdit, onSaved }: MeterChoiceDialogP
   const [error, setError] = React.useState<string | null>(null)
   const errorRef = React.useRef<HTMLParagraphElement>(null)
   const changed = selected !== mode
-  const count = useCount(canEdit ? selected : mode, canEdit ? changed : true)
+  const counted = useCount(canEdit ? selected : mode, canEdit ? changed : true)
+  const count = counted === "failed" ? null : counted
 
   React.useEffect(() => {
     if (error) errorRef.current?.focus()
@@ -122,7 +125,11 @@ function ChoiceBody({ onOpenChange, mode, canEdit, onSaved }: MeterChoiceDialogP
         />
       </fieldset>
       <p aria-live="polite" className="m-0 min-h-5 text-base text-ink-2">
-        {changed ? changeLine(selected, count) : ""}
+        {!changed
+          ? ""
+          : counted === "failed" && selected === "chosen"
+            ? "Couldn't work out who keeps a meter. You can still save."
+            : changeLine(selected, count)}
       </p>
       {error && (
         <p ref={errorRef} tabIndex={-1} role="alert" className="m-0 text-base text-red outline-none">

@@ -86,14 +86,23 @@ export function noMeterLine(firstName: string): string {
   return `No meter for ${firstName}. Touchpoints are still kept.`
 }
 
-const SHORT_DATE = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" })
-
-/** "Switched on by Dana on Dec 5"; null when who or when is unknown. */
-export function switchedByLine(on: boolean, byName: string | null, at: string | null): string | null {
+/** "Switched on by Dana on Dec 5" (the day in the viewer's time zone); null when who or when is unknown. */
+export function switchedByLine(
+  on: boolean,
+  byName: string | null,
+  at: string | null,
+  timeZone: string = "UTC"
+): string | null {
   if (!byName || !at) return null
   const time = Date.parse(at)
   if (!Number.isFinite(time)) return null
-  return `Switched ${on ? "on" : "off"} by ${byName} on ${SHORT_DATE.format(new Date(time))}`
+  let day: string
+  try {
+    day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone }).format(new Date(time))
+  } catch {
+    day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(time))
+  }
+  return `Switched ${on ? "on" : "off"} by ${byName} on ${day}`
 }
 
 /** Bulk window title and confirm button. */

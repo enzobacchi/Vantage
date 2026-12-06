@@ -170,6 +170,7 @@ The rest was scoped against the design canvas on 2026-12-03 and split into slice
 - [ ] Slice 14 — Scout's chat window in v2 (Lora and the marigold dot; no gradient or sparkle)
 - [ ] Slice 15 — Phone layout: bottom bar, and the built screens at phone width
 - [ ] Slice 16 — v2 Tasks screen
+- [ ] Slice 17 — Choose who has a meter: per organisation "everyone" (default) or "only people we switch on" (for SALT), a switch on the v2 profile, a bulk Meter action on the v2 donors list, the window on Major gifts. Built locally 2026-12-05; migration `20261215000000_meter_choice` on the local stack only. Push, PR, production migration and setting SALT to "chosen" each wait for Enzo. See `CLAUDE.md` → Touchpoint meter and `design-system/vantage/pages/meter-toggle.md`
 
 Not started, in this order:
 

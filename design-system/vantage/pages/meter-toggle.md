@@ -40,7 +40,9 @@ Only in "Only people we switch on". Sits on the Meter heading's line in **Where 
 - shadcn `Switch` (Radix) with a visible label "Track with a meter" (`<label htmlFor>`), 44px tall hit area.
 - On: the meter as today.
 - Off: no meter, no "Change what full means", no Record an ask, no Asks tab; Scout's summary uses the existing "Meter off" sentence. One quiet line under the heading: "No meter for Vanessa. Touchpoints are still kept."
-- When on and it was switched by someone: small `text-ink-3` "Switched on by Dana on Dec 5" (left out if unknown).
+- When someone has switched it (on or off): small `text-ink-3` "Switched on by Dana on Dec 5" / "Switched off by Dana on Dec 5", the day in the viewer's time zone (left out if unknown).
+- The switch and its lines sit outside the section's own loading, so a person can be switched on even when the rest of Where things stand failed to load.
+- Changing what full means or recording an ask for a person without a meter is refused on the server ("This person has no meter. Switch it on from their profile first."); Major gifts says the same in a toast.
 - Changing it: the switch moves at once, the section reloads quietly, toast "Meter on for Vanessa." / "Meter off for Vanessa." On failure the switch goes back and the toast says "Couldn't change the meter. Try again."
 - Beside it, a text button "Who has a meter" for everyone (opens the window).
 - In "Everyone" there is no switch; the text button "Who has a meter" still shows under the Meter heading for owners and admins only (members have nothing to change there).

@@ -216,6 +216,56 @@ test("the database's suggested capacity matches the app's for a spread of donors
   expect(mismatches).toEqual([])
 })
 
+test("with only chosen people metered, switched-on meters keep the app's suggested capacity", async () => {
+  await resetMeters()
+  const orgId = donors["Matt Delgado"].org_id
+  const { data: org } = await admin.from("organizations").select("fiscal_year_start_month").eq("id", orgId).single()
+  const startMonth = Number(org?.fiscal_year_start_month) || 1
+  const { data: top } = await admin.from("donors").select("id").eq("org_id", orgId).order("total_lifetime_value", { ascending: false }).limit(60)
+  const ids = (top ?? []).map((d) => d.id as string)
+  const off = ids.slice(0, 10)
+  const on = ids.slice(10)
+
+  // Only touch what this test creates: rows that did not exist, and the org's mode row.
+  const { data: before } = await admin.from("donor_meters").select("donor_id").in("donor_id", ids)
+  const hadRow = new Set((before ?? []).map((r) => r.donor_id as string))
+  const { data: modeBefore } = await admin.from("org_meter_settings").select("mode").eq("org_id", orgId).maybeSingle()
+
+  try {
+    const { error: modeError } = await admin.from("org_meter_settings").upsert({ org_id: orgId, mode: "chosen" })
+    if (modeError) throw new Error(modeError.message)
+    const { error: onError } = await admin.rpc("set_donor_meters_tracked", { p_org_id: orgId, p_donor_ids: on, p_tracked: true, p_user_id: null })
+    if (onError) throw new Error(onError.message)
+    await admin.rpc("set_donor_meters_tracked", { p_org_id: orgId, p_donor_ids: off, p_tracked: false, p_user_id: null })
+
+    const fills = await listMeterFills(admin, orgId, { donorIds: ids })
+    // Switched-off donors have no meter; every switched-on one does.
+    expect(fills.map((f) => f.donorId).sort()).toEqual([...on].sort())
+
+    const gifts: Array<{ donor_id: string; date: string; amount: unknown }> = []
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await admin.from("donations").select("donor_id, date, amount").in("donor_id", on).order("id").range(from, from + 999)
+      if (error) throw new Error(error.message)
+      gifts.push(...((data ?? []) as typeof gifts))
+      if ((data ?? []).length < 1000) break
+    }
+    const mismatches: string[] = []
+    for (const f of fills) {
+      if (hadRow.has(f.donorId)) continue // an older row may carry a size set by hand
+      const expected = suggestCapacity(bestYearlyGiving(gifts.filter((g) => g.donor_id === f.donorId), startMonth))
+      if (f.capacity !== expected) mismatches.push(`${f.donorId}: db ${f.capacity} vs app ${expected}`)
+    }
+    expect(mismatches).toEqual([])
+  } finally {
+    if (modeBefore) await admin.from("org_meter_settings").update({ mode: modeBefore.mode }).eq("org_id", orgId)
+    else await admin.from("org_meter_settings").delete().eq("org_id", orgId)
+    const created = ids.filter((id) => !hadRow.has(id))
+    if (created.length) await admin.from("donor_meters").delete().in("donor_id", created)
+    const kept = ids.filter((id) => hadRow.has(id))
+    if (kept.length) await admin.from("donor_meters").update({ tracked: null, tracked_changed_at: null, tracked_by: null }).in("donor_id", kept)
+  }
+})
+
 test("ready to ask lists donors by how full their meter is, and filters by owner", async () => {
   await resetMeters()
   const { "Vanessa Sorensen": vanessa, "John Underhill": john, "Matt Delgado": matt } = donors

@@ -127,6 +127,11 @@ describe("groupOf", () => {
     expect(groupOf(person({ meter: meter(99, 150) }), TODAY, ON)).toBe("building")
   })
 
+  it("treats someone without a meter as with the meter off", () => {
+    expect(groupOf(person({ meter: null }), TODAY, ON)).toBe("in_touch")
+    expect(groupOf(person({ meter: null, lastTouch: null }), TODAY, ON)).toBe("out_of_touch")
+  })
+
   it("has only in touch and out of touch with the meter off", () => {
     expect(groupOf(person({ meter: null }), TODAY, OFF)).toBe("in_touch")
     expect(groupOf(person({ meter: meter(80, 80) }), TODAY, OFF)).toBe("in_touch")

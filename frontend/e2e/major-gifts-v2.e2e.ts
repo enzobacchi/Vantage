@@ -1585,6 +1585,17 @@ test("keyboard only: header buttons by Tab, windows open with Enter and close wi
   const add = page.getByTestId("mg-add-ask")
   await page.keyboard.press("Tab")
   await expect(rules).toBeFocused()
+  // An owner with the meter on also has "Who has a meter" (slice 17) between the two.
+  const meterChoice = page.getByTestId("meter-choice-open")
+  if (await meterChoice.isVisible()) {
+    await page.keyboard.press("Tab")
+    await expect(meterChoice).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("dialog", { name: "Who has a meter" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog", { name: "Who has a meter" })).toBeHidden()
+    await expect(meterChoice).toBeFocused()
+  }
   await page.keyboard.press("Tab")
   await expect(add).toBeFocused()
 

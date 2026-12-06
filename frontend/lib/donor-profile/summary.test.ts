@@ -51,6 +51,7 @@ const meterOf = (
   cycleStartedAt: "2026-06-10T15:00:00Z",
   touchpoints,
   lastAsk,
+  tracked: true,
 })
 
 /** Newest first, as the meter delivers them: Text 10, Call 15, Email 5, Text 10, Text 10 (oldest). */

@@ -14,6 +14,7 @@ import {
   townOf,
 } from "@/lib/donors-list/format"
 import { STAND_LABEL, standOf } from "@/lib/donors-list/stand"
+import { NO_METER } from "@/lib/meter-toggle/rules"
 import type { IndexRow, MeterReading, OwnerOption, SortKey, StandContext } from "@/lib/donors-list/types"
 
 export interface DonorsTableProps {
@@ -22,6 +23,8 @@ export interface DonorsTableProps {
   /** False when the figures behind the labels did not load. */
   standingOk: boolean
   meterOn: boolean
+  /** When the organisation chooses who has a meter: the people switched on. Null = everyone has one. */
+  tracked?: ReadonlySet<string> | null
   /** Given this year by donor id; an id that is missing is still loading. */
   given: Record<string, number>
   owners: OwnerOption[]
@@ -95,6 +98,7 @@ function LastGift({ row, today }: { row: IndexRow; today: string }) {
 export function DonorsTable(props: DonorsTableProps) {
   const { rows, ctx, standingOk, meterOn, given, owners, viewerId, today, sort, onSort } = props
   const { selectedId, onSelect, ticked, onTick, onTickAll } = props
+  const tracked = props.tracked ?? null
 
   const tickedOnPage = rows.filter((r) => ticked.has(r.id)).length
   const allChecked: boolean | "indeterminate" =
@@ -249,6 +253,10 @@ export function DonorsTable(props: DonorsTableProps) {
                   <td data-testid="row-meter" className={cell}>
                     {!standingOk ? (
                       <Dash why="Couldn't load this" />
+                    ) : tracked && !tracked.has(row.id) ? (
+                      <span data-testid="row-no-meter" className="text-sm/5 text-ink-3 whitespace-nowrap">
+                        {NO_METER}
+                      </span>
                     ) : reading === null ? (
                       <Dash why="Nothing logged yet" />
                     ) : (

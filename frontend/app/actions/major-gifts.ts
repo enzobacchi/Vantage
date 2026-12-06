@@ -31,6 +31,8 @@ import {
 } from "@/lib/major-gifts/types"
 import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { resolveTouchpointKinds, type TouchpointKind } from "@/lib/meter/rules"
+import type { MeterMode } from "@/lib/meter-toggle/rules"
+import { loadMeterMode, meterChoiceReady } from "@/lib/meter-toggle/service"
 import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -96,6 +98,8 @@ export interface MajorGiftsV2Data {
   canEditRules: boolean
   fiscalYear: FiscalYearWindow
   features: { meter: boolean; quickLog: boolean }
+  /** Who has a meter (lib/meter-toggle); null when the meter is off or choosing is not set up. */
+  meterChoice: { mode: MeterMode } | null
   rules: MajorGiftRules
   team: OwnerOption[]
   kinds: TouchpointKind[]
@@ -158,6 +162,15 @@ export async function getMajorGiftsV2(input: { timeZone?: string }): Promise<Maj
     // allSettled never rejects, so one failing section cannot take down the others.
     const [asks, peopleResult, week] = await Promise.allSettled([asksP, peopleP, weekP])
 
+    let meterChoice: { mode: MeterMode } | null = null
+    if (meterOn) {
+      try {
+        if (await meterChoiceReady(admin)) meterChoice = { mode: await loadMeterMode(admin, orgId) }
+      } catch (e) {
+        console.error(`${LOG} meter choice failed`, e)
+      }
+    }
+
     return {
       ok: true,
       data: {
@@ -167,6 +180,7 @@ export async function getMajorGiftsV2(input: { timeZone?: string }): Promise<Maj
         canEditRules: canEdit(ctx.role),
         fiscalYear,
         features: { meter: meterOn, quickLog: features.quick_log },
+        meterChoice,
         rules,
         team,
         kinds,

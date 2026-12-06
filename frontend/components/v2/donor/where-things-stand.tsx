@@ -5,8 +5,10 @@ import * as React from "react"
 import { CapacityDialog } from "@/components/v2/donor/capacity-dialog"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
+import { ProfileMeterControls } from "@/components/v2/meter-toggle/profile-meter-controls"
 import { ScoutLine } from "@/components/v2/scout-line"
 import { RecordAskDialog } from "@/components/meter/record-ask-dialog"
+import type { MeterChoiceView } from "@/app/actions/donor-profile"
 import type { Section } from "@/app/actions/home"
 import type { DonorBriefing } from "@/lib/donor-briefing"
 import type { ProfileDonor, StandingView } from "@/lib/donor-profile/types"
@@ -23,11 +25,12 @@ type BriefingState =
 interface WhereThingsStandProps {
   donor: ProfileDonor
   standing: Section<StandingView>
+  meterChoice?: MeterChoiceView | null
   onRetry: () => void
   onChanged: () => void
 }
 
-export function WhereThingsStand({ donor, standing, onRetry, onChanged }: WhereThingsStandProps) {
+export function WhereThingsStand({ donor, standing, meterChoice = null, onRetry, onChanged }: WhereThingsStandProps) {
   const [askOpen, setAskOpen] = React.useState(false)
   const [capacityOpen, setCapacityOpen] = React.useState(false)
   const [briefing, setBriefing] = React.useState<BriefingState>({ status: "idle" })
@@ -211,7 +214,16 @@ export function WhereThingsStand({ donor, standing, onRetry, onChanged }: WhereT
   return (
     <section className="h-full rounded-[20px] border border-border p-6 md:p-8">
       <h2 className="sr-only">Where things stand</h2>
-      {body}
+      <div className="flex flex-col gap-6">
+        {body}
+        {/* Outside the section's own load, so a person can be switched on even when it failed. */}
+        <ProfileMeterControls
+          choice={meterChoice}
+          donorId={donor.id}
+          firstName={donor.firstName ?? donor.shortName}
+          onChanged={onChanged}
+        />
+      </div>
     </section>
   )
 }

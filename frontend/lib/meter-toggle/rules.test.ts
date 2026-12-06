@@ -88,5 +88,10 @@ describe("words", () => {
     expect(switchedByLine(true, null, "2026-12-05T15:00:00Z")).toBeNull()
     expect(switchedByLine(true, "Dana", null)).toBeNull()
     expect(switchedByLine(true, "Dana", "not a date")).toBeNull()
+    // The viewer's day: 03:47 UTC on Dec 6 is still Dec 5 in New York.
+    expect(switchedByLine(false, "Dana", "2026-12-06T03:47:00Z", "America/New_York")).toBe(
+      "Switched off by Dana on Dec 5"
+    )
+    expect(switchedByLine(true, "Dana", "2026-12-06T03:47:00Z", "Not/AZone")).toBe("Switched on by Dana on Dec 6")
   })
 })

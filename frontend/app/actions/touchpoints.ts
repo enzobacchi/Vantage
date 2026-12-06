@@ -89,7 +89,7 @@ export async function quickLogTouchpoint(raw: unknown): Promise<QuickLogResult> 
       userId: session.userId,
       donorId: input.donorId,
     })
-    if (result.ok) {
+    if (result.ok && result.meter.tracked) {
       const { fill, capacity, ready } = result.meter.status
       meter = { fill, capacity, ready }
     }

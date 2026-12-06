@@ -16,6 +16,7 @@
 > - donors map and Plan a trip (`pages/donor-map.md`)
 > - Campaigns (`pages/campaigns.md`)
 > - Reports (`pages/reports-v2.md`)
+> - Connections (`pages/connections.md`)
 
 **Project:** Vantage
 **Scaffolded with:** the `ui-ux-pro-max` skill (`--design-system --persist`), then rewritten by hand to the approved brand. Every later design decision goes through that skill as well.

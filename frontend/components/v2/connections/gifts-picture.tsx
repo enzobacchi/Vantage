@@ -22,13 +22,13 @@ function Box({ title, sub, dashed = false, children }: { title: string; sub?: st
   )
 }
 
-/** Points right from 768px and down below it. */
+/** Points right from 1024px (three boxes need the room beside the menu) and down below it. */
 function Arrow({ dashed = false }: { dashed?: boolean }) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className="size-6 shrink-0 self-center rotate-90 text-ink-2 md:rotate-0"
+      className="size-6 shrink-0 self-center rotate-90 text-ink-2 lg:rotate-0"
       fill="none"
       stroke="currentColor"
       strokeWidth={1.5}
@@ -42,7 +42,7 @@ function Arrow({ dashed = false }: { dashed?: boolean }) {
 }
 
 function Chain({ children }: { children: ReactNode }) {
-  return <div className="flex flex-col gap-1 md:flex-row md:items-stretch md:gap-3">{children}</div>
+  return <div className="flex flex-col gap-1 lg:flex-row lg:items-stretch lg:gap-3">{children}</div>
 }
 
 function LaneView({

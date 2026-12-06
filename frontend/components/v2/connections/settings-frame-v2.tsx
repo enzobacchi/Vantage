@@ -3,8 +3,10 @@ import type { ReactNode } from "react"
 import { Separator } from "@/components/ui/separator"
 
 /**
- * The heading and content wrapper `app/settings/layout.tsx` draws around a settings page today,
- * reproduced so that moving it here later changes no pixels. Not used by the layout yet.
+ * The "Settings" heading and content wrapper around a v2 settings page that has not been redone yet.
+ * It is the markup the v1 branch of `app/settings/layout.tsx` draws, kept identical on purpose. The v2
+ * branch of that layout draws nothing, because Connections (same address, `tab=integrations`) has no
+ * Settings heading; `app/settings/page.tsx` decides which of the two to show.
  */
 export function SettingsFrameV2({ children }: { children: ReactNode }) {
   return (

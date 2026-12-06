@@ -60,7 +60,7 @@ No AI model is called. One sentence pair, the first matching rule wins:
 
 ## The picture
 
-A figure with plain boxes and arrows (`--surface` boxes, hairline borders, `currentColor` strokes; no icons of brands). Lanes run left to right from 768px and top to bottom below it. A visually hidden paragraph states the same facts in a sentence per lane.
+A figure with plain boxes and arrows (`--surface` boxes, hairline borders, `currentColor` strokes; no icons of brands). Lanes run left to right from 1024px and top to bottom below it. A visually hidden paragraph states the same facts in a sentence per lane.
 
 - **QuickBooks lane** (always shown):
   - connected: "What your bookkeeper records" / "Checks, cards and giving-page deposits" → "QuickBooks" / "On, checked 8 minutes ago" → "Vantage" / "12 gifts arrived in the last 7 days"

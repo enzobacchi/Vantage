@@ -686,8 +686,12 @@ test.describe("Connections v2", () => {
       await cleanup()
     } finally {
       try {
-        await restoreQuickBooks()
-        await restoreGmail()
+        // Each on its own, so one failing cannot skip the other.
+        try {
+          await restoreQuickBooks()
+        } finally {
+          await restoreGmail()
+        }
       } finally {
         if (priorV2 === null) await admin.from("org_features").delete().eq("org_id", orgId).eq("feature_key", "experience_v2")
         // Every other suite starts from v1.
@@ -726,6 +730,9 @@ test.describe("Connections v2", () => {
 
   /** Opens the page and waits until Scout's sentence is there (so QuickBooks' status has loaded). */
   async function openPage(page: Page, query = "", width = 1440) {
+    // The frame checks QuickBooks once per browser session on its own (hooks/use-auto-sync.ts).
+    // Mark that done, so every sync request counted here is one this page made.
+    await page.addInitScript(() => window.sessionStorage.setItem("qb_auto_sync_done", "1"))
     await page.setViewportSize({ width, height: 900 })
     await page.goto(`${PAGE_URL}${query}`)
     await expect(root(page)).toBeVisible()
@@ -1226,7 +1233,8 @@ test.describe("Connections v2", () => {
           date: localDate(new Date(), TZ),
           source,
           created_at: new Date(Date.now() - (i + 1) * HOUR).toISOString(),
-          memo: `${PREFIX} elsewhere`,
+          // (donor, memo) is unique in the database.
+          memo: `${PREFIX} elsewhere ${source} ${i}`,
         }))
       )
       const gifts = await admin.from("donations").insert(rows)

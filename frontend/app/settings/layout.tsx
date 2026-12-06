@@ -15,6 +15,14 @@ export default async function SettingsLayout({
     redirect("/login?next=/settings")
   }
   const ui = await getShellUi(userOrg.orgId)
+  // v2: the page draws its own heading (Connections has none of Settings'), see app/settings/page.tsx.
+  if (ui === "v2") {
+    return (
+      <LayoutRoot>
+        <DashboardShell ui={ui}>{children}</DashboardShell>
+      </LayoutRoot>
+    )
+  }
   return (
     <LayoutRoot>
       <DashboardShell ui={ui}>

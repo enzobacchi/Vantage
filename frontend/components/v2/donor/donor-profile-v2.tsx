@@ -110,7 +110,13 @@ export function DonorProfileV2({ donorId }: { donorId: string }) {
       <ProfileHeader donor={data.donor} headerLine={data.headerLine} canLog={data.features.quickLog} />
       <div className="flex flex-wrap items-stretch gap-6">
         <div className="min-w-0 flex-[999_1_560px]">
-          <WhereThingsStand donor={data.donor} standing={data.standing} onRetry={reload} onChanged={reload} />
+          <WhereThingsStand
+            donor={data.donor}
+            standing={data.standing}
+            meterChoice={data.meterChoice}
+            onRetry={reload}
+            onChanged={reload}
+          />
         </div>
         <div className="min-w-0 flex-[1_1_340px]">
           <ThingsToRemember donorId={data.donor.id} notes={data.notes} onRetry={reload} onChanged={reload} />

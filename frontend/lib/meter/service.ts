@@ -1,6 +1,7 @@
 import type { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 import { fiscalYearOf, fiscalYearRange } from "@/lib/fiscal-year"
+import { donorHasMeter } from "@/lib/meter-toggle/service"
 
 import {
   applyAskOutcome,
@@ -57,6 +58,11 @@ export type DonorMeter = {
   /** Touchpoints counted in the current cycle, newest first. */
   touchpoints: MeterTouchpoint[]
   lastAsk: MeterAskSummary | null
+  /**
+   * Whether this donor has a meter under the organisation's choice of who has
+   * one (lib/meter-toggle). Always true when everyone has a meter.
+   */
+  tracked: boolean
 }
 
 export type MeterFailure = {
@@ -188,6 +194,11 @@ export async function getDonorMeter(
     const row = await ensureMeterRow(admin, ctx, suggested)
     const touchpoints = await cycleTouchpoints(admin, ctx, row)
     const fill = row.carried_points + touchpoints.reduce((sum, t) => sum + t.points, 0)
+    // Who has a meter must never break the meter itself: if it cannot be read, the donor has one.
+    const tracked = await donorHasMeter(admin, ctx.orgId, ctx.donorId).catch((e: unknown) => {
+      console.error("[meter] who-has-a-meter read failed:", e instanceof Error ? e.message : e)
+      return true
+    })
 
     const { data: ask } = await admin
       .from("meter_asks")
@@ -216,6 +227,7 @@ export async function getDonorMeter(
               capacityBefore: Number(ask.capacity_before),
             }
           : null,
+        tracked,
       },
     }
   } catch (e) {

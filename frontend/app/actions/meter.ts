@@ -17,6 +17,7 @@ import {
   type DonorMeter,
   type ReadyToAskRow,
 } from "@/lib/meter/service"
+import { donorHasMeter } from "@/lib/meter-toggle/service"
 import { isFeatureEnabled } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -43,6 +44,17 @@ async function meterSession(): Promise<Session | null> {
 }
 
 const OFF = { ok: false as const, error: "The touchpoint meter is not available." }
+const NO_METER = { ok: false as const, error: "This person has no meter. Switch it on from their profile first." }
+
+/** False only when the organisation chooses who has a meter and this donor is switched off. */
+async function hasMeterFor(orgId: string, donorId: string): Promise<boolean> {
+  try {
+    return await donorHasMeter(createAdminClient(), orgId, donorId)
+  } catch (e) {
+    console.error("[meter] who-has-a-meter read failed:", e instanceof Error ? e.message : e)
+    return true
+  }
+}
 
 export type DonorMeterResult =
   | { enabled: false }
@@ -61,6 +73,8 @@ export async function getMeterForDonor(rawDonorId: string): Promise<DonorMeterRe
     loadTouchpointKinds(admin, session.orgId),
   ])
   if (!result.ok) return { enabled: true, ok: false, error: result.message }
+  // A donor without a meter (the organisation chooses who has one) shows none.
+  if (!result.meter.tracked) return { enabled: false }
   return { enabled: true, ok: true, meter: result.meter, kinds }
 }
 
@@ -73,6 +87,7 @@ export async function updateMeterCapacity(
   const donorId = parseDonorId(rawDonorId)
   if (!donorId) return { ok: false, error: "Donor not found." }
   const capacity = typeof rawCapacity === "number" ? rawCapacity : Number.NaN
+  if (!(await hasMeterFor(session.orgId, donorId))) return NO_METER
 
   const result = await setMeterCapacity(createAdminClient(), {
     orgId: session.orgId,
@@ -111,6 +126,7 @@ export async function recordAsk(
   if (!donorId) return { ok: false, error: "Donor not found." }
   const input = parseAskInput(rawInput)
   if (!input) return { ok: false, error: "That ask could not be read. Check the amounts and try again." }
+  if (!(await hasMeterFor(session.orgId, donorId))) return NO_METER
 
   const result = await recordMeterAsk(createAdminClient(), {
     orgId: session.orgId,

@@ -2,7 +2,7 @@
 
 import type { Section } from "@/app/actions/home"
 import { getOrgAssignees, type OrgAssignee } from "@/app/actions/team"
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getCurrentUserOrgWithRole } from "@/lib/auth"
 import { yearOf } from "@/lib/donor-profile/format"
 import { buildGiving } from "@/lib/donor-profile/giving"
 import {
@@ -29,6 +29,8 @@ import { localDate, safeTimeZone } from "@/lib/home/week"
 import { parseDonorId } from "@/lib/meter/ask-input"
 import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { getDonorMeter, type DonorMeter } from "@/lib/meter/service"
+import { hasMeter, switchedByLine, type MeterMode } from "@/lib/meter-toggle/rules"
+import { loadDonorSwitch, loadMeterMode, meterChoiceReady } from "@/lib/meter-toggle/service"
 import { getOrgFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -54,6 +56,22 @@ export interface DonorProfileV2Data {
   followUps: Section<FollowUp[]>
   timeline: Section<Timeline>
   giving: Section<GivingView>
+  /**
+   * Who has a meter (lib/meter-toggle). Null when the touchpoint meter is off.
+   * `features.meter` above already says whether this donor shows one.
+   */
+  meterChoice: MeterChoiceView | null
+}
+
+export interface MeterChoiceView {
+  /** False when the migration is missing: no switch, no window. */
+  available: boolean
+  mode: MeterMode
+  canEditMode: boolean
+  /** This donor has a meter under the organisation's choice. */
+  hasMeter: boolean
+  /** "Switched on by Dana on Dec 5", or null. */
+  switchedLine: string | null
 }
 
 export type DonorProfileV2Result =
@@ -87,7 +105,7 @@ function value<T>(result: PromiseSettledResult<T>): T {
 }
 
 export async function getDonorProfileV2(input: { donorId: string; timeZone?: string }): Promise<DonorProfileV2Result> {
-  const org = await getCurrentUserOrg()
+  const org = await getCurrentUserOrgWithRole()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
   const features = await getOrgFeatures(org.orgId, admin)
@@ -109,7 +127,40 @@ export async function getDonorProfileV2(input: { donorId: string; timeZone?: str
 
   const timeZone = safeTimeZone(input?.timeZone)
   const today = localDate(new Date(), timeZone)
-  const meterOn = features.touchpoint_meter
+  const meterFeature = features.touchpoint_meter
+
+  // Who has a meter is read before the rest: a donor without one is shown as
+  // with the meter off (no meter, no Asks tab, the "meter off" summary), and
+  // no meter row is created for them. If it cannot be read, everyone has one.
+  let meterChoice: MeterChoiceView | null = null
+  let switchedBy: { on: boolean; by: string | null; at: string | null } | null = null
+  if (meterFeature) {
+    let available = false
+    let mode: MeterMode = "everyone"
+    let tracked: boolean | null = null
+    let changedAt: string | null = null
+    let changedBy: string | null = null
+    try {
+      available = await meterChoiceReady(admin)
+      if (available) {
+        mode = await loadMeterMode(admin, orgId)
+        if (mode === "chosen") ({ tracked, changedAt, changedBy } = await loadDonorSwitch(admin, orgId, donorId))
+      }
+    } catch (e) {
+      console.error(`${LOG} meter choice failed`, e)
+      available = false
+      mode = "everyone"
+    }
+    meterChoice = {
+      available,
+      mode,
+      canEditMode: org.role === "owner" || org.role === "admin",
+      hasMeter: hasMeter(mode, tracked),
+      switchedLine: null,
+    }
+    if (mode === "chosen" && tracked !== null) switchedBy = { on: tracked, by: changedBy, at: changedAt }
+  }
+  const meterOn = meterFeature && (meterChoice?.hasMeter ?? true)
 
   // allSettled never rejects, so one failing read cannot take down the others.
   const [gifts, interactions, asks, notes, openAsks, pledges, meter, kinds, assignees] = await Promise.allSettled([
@@ -132,6 +183,14 @@ export async function getDonorProfileV2(input: { donorId: string; timeZone?: str
   if (assignees.status === "rejected") console.error(`${LOG} assignees failed`, assignees.reason)
   const members = assignees.status === "fulfilled" ? assignees.value : []
   const people: Record<string, string> = Object.fromEntries(members.map((m) => [m.user_id, m.name]))
+  if (meterChoice && switchedBy) {
+    meterChoice.switchedLine = switchedByLine(
+      switchedBy.on,
+      switchedBy.by ? (people[switchedBy.by] ?? null) : null,
+      switchedBy.at,
+      timeZone
+    )
+  }
 
   const standing = section("standing", meterOn ? [gifts, interactions, kinds, meter] : [gifts, interactions, kinds], () =>
     buildStanding({
@@ -200,6 +259,7 @@ export async function getDonorProfileV2(input: { donorId: string; timeZone?: str
       followUps,
       timeline,
       giving,
+      meterChoice,
     },
   }
 }

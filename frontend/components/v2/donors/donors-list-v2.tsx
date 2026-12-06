@@ -246,6 +246,12 @@ export function DonorsListV2() {
 
   const standingOk = data?.standing.ok ?? true
   const meterOn = data?.features.meter ?? false
+  // When the organisation chooses who has a meter: the people switched on (null = everyone has one).
+  const meterChoice = data?.meterChoice ?? null
+  const tracked = React.useMemo(
+    () => (meterChoice?.mode === "chosen" ? new Set(meterChoice.trackedIds) : null),
+    [meterChoice]
+  )
   const standing = data && data.standing.ok ? data.standing.data : NO_STANDING
   const ctx = React.useMemo(() => (data ? toStandContext(data.today, standing) : null), [data, standing])
 
@@ -438,6 +444,7 @@ export function DonorsListV2() {
         row={selectedRow}
         standLabel={standLabel}
         meterOn={meterOn}
+        noMeter={tracked !== null && effectiveId !== null && !tracked.has(effectiveId)}
         canLog={data.features.quickLog}
         framed={wide}
         reloadKey={reloadKey}
@@ -490,6 +497,7 @@ export function DonorsListV2() {
           ctx={ctx}
           standingOk={standingOk}
           meterOn={meterOn}
+          tracked={tracked}
           given={given}
           owners={data.owners}
           viewerId={data.viewerId}
@@ -578,6 +586,7 @@ export function DonorsListV2() {
               viewerId={data.viewerId}
               today={data.today}
               onClear={() => setTicked(EMPTY_TICKS)}
+              meterSwitches={meterOn && tracked !== null}
               onChanged={() => {
                 setTicked(EMPTY_TICKS)
                 void reloadAfterSave()

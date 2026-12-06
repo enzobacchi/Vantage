@@ -14,6 +14,7 @@ import { emailEnabled } from "@/lib/features"
 import { cn } from "@/lib/utils"
 import { initialsOf, mailtoHref, meterPercent, meterText, townOf } from "@/lib/donors-list/format"
 import type { DonorPreview as DonorPreviewData, IndexRow } from "@/lib/donors-list/types"
+import { NO_METER } from "@/lib/meter-toggle/rules"
 
 interface DonorPreviewProps {
   donorId: string
@@ -21,6 +22,8 @@ interface DonorPreviewProps {
   row: IndexRow | null
   standLabel: string | null
   meterOn: boolean
+  /** This person has no meter (the organisation chooses who has one). */
+  noMeter?: boolean
   canLog: boolean
   /** False inside the sheet, which is already its own surface: no second border around the preview. */
   framed?: boolean
@@ -50,7 +53,16 @@ function PreviewSkeleton() {
   )
 }
 
-export function DonorPreview({ donorId, row, standLabel, meterOn, canLog, framed = true, reloadKey }: DonorPreviewProps) {
+export function DonorPreview({
+  donorId,
+  row,
+  standLabel,
+  meterOn,
+  noMeter = false,
+  canLog,
+  framed = true,
+  reloadKey,
+}: DonorPreviewProps) {
   const quickLog = useQuickLog()
   const [data, setData] = React.useState<DonorPreviewData | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
@@ -113,7 +125,12 @@ export function DonorPreview({ donorId, row, standLabel, meterOn, canLog, framed
         <ScoutLine dot size="line" data-testid="preview-scout">
           {current.scoutLine}
         </ScoutLine>
-        {meterOn && current.meter && (
+        {meterOn && noMeter && (
+          <p data-testid="preview-no-meter" className="m-0 text-sm/5 text-ink-3">
+            {NO_METER}
+          </p>
+        )}
+        {meterOn && !noMeter && current.meter && (
           <div data-testid="preview-meter" className="flex flex-col gap-2">
             <div className="flex items-baseline justify-between gap-3 text-sm/5">
               <span className="font-semibold text-ink">Meter</span>

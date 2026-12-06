@@ -18,6 +18,7 @@ import { PeopleGroup } from "@/components/v2/major-gifts/people-group"
 import { PortfoliosPanel } from "@/components/v2/major-gifts/portfolios-panel"
 import { ReadyCards } from "@/components/v2/major-gifts/ready-cards"
 import { RulesDialog } from "@/components/v2/major-gifts/rules-dialog"
+import { MeterChoiceDialog } from "@/components/v2/meter-toggle/meter-choice-dialog"
 import { ScoutLine } from "@/components/v2/scout-line"
 import { shouldOfferRecordAsk, summariseAsks } from "@/lib/major-gifts/asks"
 import {
@@ -67,6 +68,7 @@ export function MajorGiftsV2() {
   const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set())
   const [askTarget, setAskTarget] = React.useState<AskTarget | null>(null)
   const [rulesOpen, setRulesOpen] = React.useState(false)
+  const [meterChoiceOpen, setMeterChoiceOpen] = React.useState(false)
   const [recordPrompt, setRecordPrompt] = React.useState<RecordPrompt | null>(null)
 
   const requestId = React.useRef(0)
@@ -186,7 +188,7 @@ export function MajorGiftsV2() {
   // ── Windows ───────────────────────────────────────────────────────────────
 
   /** The meter the record-ask window needs: from the page when the person is on it, else asked for. */
-  async function meterFor(donorId: string): Promise<RecordPrompt["meter"] | null> {
+  async function meterFor(donorId: string): Promise<RecordPrompt["meter"] | "no-meter" | null> {
     const row = allRows.find((r) => r.id === donorId)
     if (row?.meter) {
       const cycleStartedAt = row.meter.cycleStartedAt ?? FIRST_CYCLE_START
@@ -197,7 +199,8 @@ export function MajorGiftsV2() {
     }
     try {
       const result = await getMeterForDonor(donorId)
-      if (!result.enabled || !result.ok) return null
+      if (!result.enabled) return meterOn ? "no-meter" : null
+      if (!result.ok) return null
       return result.meter
     } catch {
       return null
@@ -206,6 +209,11 @@ export function MajorGiftsV2() {
 
   async function recordAskFor(donorId: string, donorName: string, opportunity?: RecordPrompt["opportunity"]) {
     const meter = await meterFor(donorId)
+    if (meter === "no-meter") {
+      // Only people with a meter can have an ask recorded against it.
+      if (!opportunity) toast.error(`${donorName} has no meter. Switch it on from their profile first.`)
+      return
+    }
     if (!meter) {
       // The offer after closing an ask is optional; a button press is not.
       if (!opportunity) toast.error("Couldn't open that. Try again.")
@@ -365,6 +373,11 @@ export function MajorGiftsV2() {
           <button type="button" onClick={() => setRulesOpen(true)} className={BTN_TEXT}>
             Who&apos;s on this list
           </button>
+          {data.meterChoice && (data.meterChoice.mode === "chosen" || data.canEditRules) && (
+            <button type="button" data-testid="meter-choice-open" onClick={() => setMeterChoiceOpen(true)} className={BTN_TEXT}>
+              Who has a meter
+            </button>
+          )}
           <button type="button" data-testid="mg-add-ask" onClick={() => setAskTarget({ mode: "add", donor: null })} className={BTN_SECONDARY}>
             <Plus aria-hidden="true" size={18} strokeWidth={1.75} />
             Add an ask
@@ -418,6 +431,15 @@ export function MajorGiftsV2() {
         meterOn={meterOn}
         onSaved={rulesSaved}
       />
+      {data.meterChoice && (
+        <MeterChoiceDialog
+          open={meterChoiceOpen}
+          onOpenChange={setMeterChoiceOpen}
+          mode={data.meterChoice.mode}
+          canEdit={data.canEditRules}
+          onSaved={() => void reloadAfterSave()}
+        />
+      )}
       {recordPrompt && (
         <RecordAskDialog
           {...recordPrompt}

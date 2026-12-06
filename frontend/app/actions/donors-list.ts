@@ -46,6 +46,8 @@ import { addMonths, localDate, safeTimeZone } from "@/lib/home/week"
 import { parseDonorId } from "@/lib/meter/ask-input"
 import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { listMeterFills } from "@/lib/meter/service"
+import type { MeterMode } from "@/lib/meter-toggle/rules"
+import { listTrackedIds, loadMeterMode, meterChoiceReady } from "@/lib/meter-toggle/service"
 import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -102,6 +104,12 @@ export interface DonorsListV2Data {
   features: { meter: boolean; quickLog: boolean }
   rows: IndexRow[]
   standing: Section<Standing>
+  /**
+   * Who has a meter (lib/meter-toggle). Null when the meter is off, choosing
+   * is not set up, or it could not be read (then everyone shows as before).
+   * `trackedIds` lists the people switched on; empty in "everyone" mode.
+   */
+  meterChoice: { mode: MeterMode; trackedIds: string[] } | null
   tags: TagOption[]
   owners: OwnerOption[]
 }
@@ -155,6 +163,19 @@ export async function getDonorsListV2(input: { timeZone?: string }): Promise<Don
     if (tags.status === "rejected") console.error(`${LOG} tags failed`, tags.reason)
     if (owners.status === "rejected") console.error(`${LOG} owners failed`, owners.reason)
 
+    let meterChoice: DonorsListV2Data["meterChoice"] = null
+    if (meterOn) {
+      try {
+        if (await meterChoiceReady(admin)) {
+          const mode = await loadMeterMode(admin, orgId)
+          const tracked = await listTrackedIds(admin, orgId, mode)
+          meterChoice = { mode, trackedIds: tracked ? [...tracked] : [] }
+        }
+      } catch (e) {
+        console.error(`${LOG} meter choice failed`, e)
+      }
+    }
+
     return {
       ok: true,
       data: {
@@ -164,6 +185,7 @@ export async function getDonorsListV2(input: { timeZone?: string }): Promise<Don
         features: { meter: meterOn, quickLog: features.quick_log },
         rows,
         standing,
+        meterChoice,
         tags: tags.status === "fulfilled" ? tags.value.map((t) => ({ id: t.id, name: t.name })) : [],
         owners: owners.status === "fulfilled" ? owners.value.map((m) => ({ userId: m.user_id, name: m.name })) : [],
       },

@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Download, Mail, Merge, Tag, Tags, Trash2, UserCheck, X } from "lucide-react"
+import { Download, Gauge, Mail, Merge, Tag, Tags, Trash2, UserCheck, X } from "lucide-react"
 import { toast } from "sonner"
 
 import { getDonorDetailsV2 } from "@/app/actions/donors-list"
@@ -10,6 +10,7 @@ import { bulkAssignTag, bulkRemoveTag } from "@/app/actions/tags"
 import { EmailComposeDialog, type EmailRecipient } from "@/components/email/email-compose-dialog"
 import { BulkDialog, RadioList, people } from "@/components/v2/donors/bulk-dialogs"
 import { BTN_TEXT } from "@/components/v2/home/home-utils"
+import { BulkMeterDialog } from "@/components/v2/meter-toggle/bulk-meter-dialog"
 import { buildDonorCsv, csvFileName } from "@/lib/donors-list/csv"
 import { lastGiftCell, townOf } from "@/lib/donors-list/format"
 import type { IndexRow, OwnerOption, TagOption } from "@/lib/donors-list/types"
@@ -25,11 +26,13 @@ export interface BulkBarProps {
   /** "YYYY-MM-DD", for the file name. */
   today: string
   onClear: () => void
+  /** When the organisation chooses who has a meter: offer switching meters on or off. */
+  meterSwitches?: boolean
   /** Called after any successful save: the list clears the ticks and reloads. */
   onChanged: () => void
 }
 
-type Open = "add-tag" | "remove-tag" | "assign" | "merge" | "delete" | null
+type Open = "add-tag" | "remove-tag" | "assign" | "meter" | "merge" | "delete" | null
 
 const ICON = { size: 18, strokeWidth: 1.75, "aria-hidden": true } as const
 
@@ -38,7 +41,7 @@ function who(selected: IndexRow[]): string {
   return selected.length === 1 ? selected[0].name : people(selected.length)
 }
 
-export function BulkBar({ selected, tags, owners, viewerId, today, onClear, onChanged }: BulkBarProps) {
+export function BulkBar({ selected, tags, owners, viewerId, today, onClear, meterSwitches = false, onChanged }: BulkBarProps) {
   const [open, setOpen] = React.useState<Open>(null)
   const [busy, setBusy] = React.useState<"export" | "email" | null>(null)
   const [recipients, setRecipients] = React.useState<EmailRecipient[] | null>(null)
@@ -101,6 +104,12 @@ export function BulkBar({ selected, tags, owners, viewerId, today, onClear, onCh
         <UserCheck {...ICON} />
         Assign
       </button>
+      {meterSwitches && (
+        <button type="button" data-testid="bulk-meter" className={BTN_TEXT} onClick={() => setOpen("meter")}>
+          <Gauge {...ICON} />
+          Meter
+        </button>
+      )}
       <button type="button" data-testid="bulk-export" className={BTN_TEXT} onClick={exportFile} disabled={busy !== null}>
         <Download {...ICON} />
         Export
@@ -131,6 +140,7 @@ export function BulkBar({ selected, tags, owners, viewerId, today, onClear, onCh
         Clear
       </button>
 
+      {open === "meter" && <BulkMeterDialog donorIds={ids} onClose={close} onChanged={onChanged} />}
       {(open === "add-tag" || open === "remove-tag") && (
         <TagDialog mode={open === "add-tag" ? "add" : "remove"} selected={selected} tags={tags} onClose={close} onChanged={onChanged} />
       )}

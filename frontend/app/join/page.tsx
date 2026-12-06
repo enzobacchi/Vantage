@@ -36,18 +36,14 @@ function JoinPageContent() {
     })
   }, [token])
 
-  const loginUrl = React.useMemo(() => {
-    if (!token) return "/login"
-    const next = `/join?token=${encodeURIComponent(token)}`
-    return `/login?next=${encodeURIComponent(next)}`
+  // A signed-out invitee chooses: most are new to Vantage and need the sign-up
+  // form (which keeps `next` through email confirmation); people who already
+  // have a login sign in. Both come back here to accept.
+  const { loginUrl, signupUrl } = React.useMemo(() => {
+    if (!token) return { loginUrl: "/login", signupUrl: "/signup" }
+    const next = encodeURIComponent(`/join?token=${encodeURIComponent(token)}`)
+    return { loginUrl: `/login?next=${next}`, signupUrl: `/signup?next=${next}` }
   }, [token])
-
-  React.useEffect(() => {
-    if (authLoading) return
-    if (!user && token) {
-      window.location.href = loginUrl
-    }
-  }, [authLoading, user, token, loginUrl])
 
   const handleJoin = async () => {
     if (!token) return
@@ -103,20 +99,31 @@ function JoinPageContent() {
     )
   }
 
-  if (authLoading || !user) {
+  if (authLoading) {
+    return (
+      <div className="flex min-h-svh w-full items-center justify-center p-6">
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      </div>
+    )
+  }
+
+  if (!user) {
     return (
       <div className="flex min-h-svh w-full items-center justify-center p-6">
         <div className="text-center space-y-4 max-w-sm">
-          <h1 className="text-xl font-semibold">Sign in to join</h1>
+          <h1 className="text-xl font-semibold">Join {orgName ?? "the team"}</h1>
           <p className="text-sm text-muted-foreground">
-            You need to sign in or create an account to join <strong>{orgName ?? "this team"}</strong>.
+            {inviteEmail ? (
+              <>This invitation is for <strong>{inviteEmail}</strong>. </>
+            ) : null}
+            Create an account to join, or sign in if you already have one.
           </p>
           <Button asChild className="w-full">
-            <a href={loginUrl}>Sign in or create account</a>
+            <a href={signupUrl}>Create account</a>
           </Button>
-          <p className="text-xs text-muted-foreground">
-            Redirecting automatically…
-          </p>
+          <Button asChild variant="outline" className="w-full">
+            <a href={loginUrl}>I already have an account</a>
+          </Button>
         </div>
       </div>
     )

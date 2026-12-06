@@ -34,6 +34,7 @@ const addresses: [name: string, path: string, width: number][] = [
   ["donors", "/dashboard?view=donor-crm", 1440],
   ["donors at 768px", "/dashboard?view=donor-crm", 768],
   ["settings", "/settings?tab=team", 1440],
+  ["connections", "/settings?tab=integrations", 1440],
 ]
 
 /** Loads `path` LOADS times in one browser context and returns the hydration messages of each load that had any. */

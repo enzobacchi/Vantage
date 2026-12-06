@@ -163,8 +163,9 @@ The rest was scoped against the design canvas on 2026-12-03 and split into slice
 - [ ] Slice 10 — Grants: grants, what is due, money received, documents (new tables; file storage)
 - [ ] Slice 11 — Mailings: group email first, then thank-yous Scout drafts for approval, then year-end statements (reordered 2026-12-04 around what SALT needs before it switches). Release 1, "Email a group" (pick people, write with simple blocks, preview, test, send through Resend, unsubscribe, history; no AI): built and merged 2026-12-04 (PR #45). Its migration `20261209000000_mailings` (four tables, eight functions, the `mailing-images` bucket) was applied to production on 2026-12-04; production still needs `MAILINGS_FROM_DOMAIN` and the mail domain's DNS records before anything can send. Not built: delivery results (bounces, complaints), Scout's thank-you queue (the first v2 screen that calls an AI model), year-end statements. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/mailings.md`
 - [x] Slice 12 — Reports: ask a question, saved and shared reports (2026-12-04; replaces Saved Reports for v2 organisations only; Scout reads only the typed question, names hidden first; no schema change. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/reports-v2.md`)
-- [ ] Slice 13 — Connections screen
-- [ ] Slice 13 — Settings pages in v2
+- [x] Slice 13 — Connections screen, release 1 (2026-12-05; built locally behind `experience_v2`, not yet pushed or merged; the Integrations address in Settings becomes a page of its own for v2 organisations; no schema change. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/connections.md`)
+- [ ] Slice 13 — Connections release 2: own mail domain set-up on the Group email row
+- [ ] Slice 13 — Settings pages in v2 (release 3)
 - [ ] Slice 14 — Sentence capture: one note becomes several touchpoints to review
 - [ ] Slice 14 — Voice capture (blocked on the Permissions-Policy conflict in 3.1)
 - [ ] Slice 14 — Scout's chat window in v2 (Lora and the marigold dot; no gradient or sparkle)

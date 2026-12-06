@@ -1,5 +1,6 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useSearchParams, useRouter } from "next/navigation"
 
 import { SettingsAuditLog } from "@/app/settings/settings-audit-log"
@@ -16,6 +17,9 @@ import { SettingsTeam } from "@/app/settings/settings-team"
 import { SettingsYearEndReceipts } from "@/app/settings/settings-year-end-receipts"
 import { SettingsSidebarNav } from "@/app/settings/settings-sidebar-nav"
 import { VALID_TABS, SETTINGS_NAV } from "@/app/settings/settings-nav-config"
+import { useAppShell } from "@/components/app-shell"
+import { ConnectionsSkeleton } from "@/components/v2/connections/connections-skeleton"
+import { SettingsFrameV2 } from "@/components/v2/connections/settings-frame-v2"
 import {
   Select,
   SelectContent,
@@ -24,7 +28,28 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+const ConnectionsV2 = dynamic(() => import("@/components/v2/connections/connections-v2"), {
+  loading: () => <ConnectionsSkeleton />,
+})
+
+/**
+ * Settings. v1 organisations get today's pages unchanged. In v2 the Integrations address is the
+ * Connections page, which stands on its own; every other tab is still today's page under today's
+ * "Settings" heading (the v2 layout leaves the heading to this file, since only the page knows the tab).
+ */
 export default function SettingsPage() {
+  const { ui } = useAppShell()
+  const searchParams = useSearchParams()
+  if (ui !== "v2") return <SettingsPageV1 />
+  if (searchParams.get("tab") === "integrations") return <ConnectionsV2 />
+  return (
+    <SettingsFrameV2>
+      <SettingsPageV1 />
+    </SettingsFrameV2>
+  )
+}
+
+function SettingsPageV1() {
   const searchParams = useSearchParams()
   const router = useRouter()
   const tabParam = searchParams.get("tab")

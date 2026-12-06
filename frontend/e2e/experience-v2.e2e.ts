@@ -10,7 +10,7 @@ import { ensureReviewDir, loaded, main, reviewShot, sampleOrgId, setFeature, set
  */
 
 const DONOR = "Vanessa Sorensen"
-const SENTENCE = "Coffee with someone who is not a donor, check in two weeks"
+const QUESTION = "Who gave for the first time this month?"
 const PLACEHOLDER = "Tell Scout what happened, or ask anything"
 
 let orgId = ""
@@ -144,23 +144,23 @@ test("Enter pressed before the lookup answers is kept, and sends the sentence to
     if (route.request().method() === "POST") await held
     await route.continue()
   })
-  await page.getByPlaceholder(PLACEHOLDER).fill(SENTENCE)
+  await page.getByPlaceholder(PLACEHOLDER).fill(QUESTION)
   await expect(capture(page).getByText("Searching…")).toBeVisible()
   await page.keyboard.press("Enter")
   await expect(capture(page)).toBeVisible()
   release()
   await expect(scout(page)).toBeVisible()
-  await expect(scout(page).getByText(SENTENCE)).toBeVisible()
+  await expect(scout(page).getByText(QUESTION)).toBeVisible()
 })
 
-test("a sentence that is not a donor goes to Scout on Enter", async ({ page }) => {
+test("a question that is not a donor goes to Scout on Enter", async ({ page }) => {
   await loaded(page, "/dashboard")
   await openCapture(page)
-  await page.getByPlaceholder(PLACEHOLDER).fill(SENTENCE)
+  await page.getByPlaceholder(PLACEHOLDER).fill(QUESTION)
   await expect(capture(page).getByText("No donors found")).toBeVisible()
   await page.keyboard.press("Enter")
   await expect(scout(page)).toBeVisible()
-  await expect(scout(page).getByText(SENTENCE)).toBeVisible()
+  await expect(scout(page).getByText(QUESTION)).toBeVisible()
 })
 
 test("Log a touchpoint in the dialog opens the quick log", async ({ page }) => {

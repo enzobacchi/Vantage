@@ -102,6 +102,12 @@ export function savedSentence(args: {
   return `${base} ${capitalise(joined)}.`
 }
 
+/** Under "Which Ruth?" when more people matched than are listed. Null when everyone is listed. */
+export function moreMatchesLine(word: string, shown: number, total: number): string | null {
+  if (total <= shown) return null
+  return `The ${shown} you were in touch with most recently, of ${total} named ${word}. For anyone else, choose Someone else and type their full name.`
+}
+
 export function cantFindLine(typed: string): string {
   return `I can't find ${typed}.`
 }

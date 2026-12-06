@@ -10,7 +10,8 @@ import { buildNameIndex } from "@/lib/capture/names"
 import { answerSchema, buildSystemPrompt, buildUserPrompt } from "@/lib/capture/prompt"
 import { FIXED_READER_HEADER, pickReader } from "@/lib/capture/reader"
 import { redactNote } from "@/lib/capture/redact"
-import { exceedsCardLimit, resolveCards } from "@/lib/capture/resolve"
+import { exceedsCardLimit, idsToLoad, resolveCards } from "@/lib/capture/resolve"
+import { loadLastTouches } from "@/lib/major-gifts/service"
 import { parseSaveInput, parseUndoInput } from "@/lib/capture/save"
 import {
   CaptureCardError,
@@ -33,6 +34,7 @@ import {
   type MeterBefore,
   type ModelAnswer,
   type SaveResult,
+  MAX_CANDIDATES,
 } from "@/lib/capture/types"
 import { countCaptureRead } from "@/lib/capture/usage"
 import { localDate, safeTimeZone, weekdayName } from "@/lib/home/week"
@@ -120,8 +122,14 @@ export async function readCaptureV2(input: { text: string; timeZone?: string }):
     if (note.length < 1 || note.length > MAX_NOTE_CHARS) return { ok: false, reason: "invalid" }
     const { timeZone, today } = todayIn(input?.timeZone)
 
-    const rl = await checkRateLimit(`capture-read:${userId}`, READS_PER_MINUTE, 60_000)
-    if (rl.limited) return { ok: false, reason: "rate_limited", retryAfterSeconds: Math.max(1, Math.ceil(rl.retryAfterMs / 1000)) }
+    // The speed limit guards model calls. The fixed test reader (local test runs only, see pickReader)
+    // calls no model, so like the usage count it is left out, and a browser suite can read many notes.
+    const { reader, fixed } = pickReader({ testHeader: (await headers()).get(FIXED_READER_HEADER) })
+    if (!fixed) {
+      const rl = await checkRateLimit(`capture-read:${userId}`, READS_PER_MINUTE, 60_000)
+      if (rl.limited) return { ok: false, reason: "rate_limited", retryAfterSeconds: Math.max(1, Math.ceil(rl.retryAfterMs / 1000)) }
+      if (!process.env.ANTHROPIC_API_KEY) return { ok: false, reason: "unavailable" }
+    }
 
     // Fail closed: without every name, names cannot be hidden, so nothing is sent.
     let people: IndexPerson[]
@@ -138,8 +146,6 @@ export async function readCaptureV2(input: { text: string; timeZone?: string }):
     const system = buildSystemPrompt(offered.map((k) => ({ key: k.key, label: k.label })))
     const prompt = buildUserPrompt({ redactedNote: redacted, today, weekday: weekdayName(today) })
 
-    const { reader, fixed } = pickReader({ testHeader: (await headers()).get(FIXED_READER_HEADER) })
-    if (!fixed && !process.env.ANTHROPIC_API_KEY) return { ok: false, reason: "unavailable" }
 
     let answered = false
     let answer: ModelAnswer | null = null
@@ -162,12 +168,19 @@ export async function readCaptureV2(input: { text: string; timeZone?: string }):
 
     // Everyone the answer names: the placeholders it used, each with every person they could be.
     const used = new Set(answer.touchpoints.flatMap((tp) => tp.people.flatMap((p) => p.match(PERSON_TOKEN) ?? [])))
-    const ids = [...new Set(placeholders.filter((p) => p.kind === "person" && used.has(p.token)).flatMap((p) => p.personIds))]
+    const groups = placeholders.filter((p) => p.kind === "person" && used.has(p.token)).map((p) => p.personIds)
 
     let loadedPeople: Record<string, CapturePerson>
     let loadedDue: Record<string, DueCheckIn[]>
     let loadedMeters: MeterBefore | null
     try {
+      // A common first name can match hundreds: order them on last-touch days first (one cheap read),
+      // then load gifts, check-ins and meters only for the five "Which Ruth?" will list.
+      const big = [...new Set(groups.filter((g) => g.length > MAX_CANDIDATES).flat())]
+      const touches = big.length > 0 ? await loadLastTouches(admin, orgId, big, kinds, timeZone) : {}
+      const lastTouch: Record<string, string | null> = {}
+      for (const id of big) lastTouch[id] = touches[id]?.date ?? null
+      const ids = idsToLoad(groups, new Map(people.map((p) => [p.id, p.displayName])), lastTouch)
       ;[loadedPeople, loadedDue, loadedMeters] = await Promise.all([
         loadCapturePeople(admin, orgId, ids, kinds, timeZone),
         loadDueCheckIns(admin, orgId, ids, timeZone, today),
@@ -303,7 +316,7 @@ export async function saveCaptureV2(raw: unknown): Promise<SaveCaptureResult> {
     const written: CardWritten[] = []
     const failed: SaveResult["failed"] = []
     const writtenPeople = new Set<string>()
-    const writeCtx = { orgId, userId, timeZone, today, kinds }
+    const writeCtx = { orgId, userId, timeZone, today, kinds, writtenTaskIds: new Set<string>() }
     for (const card of input.cards) {
       try {
         written.push(await writeCard(admin, writeCtx, card))

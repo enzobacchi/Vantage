@@ -210,6 +210,8 @@ export type WriteContext = {
   /** The user's local today, YYYY-MM-DD. */
   today: string
   kinds: readonly TouchpointKind[]
+  /** Follow-ups written so far in this save, left out of the check-in's "only one due" re-check. */
+  writtenTaskIds: Set<string>
 }
 
 const NOON_MS = 12 * 60 * 60 * 1000
@@ -226,7 +228,7 @@ function happenedAt(happenedOn: string, today: string, timeZone: string): string
  */
 async function completeCheckIn(admin: Admin, ctx: WriteContext, donorId: string, checkInId: string): Promise<string | null> {
   const endOfToday = startOfLocalDayUtc(addDays(ctx.today, 1), ctx.timeZone).toISOString()
-  const { data: due, error: dueError } = await admin
+  const dueQuery = admin
     .from("interactions")
     .select("id")
     .eq("org_id", ctx.orgId)
@@ -235,7 +237,9 @@ async function completeCheckIn(admin: Admin, ctx: WriteContext, donorId: string,
     .eq("status", "pending")
     .not("date", "is", null)
     .lt("date", endOfToday)
-    .limit(2)
+  // A follow-up this save just wrote (due today) is not a second check-in.
+  const query = ctx.writtenTaskIds.size > 0 ? dueQuery.not("id", "in", `(${[...ctx.writtenTaskIds].join(",")})`) : dueQuery
+  const { data: due, error: dueError } = await query.limit(2)
   if (dueError) {
     console.error(`${LOG} check-in re-check failed`, dueError.message)
     return null
@@ -329,6 +333,7 @@ export async function writeCard(admin: Admin, ctx: WriteContext, card: SaveCard)
       if (!task.ok) throw new Error(task.reason)
       followUpId = task.interaction.id
       written.push(followUpId)
+      ctx.writtenTaskIds.add(followUpId)
     }
 
     const checkInId = card.checkInId ? await completeCheckIn(admin, ctx, card.personId, card.checkInId) : null
@@ -402,9 +407,13 @@ export async function undoWritten(
   const byId = new Map(interactions.map((r) => [r.id, r]))
 
   // Wrong author outranks age: someone else's touchpoint is never "too late", it is not yours.
+  // A follow-up, note or check-in that an earlier, interrupted Undo already took back is skipped; the
+  // touchpoints are removed last, so while they remain every check below still applies.
+  const followUpIdSet = new Set(written.flatMap((w) => (w.followUpId ? [w.followUpId] : [])))
   let tooLate = false
   for (const id of interactionIds) {
     const row = byId.get(id)
+    if (!row && followUpIdSet.has(id)) continue
     if (!row) return { ok: false, reason: "not_found" }
     if (row.created_by !== ctx.userId) return { ok: false, reason: "not_yours" }
     if (!canUndoTouchpoint({ createdBy: row.created_by, createdAt: row.created_at }, ctx.userId, now)) tooLate = true
@@ -414,7 +423,7 @@ export async function undoWritten(
     if (!tp || tp.type === "task") return { ok: false, reason: "not_found" }
     if (w.followUpId) {
       const task = byId.get(w.followUpId)
-      if (!task || task.type !== "task" || task.donor_id !== tp.donor_id) return { ok: false, reason: "not_found" }
+      if (task && (task.type !== "task" || task.donor_id !== tp.donor_id)) return { ok: false, reason: "not_found" }
     }
   }
   if (tooLate) return { ok: false, reason: "too_late" }
@@ -434,7 +443,7 @@ export async function undoWritten(
   for (const w of written) {
     if (!w.noteId) continue
     const note = noteById.get(w.noteId)
-    if (!note) return { ok: false, reason: "not_found" }
+    if (!note) continue
     const tp = byId.get(w.touchpointId) as InteractionRow
     // A note carries its touchpoint's exact stamp; anything else is not this save's note.
     if (note.donor_id !== tp.donor_id || !sameInstant(note.created_at, tp.created_at)) {
@@ -459,10 +468,22 @@ export async function undoWritten(
     if (!w.checkInId) continue
     const row = checkInById.get(w.checkInId)
     const tp = byId.get(w.touchpointId) as InteractionRow
-    if (!row || row.status !== "completed" || row.donor_id !== tp.donor_id) return { ok: false, reason: "not_found" }
+    if (!row || row.donor_id !== tp.donor_id) return { ok: false, reason: "not_found" }
+    // Already pending: put back by an earlier attempt (the update below only touches completed ones).
   }
 
-  // Everything checked: now take it back.
+  // Everything checked: now take it back. The check-ins go first and the touchpoints last, so a step that
+  // fails leaves the touchpoints in place and Undo can be tried again (see the tolerant checks above).
+  if (checkInIds.length > 0) {
+    const { error } = await admin
+      .from("interactions")
+      .update({ status: "pending" })
+      .eq("org_id", ctx.orgId)
+      .eq("type", "task")
+      .eq("status", "completed")
+      .in("id", checkInIds)
+    if (error) throw new Error(error.message)
+  }
   if (noteIds.length > 0) {
     const donorIds = [...new Set(notes.map((n) => n.donor_id))]
     const { error } = await admin.from("donor_notes").delete().in("id", noteIds).in("donor_id", donorIds)
@@ -476,16 +497,6 @@ export async function undoWritten(
   const touchpointIds = written.map((w) => w.touchpointId)
   {
     const { error } = await admin.from("interactions").delete().eq("org_id", ctx.orgId).in("id", touchpointIds)
-    if (error) throw new Error(error.message)
-  }
-  if (checkInIds.length > 0) {
-    const { error } = await admin
-      .from("interactions")
-      .update({ status: "pending" })
-      .eq("org_id", ctx.orgId)
-      .eq("type", "task")
-      .eq("status", "completed")
-      .in("id", checkInIds)
     if (error) throw new Error(error.message)
   }
   return { ok: true }

@@ -46,7 +46,7 @@ type Draft = {
   meters: MeterBefore | null
   kinds: CaptureKindOption[]
   /** Everyone the typed words could be, per card, so "Not the right Ruth" can list them again. */
-  candidates: Record<string, string[]>
+  candidates: Record<string, { ids: string[]; count: number }>
   heardNothing: boolean
   giftMentioned: boolean
   tooMany: boolean
@@ -207,8 +207,10 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
         return
       }
       const data = res.data
-      const candidates: Record<string, string[]> = {}
-      for (const c of data.cards) if (c.person.status === "choose") candidates[c.key] = c.person.candidateIds
+      const candidates: Draft["candidates"] = {}
+      for (const c of data.cards) {
+        if (c.person.status === "choose") candidates[c.key] = { ids: c.person.candidateIds, count: c.person.matchCount }
+      }
       setDraft({
         cards: data.cards,
         removed: [],
@@ -551,7 +553,8 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
         meter={meters[card.key] ?? null}
         showPoints={draft.meters !== null}
         today={today}
-        candidateIds={draft.candidates[card.key] ?? []}
+        candidateIds={draft.candidates[card.key]?.ids ?? []}
+        matchCount={draft.candidates[card.key]?.count ?? 0}
         failure={failed[card.key] ?? null}
         disabled={saving || undoing}
         onChange={updateCard}

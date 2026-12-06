@@ -10,6 +10,7 @@ import { resolveFollowUp, resolveHappened } from "./dates"
 import { fold } from "./name-words"
 import { restoreText } from "./redact"
 import {
+  MAX_CANDIDATES,
   MAX_CARDS,
   MAX_FOLLOW_UP_WHAT_CHARS,
   MAX_REMEMBER_CHARS,
@@ -50,7 +51,7 @@ function cutAtWord(text: string, max: number): string {
   return (space > 0 ? head.slice(0, space) : head).trim()
 }
 
-export function orderCandidates(ids: string[], people: Record<string, CapturePerson>): string[] {
+export function orderCandidates(ids: readonly string[], people: Record<string, CapturePerson>): string[] {
   const time = (id: string): number => {
     const t = people[id]?.lastTouchpointAt ? Date.parse(people[id].lastTouchpointAt as string) : NaN
     return Number.isNaN(t) ? -Infinity : t
@@ -62,6 +63,31 @@ export function orderCandidates(ids: string[], people: Record<string, CapturePer
     const byName = (people[a]?.name ?? "").localeCompare(people[b]?.name ?? "")
     return byName !== 0 ? byName : a.localeCompare(b)
   })
+}
+
+/**
+ * Which people to load in full for the cards: every id of a group of at most MAX_CANDIDATES, and for a
+ * bigger group (a common first name) only the MAX_CANDIDATES that "Which Ruth?" will list, chosen in
+ * `orderCandidates`' order from names and last-touch days alone, so the rest are never read.
+ */
+export function idsToLoad(
+  groups: readonly (readonly string[])[],
+  names: ReadonlyMap<string, string>,
+  lastTouch: Readonly<Record<string, string | null | undefined>>,
+): string[] {
+  const out = new Set<string>()
+  for (const group of groups) {
+    if (group.length <= MAX_CANDIDATES) {
+      for (const id of group) out.add(id)
+      continue
+    }
+    const light: Record<string, CapturePerson> = {}
+    for (const id of group) {
+      light[id] = { id, name: names.get(id) ?? "", town: null, lastGift: null, lastTouchpointAt: lastTouch[id] ?? null }
+    }
+    for (const id of orderCandidates(group, light).slice(0, MAX_CANDIDATES)) out.add(id)
+  }
+  return [...out]
 }
 
 type Subject = { person: CardPerson; dedupe: string }
@@ -96,7 +122,12 @@ function subjectsFor(
         push({ person: { status: "matched", personId: ph.personIds[0], typed: ph.typed }, dedupe: `person:${ph.personIds[0]}` })
       } else if (ph.personIds.length > 1) {
         push({
-          person: { status: "choose", typed: ph.typed, candidateIds: orderCandidates(ph.personIds, people) },
+          person: {
+            status: "choose",
+            typed: ph.typed,
+            candidateIds: orderCandidates(ph.personIds, people).slice(0, MAX_CANDIDATES),
+            matchCount: ph.personIds.length,
+          },
           dedupe: `choose:${token}`,
         })
       } else {

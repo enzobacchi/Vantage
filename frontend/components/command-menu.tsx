@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import {
   Banknote,
@@ -38,6 +39,12 @@ import {
 } from "@/components/ui/command"
 import { Spinner } from "@/components/ui/spinner"
 import { ScoutDot } from "@/components/v2/scout-dot"
+import { isQuestion } from "@/lib/capture/question"
+
+const CaptureWindow = dynamic(
+  () => import("@/components/v2/capture/capture-window").then((m) => m.CaptureWindow),
+  { ssr: false }
+)
 
 const DEBOUNCE_MS = 200
 
@@ -47,6 +54,8 @@ const donorValue = (id: string) => `donor:${id}`
 /** Experience v2: the entry that sends the typed sentence to Scout. */
 const SCOUT_ASK = "scout-ask"
 const SCOUT_LOG = "scout-log"
+/** Experience v2: the entry that opens the capture window with the typed sentence. */
+const CAPTURE_LOG = "capture-log"
 
 function useDebouncedValue<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = React.useState(value)
@@ -57,15 +66,36 @@ function useDebouncedValue<T>(value: T, delay: number): T {
   return debounced
 }
 
+type CaptureSeed = { text: string; read: boolean; nonce: number }
+
 type CommandMenuContextType = {
   open: boolean
   setOpen: (open: boolean) => void
+  captureOpen: boolean
+  setCaptureOpen: (open: boolean) => void
+  captureSeed: CaptureSeed | null
+  /** Close the search window and open the capture window, optionally with a sentence to start from. */
+  openCapture: (text?: string) => void
 }
 
 const CommandMenuContext = React.createContext<CommandMenuContextType | undefined>(undefined)
 
 export function CommandMenuProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = React.useState(false)
+  const [captureOpen, setCaptureOpen] = React.useState(false)
+  const [captureSeed, setCaptureSeed] = React.useState<CaptureSeed | null>(null)
+
+  const openCapture = React.useCallback((text?: string) => {
+    const t = text ?? ""
+    setOpen(false)
+    setCaptureSeed((prev) => ({ text: t, read: t.trim() !== "", nonce: (prev?.nonce ?? 0) + 1 }))
+    setCaptureOpen(true)
+  }, [])
+
+  const value = React.useMemo(
+    () => ({ open, setOpen, captureOpen, setCaptureOpen, captureSeed, openCapture }),
+    [open, captureOpen, captureSeed, openCapture]
+  )
 
   React.useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -79,7 +109,7 @@ export function CommandMenuProvider({ children }: { children: React.ReactNode })
   }, [])
 
   return (
-    <CommandMenuContext.Provider value={{ open, setOpen }}>
+    <CommandMenuContext.Provider value={value}>
       {children}
     </CommandMenuContext.Provider>
   )
@@ -100,7 +130,7 @@ export function CommandMenu() {
   const { ui } = useAppShell()
   const v2 = ui === "v2"
   const quickLog = useQuickLog()
-  const { open, setOpen } = useCommandMenu()
+  const { open, setOpen, captureOpen, setCaptureOpen, captureSeed, openCapture } = useCommandMenu()
   // `search` is what was typed. `highlighted` is the entry the arrow keys are on (the
   // dialog's own `value`): the two are different things and were once wired as one.
   const [search, setSearch] = React.useState("")
@@ -143,6 +173,8 @@ export function CommandMenu() {
   const donors = answer ? answer.donors : null
   const lookupFailed = answer?.failed === true
   const firstDonorId = donors?.[0]?.id
+  // v2: where Enter on a sentence goes when no donor matches: a question to Scout, a statement to capture.
+  const sendTo = typed && isQuestion(typed) ? SCOUT_ASK : CAPTURE_LOG
 
   // Results arrive at the top of the list with the first one highlighted, so Enter opens it.
   React.useEffect(() => {
@@ -150,10 +182,10 @@ export function CommandMenu() {
   }, [firstDonorId, typed])
 
   // v2: when the lookup answered with no donor (or could not answer), the highlight goes to
-  // "Ask Scout", so Enter sends the sentence there.
+  // the entry the sentence belongs to (a question to Scout, a statement to capture), so Enter sends it there.
   React.useEffect(() => {
-    if (v2 && typed && donors !== null && donors.length === 0) setHighlighted(SCOUT_ASK)
-  }, [v2, typed, donors])
+    if (v2 && typed && donors !== null && donors.length === 0) setHighlighted(sendTo)
+  }, [v2, typed, donors, sendTo])
 
   // However the box was closed (an entry, Escape, Cmd+K), it opens empty next time.
   React.useEffect(() => {
@@ -185,8 +217,9 @@ export function CommandMenu() {
     if (!enterQueued.current || donors === null) return
     enterQueued.current = false
     if (firstDonorId) goToDonor(firstDonorId)
-    else run(() => openWithMessage(typed))
-  }, [donors, firstDonorId, typed, goToDonor, run, openWithMessage])
+    else if (isQuestion(typed)) run(() => openWithMessage(typed))
+    else openCapture(typed)
+  }, [donors, firstDonorId, typed, goToDonor, run, openWithMessage, openCapture])
 
   const donorGroup = (
     <CommandGroup heading="Donors">
@@ -230,113 +263,136 @@ export function CommandMenu() {
   if (v2) {
     const goTo = (view: NavView) => () => run(() => setActiveView(view))
     const push = (href: string) => () => run(() => router.push(href))
-    return (
-      <CommandDialog
-        open={open}
-        onOpenChange={setOpen}
-        title="Capture"
-        description="Search donors, ask Scout, log a touchpoint or go somewhere"
-        value={highlighted}
-        onValueChange={setHighlighted}
-        filter={() => 1}
+    const askRow = (
+      <CommandItem
+        key={SCOUT_ASK}
+        value={SCOUT_ASK}
+        onSelect={() => run(() => (typed ? openWithMessage(typed) : chatOpen()))}
       >
-        <CommandInput
-          placeholder="Tell Scout what happened, or ask anything"
-          value={search}
-          onValueChange={(text) => {
-            setSearch(text)
-            enterQueued.current = false
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || !typed) return
-            // Until the donor lookup answers, the highlight is still on a menu entry: hold Enter
-            // and act on it when the answer arrives, so nobody has to press it twice.
-            if (donors === null) {
-              e.preventDefault()
-              enterQueued.current = true
-            }
-          }}
-        />
-        <CommandList className="max-h-[320px]">
-          <CommandEmpty>No results found.</CommandEmpty>
-          {typed && (
-            <>
-              {donorGroup}
-              <CommandSeparator />
-            </>
-          )}
-          <CommandGroup heading="Scout">
-            <CommandItem
-              value={SCOUT_ASK}
-              onSelect={() => run(() => (typed ? openWithMessage(typed) : chatOpen()))}
-            >
-              <ScoutDot className="mr-2" />
-              <span className="truncate">{typed ? `Ask Scout: \u201c${typed}\u201d` : "Ask Scout"}</span>
-            </CommandItem>
-            {quickLog.enabled && (
-              <CommandItem value={SCOUT_LOG} onSelect={() => run(() => quickLog.open())}>
-                <PenLine className="mr-2 size-4" strokeWidth={1.75} />
-                Log a touchpoint
-              </CommandItem>
+        <ScoutDot className="mr-2" />
+        <span className="truncate">{typed ? `Ask Scout: \u201c${typed}\u201d` : "Ask Scout"}</span>
+      </CommandItem>
+    )
+    const logRow = (
+      <CommandItem key={CAPTURE_LOG} value={CAPTURE_LOG} onSelect={() => openCapture(typed || undefined)}>
+        <PenLine className="mr-2 size-4" strokeWidth={1.75} />
+        <span className="truncate">{typed ? `Log this: \u201c${typed}\u201d` : "Tell Scout what happened"}</span>
+      </CommandItem>
+    )
+    return (
+      <>
+        <CommandDialog
+          open={open}
+          onOpenChange={setOpen}
+          title="Capture"
+          description="Search donors, ask Scout, log a touchpoint or go somewhere"
+          value={highlighted}
+          onValueChange={setHighlighted}
+          filter={() => 1}
+        >
+          <CommandInput
+            placeholder="Tell Scout what happened, or ask anything"
+            value={search}
+            onValueChange={(text) => {
+              setSearch(text)
+              enterQueued.current = false
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || !typed) return
+              // Until the donor lookup answers, the highlight is still on a menu entry: hold Enter
+              // and act on it when the answer arrives, so nobody has to press it twice.
+              if (donors === null) {
+                e.preventDefault()
+                enterQueued.current = true
+              }
+            }}
+          />
+          <CommandList className="max-h-[320px]">
+            <CommandEmpty>No results found.</CommandEmpty>
+            {typed && (
+              <>
+                {donorGroup}
+                <CommandSeparator />
+              </>
             )}
-          </CommandGroup>
-          <CommandSeparator />
-          <CommandGroup heading="Navigation">
-            <CommandItem onSelect={goTo("dashboard")}>
-              <House className="mr-2 size-4" strokeWidth={1.75} />
-              Home
-            </CommandItem>
-            <CommandItem onSelect={goTo("donor-crm")}>
-              <Users className="mr-2 size-4" strokeWidth={1.75} />
-              Donors
-            </CommandItem>
-            <CommandItem onSelect={goTo("donor-map")}>
-              <Map className="mr-2 size-4" strokeWidth={1.75} />
-              Donor map
-            </CommandItem>
-            <CommandItem onSelect={goTo("tasks")}>
-              <CheckSquare className="mr-2 size-4" strokeWidth={1.75} />
-              Tasks
-            </CommandItem>
-            <CommandItem onSelect={push("/dashboard/pipeline")}>
-              <Target className="mr-2 size-4" strokeWidth={1.75} />
-              Major gifts
-            </CommandItem>
-            <CommandItem onSelect={goTo("donations")}>
-              <Banknote className="mr-2 size-4" strokeWidth={1.75} />
-              Giving
-            </CommandItem>
-            <CommandItem onSelect={push("/dashboard/donations/entry")}>
-              <Plus className="mr-2 size-4" strokeWidth={1.75} />
-              Log a gift
-            </CommandItem>
-            <CommandItem onSelect={push("/dashboard/campaigns")}>
-              <Flag className="mr-2 size-4" strokeWidth={1.75} />
-              Campaigns
-            </CommandItem>
-            <CommandItem onSelect={push("/dashboard/mailings")}>
-              <Mail className="mr-2 size-4" strokeWidth={1.75} />
-              Mailings
-            </CommandItem>
-            <CommandItem onSelect={goTo("saved-reports")}>
-              <ChartColumn className="mr-2 size-4" strokeWidth={1.75} />
-              Reports
-            </CommandItem>
-            <CommandItem onSelect={push("/dashboard/routes")}>
-              <Route className="mr-2 size-4" strokeWidth={1.75} />
-              Route planner
-            </CommandItem>
-            <CommandItem onSelect={push("/settings?tab=integrations")}>
-              <Link2 className="mr-2 size-4" strokeWidth={1.75} />
-              Connections
-            </CommandItem>
-            <CommandItem onSelect={goTo("settings")}>
-              <Settings className="mr-2 size-4" strokeWidth={1.75} />
-              Settings
-            </CommandItem>
-          </CommandGroup>
-        </CommandList>
-      </CommandDialog>
+            <CommandGroup heading="Scout">
+              {typed && sendTo === SCOUT_ASK ? [askRow, logRow] : [logRow, askRow]}
+              {quickLog.enabled && (
+                <CommandItem value={SCOUT_LOG} onSelect={() => run(() => quickLog.open())}>
+                  <PenLine className="mr-2 size-4" strokeWidth={1.75} />
+                  Log a touchpoint
+                </CommandItem>
+              )}
+            </CommandGroup>
+            <CommandSeparator />
+            <CommandGroup heading="Navigation">
+              <CommandItem onSelect={goTo("dashboard")}>
+                <House className="mr-2 size-4" strokeWidth={1.75} />
+                Home
+              </CommandItem>
+              <CommandItem onSelect={goTo("donor-crm")}>
+                <Users className="mr-2 size-4" strokeWidth={1.75} />
+                Donors
+              </CommandItem>
+              <CommandItem onSelect={goTo("donor-map")}>
+                <Map className="mr-2 size-4" strokeWidth={1.75} />
+                Donor map
+              </CommandItem>
+              <CommandItem onSelect={goTo("tasks")}>
+                <CheckSquare className="mr-2 size-4" strokeWidth={1.75} />
+                Tasks
+              </CommandItem>
+              <CommandItem onSelect={push("/dashboard/pipeline")}>
+                <Target className="mr-2 size-4" strokeWidth={1.75} />
+                Major gifts
+              </CommandItem>
+              <CommandItem onSelect={goTo("donations")}>
+                <Banknote className="mr-2 size-4" strokeWidth={1.75} />
+                Giving
+              </CommandItem>
+              <CommandItem onSelect={push("/dashboard/donations/entry")}>
+                <Plus className="mr-2 size-4" strokeWidth={1.75} />
+                Log a gift
+              </CommandItem>
+              <CommandItem onSelect={push("/dashboard/campaigns")}>
+                <Flag className="mr-2 size-4" strokeWidth={1.75} />
+                Campaigns
+              </CommandItem>
+              <CommandItem onSelect={push("/dashboard/mailings")}>
+                <Mail className="mr-2 size-4" strokeWidth={1.75} />
+                Mailings
+              </CommandItem>
+              <CommandItem onSelect={goTo("saved-reports")}>
+                <ChartColumn className="mr-2 size-4" strokeWidth={1.75} />
+                Reports
+              </CommandItem>
+              <CommandItem onSelect={push("/dashboard/routes")}>
+                <Route className="mr-2 size-4" strokeWidth={1.75} />
+                Route planner
+              </CommandItem>
+              <CommandItem onSelect={push("/settings?tab=integrations")}>
+                <Link2 className="mr-2 size-4" strokeWidth={1.75} />
+                Connections
+              </CommandItem>
+              <CommandItem onSelect={goTo("settings")}>
+                <Settings className="mr-2 size-4" strokeWidth={1.75} />
+                Settings
+              </CommandItem>
+            </CommandGroup>
+          </CommandList>
+        </CommandDialog>
+        {/* Mounted the first time it opens (the seed is set then), then kept so a draft survives closing. */}
+        {captureSeed !== null && (
+          <CaptureWindow
+            open={captureOpen}
+            onOpenChange={setCaptureOpen}
+            seed={captureSeed}
+            onOpenQuickLog={quickLog.enabled ? () => quickLog.open() : undefined}
+            onAskScout={(t) => openWithMessage(t)}
+            onSaved={quickLog.changed}
+          />
+        )}
+      </>
     )
   }
 

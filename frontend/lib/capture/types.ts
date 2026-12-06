@@ -7,6 +7,8 @@
 /** Limits. */
 export const MAX_NOTE_CHARS = 2000
 export const MAX_CARDS = 10
+/** "Which Ruth?" lists at most this many people; the rest are reached through "Someone else". */
+export const MAX_CANDIDATES = 5
 export const MAX_REMEMBER_CHARS = 280
 export const MAX_FOLLOW_UP_WHAT_CHARS = 200
 export const MAX_WORDS_CHARS = 2000
@@ -61,7 +63,8 @@ export type ModelAnswer = {
 /** Who a card is about. */
 export type CardPerson =
   | { status: "matched"; personId: string; typed: string }
-  | { status: "choose"; typed: string; candidateIds: string[] }
+  /** `candidateIds`: at most MAX_CANDIDATES, most recently in touch first. `matchCount`: everyone the words matched. */
+  | { status: "choose"; typed: string; candidateIds: string[]; matchCount: number }
   | { status: "missing"; typed: string }
 
 /** One card on the review screen. Everything it will save is here. */

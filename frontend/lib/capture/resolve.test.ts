@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest"
 
 import { buildNameIndex } from "./names"
 import { redactNote } from "./redact"
-import { candidateReason, cardMeters, choosePerson, exceedsCardLimit, orderCandidates, resolveCards } from "./resolve"
-import type { CaptureCard, CapturePerson, DueCheckIn, ModelAnswer, ModelTouchpoint } from "./types"
+import { candidateReason, cardMeters, choosePerson, exceedsCardLimit, idsToLoad, orderCandidates, resolveCards } from "./resolve"
+import { MAX_CANDIDATES, type CaptureCard, type CapturePerson, type DueCheckIn, type ModelAnswer, type ModelTouchpoint } from "./types"
 
 const TODAY = "2026-12-06"
 const KINDS = [
@@ -61,7 +61,24 @@ describe("resolveCards: people", () => {
 
   it("asks which person when several match, most recent touchpoint first", () => {
     const [card] = run("Coffee with Ruth", [tp()])
-    expect(card.person).toEqual({ status: "choose", typed: "Ruth", candidateIds: ["r2", "r1"] })
+    expect(card.person).toEqual({ status: "choose", typed: "Ruth", candidateIds: ["r2", "r1"], matchCount: 2 })
+  })
+
+  it("offers at most MAX_CANDIDATES people, the most recently in touch, and says how many matched", () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ id: `j${i}`, displayName: `John Doe${String.fromCharCode(97 + i)}` }))
+    const people: Record<string, CapturePerson> = {}
+    many.forEach((m, i) => {
+      people[m.id] = person(m.id, m.displayName, { lastTouchpointAt: i % 2 === 0 ? `2026-11-${String(10 + i).padStart(2, "0")}T10:00:00Z` : null })
+    })
+    const note = "Coffee with John"
+    const { placeholders } = redactNote(note, buildNameIndex(many))
+    const answer: ModelAnswer = { heardNothing: false, giftMentioned: false, touchpoints: [tp()] }
+    const [card] = resolveCards({ answer, note, placeholders, people, dueCheckIns: {}, kinds: KINDS, today: TODAY })
+    expect(card.person.status).toBe("choose")
+    if (card.person.status !== "choose") return
+    expect(card.person.candidateIds).toHaveLength(MAX_CANDIDATES)
+    expect(card.person.candidateIds).toEqual(["j10", "j8", "j6", "j4", "j2"])
+    expect(card.person.matchCount).toBe(12)
   })
 
   it("marks someone missing for plain words, unknown tokens and no people", () => {
@@ -245,6 +262,13 @@ describe("cardMeters", () => {
     expect(m).toEqual({ c1: null, c2: null })
     expect(cardMeters([card("c1", "v")], null, points)).toEqual({ c1: null })
   })
+  it("in 'chosen' mode, gives a meter only to the people who have one", () => {
+    // donor_meter_fills leaves out untracked donors in 'chosen' mode, so they are absent from the map.
+    const m = cardMeters([card("c1", "v"), card("c2", "r1"), card("c3", "v", "call")], { v: { fill: 100, capacity: 150 } }, points)
+    expect(m.c1).toEqual({ before: 100, after: 150, capacity: 150, filled: true })
+    expect(m.c2).toBeNull()
+    expect(m.c3).toEqual({ before: 150, after: 160, capacity: 150, filled: false })
+  })
 })
 
 describe("exceedsCardLimit", () => {
@@ -261,3 +285,17 @@ describe("exceedsCardLimit", () => {
   })
 })
 
+
+describe("idsToLoad", () => {
+  const names = new Map(Array.from({ length: 8 }, (_, i) => [`p${i}`, `Ruth ${String.fromCharCode(72 - i)}`] as const))
+  it("keeps every id of a small group, and the most recently in touch of a big one, in resolve's order", () => {
+    const big = Array.from({ length: 8 }, (_, i) => `p${i}`)
+    const lastTouch = { p1: "2026-11-01", p3: "2026-12-01", p5: "2026-10-01" }
+    const ids = idsToLoad([["v"], ["a", "b"], big], names, lastTouch)
+    // p3, p1, p5 by date; then the rest by name (p7 "Ruth A", p6 "Ruth B").
+    expect(ids).toEqual(["v", "a", "b", "p3", "p1", "p5", "p7", "p6"])
+  })
+  it("lists an id once when two groups share it", () => {
+    expect(idsToLoad([["a", "b"], ["b", "c"]], names, {})).toEqual(["a", "b", "c"])
+  })
+})

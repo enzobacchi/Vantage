@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it } from "vitest"
 
 import { DEFAULT_TOUCHPOINT_KINDS } from "@/lib/meter/rules"
 
@@ -190,7 +190,15 @@ describe("loadDueCheckIns", () => {
 
 const CREATED = "2026-12-06T10:00:00.123456+00:00"
 
-const ctx: WriteContext = { orgId: ORG, userId: USER, timeZone: "UTC", today: "2026-12-06", kinds: DEFAULT_TOUCHPOINT_KINDS }
+const ctx: WriteContext = {
+  orgId: ORG,
+  userId: USER,
+  timeZone: "UTC",
+  today: "2026-12-06",
+  kinds: DEFAULT_TOUCHPOINT_KINDS,
+  writtenTaskIds: new Set(),
+}
+beforeEach(() => ctx.writtenTaskIds.clear())
 
 function card(over: Partial<SaveCard> = {}): SaveCard {
   return {
@@ -255,6 +263,20 @@ describe("writeCard", () => {
     expectOrgScoped(queries)
   })
 
+  it("leaves this save's own follow-ups out of the check-in's \"only one due\" re-check", async () => {
+    const { admin, queries } = writeDb()
+    ctx.writtenTaskIds.add(OTHER_TASK) // a due-today follow-up an earlier card of this save wrote
+    const written = await writeCard(admin, ctx, card({ followUp: { what: "Call back", date: "2026-12-06" } }))
+    expect(written.checkInId).toBe(CHECK_IN)
+    const recheck = queries.find((q) => q.table === "interactions" && q.op === "select") as Query
+    const excluded = recheck.steps.filter(([name, args]) => name === "not" && args[0] === "id")
+    expect(excluded).toHaveLength(1)
+    expect(excluded[0][1][1]).toBe("in")
+    expect(String(excluded[0][1][2])).toContain(OTHER_TASK)
+    expect(String(excluded[0][1][2])).toContain(TASK)
+    expect(ctx.writtenTaskIds.has(TASK)).toBe(true)
+  })
+
   it("skips the check-in when the donor has more than one due task", async () => {
     const { admin, queries } = writeDb({ dueTasks: [{ id: CHECK_IN }, { id: OTHER_TASK }] })
     const written = await writeCard(admin, ctx, card())
@@ -311,6 +333,8 @@ function undoDb(over: {
   createdAt?: string
   noteCreatedAt?: string
   checkInStatus?: string
+  /** An earlier, interrupted Undo already removed the note and the follow-up. */
+  partlyUndone?: boolean
 } = {}) {
   const createdAt = over.createdAt ?? CREATED
   return fakeAdmin((q) => {
@@ -318,12 +342,12 @@ function undoDb(over: {
       if (has(q, "eq", "type", "task")) {
         return ok([{ id: CHECK_IN, donor_id: DONOR, created_by: "someone", created_at: "2026-12-01T00:00:00Z", type: "task", status: over.checkInStatus ?? "completed" }])
       }
-      return ok([
-        { id: TP, donor_id: DONOR, created_by: over.author ?? USER, created_at: createdAt, type: "meeting", status: null },
-        { id: TASK, donor_id: DONOR, created_by: over.author ?? USER, created_at: createdAt, type: "task", status: "pending" },
-      ])
+      const tp = { id: TP, donor_id: DONOR, created_by: over.author ?? USER, created_at: createdAt, type: "meeting", status: null }
+      const task = { id: TASK, donor_id: DONOR, created_by: over.author ?? USER, created_at: createdAt, type: "task", status: "pending" }
+      return ok(over.partlyUndone ? [tp] : [tp, task])
     }
     if (q.table === "donor_notes" && q.op === "select") {
+      if (over.partlyUndone) return ok([])
       // Postgres may render the same instant either way.
       return ok([{ id: NOTE, donor_id: DONOR, created_at: over.noteCreatedAt ?? "2026-12-06T10:00:00.123456Z" }])
     }
@@ -339,17 +363,30 @@ describe("undoWritten", () => {
     const { admin, queries } = undoDb()
     expect(await undoWritten(admin, { orgId: ORG, userId: USER }, [written], NOW)).toEqual({ ok: true })
     const done = changes(queries)
+    // The check-in first and the touchpoints last, so an interrupted Undo can be tried again.
     expect(done.map((q) => `${q.op} ${q.table}`)).toEqual([
+      "update interactions",
       "delete donor_notes",
       "delete interactions",
       "delete interactions",
-      "update interactions",
     ])
-    const reopen = done[3]
+    const reopen = done[0]
     expect(reopen.payload).toEqual({ status: "pending" })
     expect(has(reopen, "eq", "status", "completed")).toBe(true)
     expect(has(reopen, "eq", "type", "task")).toBe(true)
     expectOrgScoped(queries)
+  })
+
+  it("finishes an interrupted Undo: a note and follow-up already gone are skipped, the touchpoint still goes", async () => {
+    const { admin, queries } = undoDb({ partlyUndone: true })
+    expect(await undoWritten(admin, { orgId: ORG, userId: USER }, [written], NOW)).toEqual({ ok: true })
+    expect(changes(queries).some((q) => q.op === "delete" && q.table === "interactions" && has(q, "in", "id", [TP]))).toBe(true)
+  })
+
+  it("still refuses another user's touchpoint when retrying an interrupted Undo", async () => {
+    const { admin, queries } = undoDb({ partlyUndone: true, author: "user-other" })
+    expect(await undoWritten(admin, { orgId: ORG, userId: USER }, [written], NOW)).toEqual({ ok: false, reason: "not_yours" })
+    expect(changes(queries)).toEqual([])
   })
 
   it("refuses another user's touchpoints and changes nothing", async () => {
@@ -370,10 +407,12 @@ describe("undoWritten", () => {
     expect(changes(queries)).toEqual([])
   })
 
-  it("refuses when the check-in is no longer completed and changes nothing", async () => {
+  it("goes on when the check-in is already pending (an earlier, interrupted Undo put it back)", async () => {
     const { admin, queries } = undoDb({ checkInStatus: "pending" })
-    expect(await undoWritten(admin, { orgId: ORG, userId: USER }, [written], NOW)).toEqual({ ok: false, reason: "not_found" })
-    expect(changes(queries)).toEqual([])
+    expect(await undoWritten(admin, { orgId: ORG, userId: USER }, [written], NOW)).toEqual({ ok: true })
+    // The update only ever touches completed check-ins, so it changes nothing here.
+    const reopen = changes(queries)[0]
+    expect(has(reopen, "eq", "status", "completed")).toBe(true)
   })
 
   it("refuses when a touchpoint is not in the organisation and changes nothing", async () => {

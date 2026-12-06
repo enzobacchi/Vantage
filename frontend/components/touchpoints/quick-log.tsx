@@ -37,12 +37,15 @@ type QuickLogContextValue = {
   open: (donor?: PresetDonor) => void
   /** Increments after every log or undo, so screens showing touchpoints can refresh. */
   version: number
+  /** Tell screens that show touchpoints that something else logged or undid some, e.g. a capture save. */
+  changed: () => void
 }
 
 const QuickLogContext = React.createContext<QuickLogContextValue>({
   enabled: false,
   open: () => {},
   version: 0,
+  changed: () => {},
 })
 
 export function useQuickLog(): QuickLogContextValue {
@@ -81,8 +84,8 @@ export function QuickLogProvider({ children }: { children: React.ReactNode }) {
   const bump = React.useCallback(() => setVersion((v) => v + 1), [])
 
   const value = React.useMemo(
-    () => ({ enabled: config.enabled, open, version }),
-    [config.enabled, open, version]
+    () => ({ enabled: config.enabled, open, version, changed: bump }),
+    [config.enabled, open, version, bump]
   )
 
   return (

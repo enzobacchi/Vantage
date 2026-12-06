@@ -137,7 +137,7 @@ describe("toSaveCards", () => {
     expect(toSaveCards([{ ...base, checkInTicked: false }])?.[0].checkInId).toBeNull()
   })
   it("is null when any card has no person yet", () => {
-    expect(toSaveCards([base, { ...base, key: "c2", person: { status: "choose", typed: "Ruth", candidateIds: ["a"] } }])).toBeNull()
+    expect(toSaveCards([base, { ...base, key: "c2", person: { status: "choose", typed: "Ruth", candidateIds: ["a"], matchCount: 1 } }])).toBeNull()
     expect(toSaveCards([{ ...base, person: { status: "missing", typed: "Bob" } }])).toBeNull()
   })
 })

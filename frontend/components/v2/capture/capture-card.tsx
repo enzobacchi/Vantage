@@ -74,6 +74,8 @@ interface CaptureCardProps {
   today: string
   /** Everyone the typed words could be (so "Not the right Ruth" can list them again). */
   candidateIds: string[]
+  /** How many people the typed words matched in all. */
+  matchCount: number
   /** A save that failed for this card, in words. */
   failure: string | null
   disabled: boolean
@@ -95,6 +97,7 @@ export function CaptureCard({
   showPoints,
   today,
   candidateIds,
+  matchCount,
   failure,
   disabled,
   onChange,
@@ -166,6 +169,7 @@ export function CaptureCard({
             <WhichPerson
               typed={card.person.typed}
               candidateIds={candidateIds}
+              matchCount={matchCount}
               currentId={card.person.status === "matched" ? card.person.personId : null}
               people={people}
               dueCheckIns={dueCheckIns}
@@ -179,6 +183,7 @@ export function CaptureCard({
             <WhichPerson
               typed={card.person.typed}
               candidateIds={card.person.candidateIds}
+              matchCount={card.person.matchCount}
               currentId={null}
               people={people}
               dueCheckIns={dueCheckIns}
@@ -374,7 +379,10 @@ function FollowUpRow({
 
   if (editing) {
     return (
+      // noValidate: the date box keeps min/max for its picker, but the browser's own check would stop the
+      // submit before ours runs and show its tooltip instead of the message beside the field.
       <form
+        noValidate
         className="flex flex-col gap-3 py-2"
         onSubmit={(e) => {
           e.preventDefault()

@@ -4,7 +4,8 @@ import * as React from "react"
 
 import { BTN_TEXT } from "@/components/v2/home/home-utils"
 import { ScoutLine } from "@/components/v2/scout-line"
-import { cantFindLine } from "@/lib/capture/scout"
+import { TITLES } from "@/lib/capture/name-words"
+import { cantFindLine, moreMatchesLine } from "@/lib/capture/scout"
 import { candidateReason } from "@/lib/capture/resolve"
 import type { CapturePerson, DueCheckIn } from "@/lib/capture/types"
 
@@ -12,8 +13,14 @@ import { PersonSearch } from "./person-search"
 
 const SOMEONE_ELSE = "__someone_else__"
 
+/** The first word that could be a name: "the Smiths" gives "Smiths", "Dr. Ruth Lee" gives "Ruth". */
 export function firstWord(text: string): string {
-  return text.trim().split(/\s+/)[0] ?? ""
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  const skip = (w: string) => {
+    const bare = w.toLowerCase().replace(/\.$/, "")
+    return bare === "the" || TITLES.has(bare)
+  }
+  return words.find((w) => !skip(w)) ?? words[0] ?? ""
 }
 
 interface WhichPersonProps {
@@ -21,6 +28,8 @@ interface WhichPersonProps {
   typed: string
   /** Everyone the words could be, most recent touchpoint first. May be empty (a person is being changed). */
   candidateIds: string[]
+  /** How many people the words matched in all; more than `candidateIds` when the list was cut short. */
+  matchCount: number
   /** The person the card has now, when the list was reopened. */
   currentId: string | null
   people: Record<string, CapturePerson>
@@ -37,6 +46,7 @@ interface WhichPersonProps {
 export function WhichPerson({
   typed,
   candidateIds,
+  matchCount,
   currentId,
   people,
   dueCheckIns,
@@ -50,6 +60,8 @@ export function WhichPerson({
   const headingId = `${idPrefix}-which`
   const known = candidateIds.filter((id) => people[id])
   const keepName = currentId ? people[currentId]?.name : undefined
+  const more = known.length > 0 ? moreMatchesLine(word, known.length, Math.max(matchCount, known.length)) : null
+  const moreId = `${idPrefix}-more`
 
   return (
     <div className="flex min-w-0 flex-col gap-3" data-testid="which-person">
@@ -57,8 +69,19 @@ export function WhichPerson({
         {known.length > 0 ? `Which ${word}?` : "Who is this about?"}
       </h3>
 
+      {more && (
+        <p id={moreId} className="m-0 text-sm text-ink-2" data-testid="which-more">
+          {more}
+        </p>
+      )}
+
       {known.length > 0 && (
-        <div role="radiogroup" aria-labelledby={headingId} className="flex flex-col gap-2">
+        <div
+          role="radiogroup"
+          aria-labelledby={headingId}
+          aria-describedby={more ? moreId : undefined}
+          className="flex flex-col gap-2"
+        >
           {known.map((id) => {
             const person = people[id]
             return (

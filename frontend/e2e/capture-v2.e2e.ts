@@ -29,7 +29,7 @@ import { admin, assertLocalStack, ensureReviewDir, reviewShot, sampleOrgId, setF
  *
  * People: "Zz14 ..." in the sample organisation, and one in a temporary second organisation. Notes
  * type the full display name ("Zz14 Vanessa Hart"), which the name index matches as one phrase, or
- * "Ruth" alone (two people) for the "Which Ruth?" choice. Everything is removed afterwards, also after
+ * "Mabel" alone (two people; the sample data has no Mabel) for the "Which Mabel?" choice, and "Ruth" alone (about a hundred in the sample) for the five-person cap. Everything is removed afterwards, also after
  * a failure. `touchpoint_meter` goes back to what it was; `experience_v2` is left off, as every other
  * suite expects.
  */
@@ -37,8 +37,8 @@ import { admin, assertLocalStack, ensureReviewDir, reviewShot, sampleOrgId, setF
 const PREFIX = "Zz14"
 const OTHER_ORG = `${PREFIX} Other Organisation`
 const VANESSA = `${PREFIX} Vanessa Hart`
-const RUTH_MILLER = `${PREFIX} Ruth Miller`
-const RUTH_BAKER = `${PREFIX} Ruth Baker`
+const MABEL_MILLER = `${PREFIX} Mabel Miller`
+const MABEL_BAKER = `${PREFIX} Mabel Baker`
 const CARL = `${PREFIX} Carl Check`
 const ELSEWHERE = `${PREFIX} Olive Elsewhere`
 const CHECK_IN_SUBJECT = "Call about the pledge"
@@ -52,7 +52,7 @@ const TODAY = localDate(new Date(), TZ)
 const TOMORROW = addDays(TODAY, 1)
 const daysAgoIso = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString()
 
-type Key = "vanessa" | "ruthMiller" | "ruthBaker" | "carl"
+type Key = "vanessa" | "mabelMiller" | "mabelBaker" | "carl"
 
 let orgId = ""
 let otherOrgId = ""
@@ -182,20 +182,20 @@ test.beforeAll(async () => {
   if (coffeePoints < 3) throw new Error(`The "coffee" touchpoint is worth ${coffeePoints} points; the meter fixture needs 3 or more`)
 
   ids.vanessa = await insertDonor({ display_name: VANESSA, city: "Franklin", state: "TN" })
-  ids.ruthMiller = await insertDonor({
-    display_name: RUTH_MILLER,
+  ids.mabelMiller = await insertDonor({
+    display_name: MABEL_MILLER,
     city: "Springfield",
     last_donation_date: `${Number(TODAY.slice(0, 4)) - 1}-10-05`,
     last_donation_amount: 250,
   })
-  ids.ruthBaker = await insertDonor({ display_name: RUTH_BAKER, city: "Dayton" })
+  ids.mabelBaker = await insertDonor({ display_name: MABEL_BAKER, city: "Dayton" })
   ids.carl = await insertDonor({ display_name: CARL, city: "Nashville" })
 
-  // A gift for Ruth Miller, so "last gave $250 in October" has something to read.
+  // A gift for Mabel Miller, so "last gave $250 in October" has something to read.
   {
     const { error } = await admin
       .from("donations")
-      .insert({ org_id: orgId, donor_id: idOf("ruthMiller"), amount: 250, date: `${Number(TODAY.slice(0, 4)) - 1}-10-05` })
+      .insert({ org_id: orgId, donor_id: idOf("mabelMiller"), amount: 250, date: `${Number(TODAY.slice(0, 4)) - 1}-10-05` })
     if (error) throw new Error(`donations: ${error.message}`)
   }
 
@@ -293,9 +293,11 @@ async function readNote(page: Page, text: string, width = 1280) {
 }
 
 const NOTE_ONE = `Coffee with ${VANESSA}.`
-const NOTE_THREE = `Coffee with ${VANESSA}. Called ${CARL}, remember that his dog is sick. Texted ${RUTH_MILLER}, follow up in two weeks.`
+const NOTE_THREE = `Coffee with ${VANESSA}. Called ${CARL}, remember that his dog is sick. Texted ${MABEL_MILLER}, follow up in two weeks.`
 const NOTE_SAVE = `Coffee with ${VANESSA}, remember that she loves hiking. Called ${CARL}, follow up tomorrow.`
-const NOTE_RUTH = "Coffee with Ruth."
+const NOTE_MABEL = "Coffee with Mabel."
+/** The sample data has about a hundred Ruths: more than "Which Ruth?" lists. */
+const NOTE_MANY_RUTHS = "Coffee with Ruth."
 
 async function interactionsOf(donorId: string) {
   const { data, error } = await admin
@@ -363,7 +365,7 @@ test("the fixed reader is in use, and what it was given holds none of the test p
   const readerInput = JSON.parse((match as RegExpExecArray)[1]) as string
 
   expect(readerInput).toContain("[PERSON_1]")
-  const people = [VANESSA, CARL, RUTH_MILLER, RUTH_BAKER].map((displayName, i) => ({ id: String(i), displayName }))
+  const people = [VANESSA, CARL, MABEL_MILLER, MABEL_BAKER].map((displayName, i) => ({ id: String(i), displayName }))
   expect(readerInputContainsNames(readerInput, people)).toEqual([])
   for (const word of ["Vanessa", "Hart", "Carl", "Check", "Miller", "Zz14"]) expect(readerInput).not.toContain(word)
 })
@@ -380,7 +382,7 @@ test("a three-touchpoint note becomes three cards with the right kinds, in the o
   const third = cardOf(page, 3, 3)
   await expect(first).toContainText(VANESSA)
   await expect(second).toContainText(CARL)
-  await expect(third).toContainText(RUTH_MILLER)
+  await expect(third).toContainText(MABEL_MILLER)
   await expect(first.getByTestId("card-kind")).toContainText(touchpointLabel(kinds, "coffee", "meeting"))
   await expect(second.getByTestId("card-kind")).toContainText(touchpointLabel(kinds, "call", "call"))
   await expect(third.getByTestId("card-kind")).toContainText(touchpointLabel(kinds, "text", "note"))
@@ -400,27 +402,38 @@ test("a three-touchpoint note becomes three cards with the right kinds, in the o
 
 /* ───────── 3. Which Ruth? ───────── */
 
-test('"Which Ruth?" blocks Save until a choice is made, and "Not the right Ruth" reopens it', async ({ page }) => {
-  await readNote(page, NOTE_RUTH)
+test('"Which Mabel?" blocks Save until a choice is made, and "Not the right Mabel" reopens it', async ({ page }) => {
+  await readNote(page, NOTE_MABEL)
   await expect(line(page)).toHaveText("I heard one touchpoint. It needs your eye.")
   const card = cardOf(page, 1, 1)
-  await expect(card.getByRole("heading", { name: "Which Ruth?" })).toBeVisible()
+  await expect(card.getByRole("heading", { name: "Which Mabel?" })).toBeVisible()
   await expect(card.getByRole("radio")).toHaveCount(3) // two people and "Someone else"
   await expect(card).toContainText("Springfield")
   await expect(card).toContainText("Dayton")
   await expect(card).toContainText("last gave $250 in October")
   await expect(saveButton(page)).toBeDisabled()
-  await expect(win(page).getByTestId("capture-blocked")).toHaveText("Choose which Ruth first.")
+  await expect(win(page).getByTestId("capture-blocked")).toHaveText("Choose which Mabel first.")
 
-  await card.getByText(RUTH_MILLER, { exact: true }).click()
-  await expect(card.getByTestId("card-name")).toHaveText(RUTH_MILLER)
+  await card.getByText(MABEL_MILLER, { exact: true }).click()
+  await expect(card.getByTestId("card-name")).toHaveText(MABEL_MILLER)
   await expect(saveButton(page)).toBeEnabled()
   await expect(line(page)).toHaveText("I heard one touchpoint. It's ready to save.")
 
-  await card.getByRole("button", { name: "Not the right Ruth" }).click()
+  await card.getByRole("button", { name: "Not the right Mabel" }).click()
+  await expect(card.getByRole("heading", { name: "Which Mabel?" })).toBeVisible()
+  await card.getByText(MABEL_BAKER, { exact: true }).click()
+  await expect(card.getByTestId("card-name")).toHaveText(MABEL_BAKER)
+})
+
+test('"Which Ruth?" lists five people when a hundred match, and says how to reach the rest', async ({ page }) => {
+  await readNote(page, NOTE_MANY_RUTHS)
+  const card = cardOf(page, 1, 1)
   await expect(card.getByRole("heading", { name: "Which Ruth?" })).toBeVisible()
-  await card.getByText(RUTH_BAKER, { exact: true }).click()
-  await expect(card.getByTestId("card-name")).toHaveText(RUTH_BAKER)
+  await expect(card.getByRole("radio")).toHaveCount(6) // five people and "Someone else"
+  await expect(card.getByTestId("which-more")).toHaveText(
+    /^The 5 you were in touch with most recently, of \d+ named Ruth\. For anyone else, choose Someone else and type their full name\.$/,
+  )
+  await expect(card.getByRole("radiogroup")).toHaveAttribute("aria-describedby", /-more$/)
 })
 
 /* ───────── 4. Nothing heard, and the person search ───────── */
@@ -443,8 +456,8 @@ test("an unknown name says \"I can't find …\" with search; \"Someone else\" fi
   await page.keyboard.press("Escape")
   await expect(win(page)).toHaveCount(0)
 
-  // The person search, reached from "Which Ruth?" → "Someone else".
-  await readNote(page, NOTE_RUTH)
+  // The person search, reached from "Which Mabel?" → "Someone else".
+  await readNote(page, NOTE_MABEL)
   const card = cardOf(page, 1, 1)
   await card.getByText("Someone else", { exact: true }).click()
   const find = card.getByRole("combobox", { name: "Find a person" })
@@ -457,7 +470,7 @@ test("an unknown name says \"I can't find …\" with search; \"Someone else\" fi
   await expect(saveButton(page)).toBeEnabled()
 
   // A name that is nobody's.
-  await card.getByRole("button", { name: "Not the right Ruth" }).click()
+  await card.getByRole("button", { name: "Not the right Mabel" }).click()
   await card.getByText("Someone else", { exact: true }).click()
   await card.getByRole("combobox", { name: "Find a person" }).fill("Zznobodyatall")
   await expect(card.getByText("No one by that name.")).toBeVisible()
@@ -639,25 +652,25 @@ test("keyboard only: open, type, Enter reads, choose with the arrows, Cmd/Ctrl+E
   await page.goto("/dashboard")
   await page.waitForLoadState("networkidle")
   await openSearch(page)
-  await page.keyboard.type(NOTE_RUTH)
+  await page.keyboard.type(NOTE_MABEL)
   await expect(searchWindow(page).getByRole("option", { name: /^Log this/ })).toHaveAttribute("aria-selected", "true")
   await page.keyboard.press("Enter")
   await expect(win(page)).toBeVisible()
   // The note was read at once, and focus is on Scout's line.
   await expect(line(page)).toBeFocused()
 
-  // Tab reaches the list of Ruths; the arrow keys move the choice (and make it).
+  // Tab reaches the list of Mabels; the arrow keys move the choice (and make it).
   await page.keyboard.press("Tab")
   await expect(cardOf(page, 1, 1).getByRole("radio").first()).toBeFocused()
   await page.keyboard.press("ArrowDown")
-  await expect(cardOf(page, 1, 1).getByTestId("card-name")).toHaveText(RUTH_MILLER)
+  await expect(cardOf(page, 1, 1).getByTestId("card-name")).toHaveText(MABEL_MILLER)
   // Focus stays on the card, on the button that reopens the choice.
   await expect(cardOf(page, 1, 1).getByTestId("card-change")).toBeFocused()
 
-  const before = (await interactionsOf(idOf("ruthMiller"))).length
+  const before = (await interactionsOf(idOf("mabelMiller"))).length
   await page.keyboard.press("ControlOrMeta+Enter")
   await expect(win(page).getByTestId("capture-saved")).toBeVisible()
-  expect((await interactionsOf(idOf("ruthMiller"))).length).toBe(before + 1)
+  expect((await interactionsOf(idOf("mabelMiller"))).length).toBe(before + 1)
 
   // Focus is on the green line; the next Tab is Undo. Escape closes.
   await expect(win(page).getByTestId("capture-saved")).toBeFocused()
@@ -673,7 +686,7 @@ test("keyboard only: open, type, Enter reads, choose with the arrows, Cmd/Ctrl+E
 
 test("no sideways scroll at 375, 768, 1024 and 1440 in light; screenshots saved", async ({ page }) => {
   for (const width of WIDTHS) {
-    await readNote(page, `${NOTE_THREE} Coffee with Ruth.`, width)
+    await readNote(page, `${NOTE_THREE} ${NOTE_MABEL}`, width)
     await expect(cards(page)).toHaveCount(4)
     await noSidewaysScroll(page, `at ${width}px`)
     const box = await win(page).boundingBox()
@@ -690,7 +703,7 @@ test.describe("review screenshots, dark", () => {
   test("no sideways scroll at every width in dark; screenshots saved", async ({ page }) => {
     await page.addInitScript(() => window.localStorage.setItem("theme", "dark"))
     for (const width of WIDTHS) {
-      await readNote(page, `${NOTE_THREE} Coffee with Ruth.`, width)
+      await readNote(page, `${NOTE_THREE} ${NOTE_MABEL}`, width)
       await expect(cards(page)).toHaveCount(4)
       await noSidewaysScroll(page, `at ${width}px (dark)`)
       await reviewShot(page, `capture-${width}-dark`)
@@ -711,15 +724,17 @@ test("another organisation's person never shows: not in a note, not in the searc
   expect((await confirmDonorsInOrg(admin, otherOrgId, [elsewhereId])).size).toBe(1)
   expect(Object.keys(await loadDueCheckIns(admin, otherOrgId, [elsewhereId], TZ, TODAY))).toEqual([elsewhereId])
 
-  // In a note: their name is just words, so nothing is heard.
-  await readNote(page, `Coffee with ${ELSEWHERE}.`)
-  await expect(line(page)).toHaveText("I didn't hear a touchpoint in that.")
-  await expect(cards(page)).toHaveCount(0)
+  // In a note, typed as a person would (without the "Zz14" test prefix, which every test person here
+  // shares and so reads as a first name): nobody in this organisation, so no one is offered.
+  await readNote(page, "Coffee with Olive Elsewhere.")
+  await expect(cards(page)).toHaveCount(1)
+  await expect(win(page).getByText("I can't find Olive.")).toBeVisible()
+  await expect(cardOf(page, 1, 1).getByRole("radio")).toHaveCount(0)
   await expect(page.locator("body")).not.toContainText(ELSEWHERE)
   await page.keyboard.press("Escape")
 
   // In the person search.
-  await readNote(page, NOTE_RUTH)
+  await readNote(page, NOTE_MABEL)
   const card = cardOf(page, 1, 1)
   await card.getByText("Someone else", { exact: true }).click()
   await card.getByRole("combobox", { name: "Find a person" }).fill("Olive Elsewhere")

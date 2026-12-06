@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { cantFindLine, giftAmountIn, heardSummary, numberWord, saveBlockedReason, saveButtonLabel, savedSentence } from "./scout"
+import { cantFindLine, moreMatchesLine, giftAmountIn, heardSummary, numberWord, saveBlockedReason, saveButtonLabel, savedSentence } from "./scout"
 import type { CaptureCard } from "./types"
 
 function card(key: string, status: "matched" | "choose" | "missing", typed = "Ruth"): CaptureCard {
@@ -10,7 +10,7 @@ function card(key: string, status: "matched" | "choose" | "missing", typed = "Ru
       status === "matched"
         ? { status, personId: "p", typed }
         : status === "choose"
-          ? { status, typed, candidateIds: ["a", "b"] }
+          ? { status, typed, candidateIds: ["a", "b"], matchCount: 2 }
           : { status, typed },
     kindKey: "coffee",
     happenedOn: "2026-12-06",
@@ -124,5 +124,16 @@ describe("savedSentence", () => {
 describe("cantFindLine", () => {
   it("says it", () => {
     expect(cantFindLine("Bob")).toBe("I can't find Bob.")
+  })
+})
+
+describe("moreMatchesLine", () => {
+  it("says how many are shown of how many, and how to reach the rest", () => {
+    expect(moreMatchesLine("Ruth", 5, 100)).toBe(
+      "The 5 you were in touch with most recently, of 100 named Ruth. For anyone else, choose Someone else and type their full name.",
+    )
+  })
+  it("is null when everyone is shown", () => {
+    expect(moreMatchesLine("Ruth", 2, 2)).toBeNull()
   })
 })

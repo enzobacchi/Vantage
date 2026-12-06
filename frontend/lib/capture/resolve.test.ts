@@ -1,0 +1,263 @@
+import { describe, expect, it } from "vitest"
+
+import { buildNameIndex } from "./names"
+import { redactNote } from "./redact"
+import { candidateReason, cardMeters, choosePerson, exceedsCardLimit, orderCandidates, resolveCards } from "./resolve"
+import type { CaptureCard, CapturePerson, DueCheckIn, ModelAnswer, ModelTouchpoint } from "./types"
+
+const TODAY = "2026-12-06"
+const KINDS = [
+  { key: "coffee", label: "Coffee", baseType: "meeting" },
+  { key: "call", label: "Phone call", baseType: "call" },
+  { key: "note", label: "Note", baseType: "note" },
+]
+
+function person(id: string, name: string, extra: Partial<CapturePerson> = {}): CapturePerson {
+  return { id, name, town: null, lastGift: null, lastTouchpointAt: null, ...extra }
+}
+
+const DIRECTORY = [
+  { id: "v", displayName: "Vanessa Hart" },
+  { id: "r1", displayName: "Ruth Miller" },
+  { id: "r2", displayName: "Ruth Adams" },
+  { id: "b", displayName: "Bob and Sue Smith" },
+]
+const index = buildNameIndex(DIRECTORY)
+const PEOPLE: Record<string, CapturePerson> = {
+  v: person("v", "Vanessa Hart", { town: "Franklin" }),
+  r1: person("r1", "Ruth Miller", { town: "Springfield", lastTouchpointAt: "2026-11-01T10:00:00Z" }),
+  r2: person("r2", "Ruth Adams", { lastTouchpointAt: "2026-12-01T10:00:00Z" }),
+  b: person("b", "Bob and Sue Smith"),
+}
+
+function tp(over: Partial<ModelTouchpoint> = {}): ModelTouchpoint {
+  return {
+    people: ["[PERSON_1]"],
+    kind: "coffee",
+    happened: { phrase: null, date: null },
+    words: "Coffee with [PERSON_1]",
+    remember: null,
+    followUp: null,
+    ...over,
+  }
+}
+
+function run(note: string, touchpoints: ModelTouchpoint[], dueCheckIns: Record<string, DueCheckIn[]> = {}) {
+  const { placeholders } = redactNote(note, index)
+  const answer: ModelAnswer = { heardNothing: false, giftMentioned: false, touchpoints }
+  return resolveCards({ answer, note, placeholders, people: PEOPLE, dueCheckIns, kinds: KINDS, today: TODAY })
+}
+
+describe("resolveCards: people", () => {
+  it("matches a known person and keys the cards", () => {
+    const cards = run("Coffee with Vanessa", [tp()])
+    expect(cards).toHaveLength(1)
+    expect(cards[0].key).toBe("c1")
+    expect(cards[0].person).toEqual({ status: "matched", personId: "v", typed: "Vanessa" })
+    expect(cards[0].words).toBe("Coffee with Vanessa")
+    expect(cards[0].kindKey).toBe("coffee")
+    expect(cards[0].happenedOn).toBe(TODAY)
+  })
+
+  it("asks which person when several match, most recent touchpoint first", () => {
+    const [card] = run("Coffee with Ruth", [tp()])
+    expect(card.person).toEqual({ status: "choose", typed: "Ruth", candidateIds: ["r2", "r1"] })
+  })
+
+  it("marks someone missing for plain words, unknown tokens and no people", () => {
+    expect(run("Coffee with Bob Jones", [tp({ people: ["Bob Jones"], words: "Coffee with Bob Jones" })])[0].person).toEqual({
+      status: "missing",
+      typed: "Bob Jones",
+    })
+    expect(run("Coffee with Vanessa", [tp({ people: ["[PERSON_7]"] })])[0].person).toEqual({ status: "missing", typed: "someone" })
+    expect(run("Coffee", [tp({ people: [] })])[0].person).toEqual({ status: "missing", typed: "someone" })
+  })
+
+  it("ignores email and phone placeholders as people", () => {
+    const cards = run("Emailed vanessa@x.org, met Vanessa", [tp({ people: ["[EMAIL_1]", "[PERSON_1]"], words: "met [PERSON_1]" })])
+    expect(cards).toHaveLength(1)
+    expect(cards[0].person.status).toBe("matched")
+    expect(run("Emailed vanessa@x.org", [tp({ people: ["[EMAIL_1]"] })])[0].person).toEqual({ status: "missing", typed: "someone" })
+  })
+
+  it("makes one card per person for one contact, and one card for a couple", () => {
+    const two = run("Lunch with Vanessa and Ruth Miller", [tp({ people: ["[PERSON_1]", "[PERSON_2]"], words: "Lunch with [PERSON_1] and [PERSON_2]" })])
+    expect(two.map((c) => c.key)).toEqual(["c1", "c2"])
+    expect(two.map((c) => c.person.status === "matched" && c.person.personId)).toEqual(["v", "r1"])
+    expect(two[0].words).toBe(two[1].words)
+    const couple = run("Dinner with Bob and Sue", [tp({ people: ["[PERSON_1]", "[PERSON_2]"], words: "Dinner with [PERSON_1] and [PERSON_2]" })])
+    expect(couple.length).toBe(1)
+  })
+
+  it("truncates to the maximum number of cards", () => {
+    const cards = run("Coffee with Vanessa", Array.from({ length: 13 }, () => tp()))
+    expect(cards).toHaveLength(10)
+    expect(cards[9].key).toBe("c10")
+  })
+})
+
+describe("resolveCards: fields", () => {
+  it("falls back to the offered kind or note", () => {
+    expect(run("Coffee with Vanessa", [tp({ kind: "COFFEE" })])[0].kindKey).toBe("coffee")
+    expect(run("Coffee with Vanessa", [tp({ kind: "Phone call" })])[0].kindKey).toBe("call")
+    expect(run("Coffee with Vanessa", [tp({ kind: "skydiving" })])[0].kindKey).toBe("note")
+  })
+
+  it("uses the sentence of the note when the model's words are not in it", () => {
+    const note = "Busy morning. Coffee with Vanessa, she is thinking about year-end. Then lunch."
+    const [card] = run(note, [tp({ words: "A lovely coffee with [PERSON_1]" })])
+    expect(card.words).toBe("Coffee with Vanessa, she is thinking about year-end.")
+  })
+
+  it("uses the first 280 characters when no sentence has the name", () => {
+    const note = `${"x".repeat(300)}`
+    const [card] = run(note, [tp({ people: ["someone"], words: "nothing like it" })])
+    expect(card.words).toBe("x".repeat(280))
+  })
+
+  it("accepts words that differ only in case and spacing", () => {
+    const [card] = run("Coffee   with Vanessa today", [tp({ words: "coffee with [PERSON_1]" })])
+    expect(card.words).toBe("coffee with Vanessa")
+  })
+
+  it("restores and cuts remember at a word boundary", () => {
+    const long = `${"word ".repeat(80)}end`
+    const [card] = run("Coffee with Vanessa", [tp({ remember: `[PERSON_1]'s ${long}` })])
+    expect(card.remember?.length).toBeLessThanOrEqual(280)
+    expect(card.remember?.startsWith("Vanessa's word")).toBe(true)
+    expect(card.remember?.endsWith("word")).toBe(true)
+    expect(run("Coffee with Vanessa", [tp({ remember: "   " })])[0].remember).toBeNull()
+  })
+
+  it("reads the follow-up with the code first and drops past dates", () => {
+    const [ok] = run("Coffee with Vanessa", [
+      tp({ followUp: { what: "Call [PERSON_1] about the pledge", phrase: "in two weeks", date: "2030-01-01" } }),
+    ])
+    expect(ok.followUp).toEqual({ what: "Call Vanessa about the pledge", date: "2026-12-20" })
+    expect(ok.followUpDroppedPast).toBe(false)
+    const [past] = run("Coffee with Vanessa", [tp({ followUp: { what: "Call", phrase: null, date: "2026-11-01" } })])
+    expect(past.followUp).toBeNull()
+    expect(past.followUpDroppedPast).toBe(true)
+    const [none] = run("Coffee with Vanessa", [tp({ followUp: { what: "Call", phrase: "whenever", date: null } })])
+    expect(none.followUp).toBeNull()
+    expect(none.followUpDroppedPast).toBe(false)
+    const [long] = run("Coffee with Vanessa", [tp({ followUp: { what: "w ".repeat(150), phrase: "tomorrow", date: null } })])
+    expect(long.followUp?.what.length).toBeLessThanOrEqual(200)
+  })
+
+  it("reads when it happened", () => {
+    expect(run("Coffee with Vanessa yesterday", [tp({ happened: { phrase: "yesterday", date: null } })])[0].happenedOn).toBe("2026-12-05")
+  })
+})
+
+describe("resolveCards: check-ins", () => {
+  const due: DueCheckIn = { interactionId: "i1", subject: "Call about the pledge", dueDate: TODAY }
+  it("ticks the single due check-in of a matched person", () => {
+    const [card] = run("Coffee with Vanessa", [tp()], { v: [due] })
+    expect(card.checkIn).toEqual(due)
+    expect(card.checkInTicked).toBe(true)
+  })
+  it("does not tick when there are two, or when the person is not chosen", () => {
+    expect(run("Coffee with Vanessa", [tp()], { v: [due, { ...due, interactionId: "i2" }] })[0].checkIn).toBeNull()
+    expect(run("Coffee with Ruth", [tp()], { r1: [due] })[0].checkIn).toBeNull()
+  })
+  it("gives the check-in to the first card of a person only", () => {
+    const cards = run("Coffee with Vanessa. Called Vanessa.", [tp(), tp({ kind: "call" })], { v: [due] })
+    expect(cards[0].checkIn).toEqual(due)
+    expect(cards[1].checkIn).toBeNull()
+    expect(cards[1].checkInTicked).toBe(false)
+  })
+})
+
+describe("choosePerson", () => {
+  it("matches the card to the chosen person and recomputes the check-in", () => {
+    const [card] = run("Coffee with Ruth", [tp()])
+    const due: DueCheckIn = { interactionId: "i9", subject: "x", dueDate: TODAY }
+    const chosen = choosePerson(card, "r1", { r1: [due] })
+    expect(chosen.person).toEqual({ status: "matched", personId: "r1", typed: "Ruth" })
+    expect(chosen.checkIn).toEqual(due)
+    expect(chosen.checkInTicked).toBe(true)
+    expect(choosePerson(card, "r2", {}).checkIn).toBeNull()
+    expect(card.person.status).toBe("choose")
+  })
+})
+
+describe("orderCandidates", () => {
+  it("puts the most recent touchpoint first, nulls last, then by name", () => {
+    const people = {
+      a: person("a", "Zed", { lastTouchpointAt: null }),
+      b: person("b", "Ann", { lastTouchpointAt: null }),
+      c: person("c", "Cy", { lastTouchpointAt: "2026-01-01T00:00:00Z" }),
+      d: person("d", "Di", { lastTouchpointAt: "2026-06-01T00:00:00Z" }),
+    }
+    expect(orderCandidates(["a", "b", "c", "d"], people)).toEqual(["d", "c", "b", "a"])
+  })
+})
+
+describe("candidateReason", () => {
+  const due: DueCheckIn = { interactionId: "i", subject: "s", dueDate: TODAY }
+  it("joins town, last gift and check-in", () => {
+    const p = person("x", "X", { town: "Springfield", lastGift: { amount: 250, date: "2026-10-15" } })
+    expect(candidateReason(p, [due], TODAY)).toBe("Springfield · last gave $250 in October · check-in due today")
+  })
+  it("adds the year for an earlier year, and thousands separators", () => {
+    const p = person("x", "X", { lastGift: { amount: 12500.4, date: "2025-10-15" } })
+    expect(candidateReason(p, [], TODAY)).toBe("last gave $12,500 in October 2025")
+  })
+  it("says overdue and ignores several check-ins", () => {
+    const p = person("x", "X", { town: "Ames" })
+    expect(candidateReason(p, [{ ...due, dueDate: "2026-12-01" }], TODAY)).toBe("Ames · check-in overdue")
+    expect(candidateReason(p, [due, { ...due, interactionId: "j" }], TODAY)).toBe("Ames")
+  })
+  it("has words for nothing", () => {
+    expect(candidateReason(person("x", "X"), [], TODAY)).toBe("No gifts or touchpoints yet")
+  })
+})
+
+describe("cardMeters", () => {
+  const card = (key: string, personId: string | null, kindKey = "coffee"): CaptureCard => ({
+    key,
+    person: personId ? { status: "matched", personId, typed: "x" } : { status: "missing", typed: "x" },
+    kindKey,
+    happenedOn: TODAY,
+    words: "w",
+    remember: null,
+    followUp: null,
+    followUpDroppedPast: false,
+    checkIn: null,
+    checkInTicked: false,
+  })
+  const points = (k: string) => (k === "coffee" ? 50 : 10)
+
+  it("runs totals per person in card order", () => {
+    const result = cardMeters([card("c1", "v"), card("c2", "v", "call"), card("c3", "r1")], { v: { fill: 80, capacity: 150 }, r1: { fill: 0, capacity: 100 } }, points)
+    expect(result.c1).toEqual({ before: 80, after: 130, capacity: 150, filled: false })
+    expect(result.c2).toEqual({ before: 130, after: 140, capacity: 150, filled: false })
+    expect(result.c3).toEqual({ before: 0, after: 50, capacity: 100, filled: false })
+  })
+  it("marks the card that fills the meter, once", () => {
+    const result = cardMeters([card("c1", "v"), card("c2", "v")], { v: { fill: 100, capacity: 150 } }, points)
+    expect(result.c1).toEqual({ before: 100, after: 150, capacity: 150, filled: true })
+    expect(result.c2?.filled).toBe(false)
+  })
+  it("is null for unmatched cards, people without a meter and when meters are off", () => {
+    const m = cardMeters([card("c1", null), card("c2", "zz")], { v: { fill: 0, capacity: 10 } }, points)
+    expect(m).toEqual({ c1: null, c2: null })
+    expect(cardMeters([card("c1", "v")], null, points)).toEqual({ c1: null })
+  })
+})
+
+describe("exceedsCardLimit", () => {
+  it("counts cards, not touchpoints: six two-person touchpoints are twelve cards", () => {
+    const { placeholders } = redactNote("Vanessa Hart and Ruth Miller", index)
+    const answer: ModelAnswer = {
+      heardNothing: false,
+      giftMentioned: false,
+      touchpoints: Array.from({ length: 6 }, () => tp({ people: ["[PERSON_1]", "[PERSON_2]"] })),
+    }
+    const args = { answer, note: "Vanessa Hart and Ruth Miller", placeholders, people: PEOPLE, dueCheckIns: {}, kinds: KINDS, today: TODAY }
+    expect(exceedsCardLimit(args)).toBe(true)
+    expect(resolveCards(args)).toHaveLength(10)
+  })
+})
+

@@ -7,6 +7,7 @@ import {
   Banknote,
   ChartColumn,
   CheckSquare,
+  FileText,
   Flag,
   House,
   LayoutDashboard,
@@ -361,6 +362,10 @@ export function CommandMenu() {
               <CommandItem onSelect={push("/dashboard/campaigns")}>
                 <Flag className="mr-2 size-4" strokeWidth={1.75} />
                 Campaigns
+              </CommandItem>
+              <CommandItem onSelect={push("/dashboard/grants")}>
+                <FileText className="mr-2 size-4" strokeWidth={1.75} />
+                Grants
               </CommandItem>
               <CommandItem onSelect={push("/dashboard/mailings")}>
                 <Mail className="mr-2 size-4" strokeWidth={1.75} />

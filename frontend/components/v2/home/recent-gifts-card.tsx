@@ -2,18 +2,23 @@
 
 import Link from "next/link"
 
-import { BTN_TEXT, LINK_FOCUS, formatMoney } from "@/components/v2/home/home-utils"
+import { BTN_SECONDARY, BTN_TEXT, LINK_FOCUS, formatMoney } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
 import { useNav } from "@/components/nav-context"
 import type { RecentGifts } from "@/lib/home/service"
+import { CONNECTIONS_HREF, LOG_GIFT_HREF, recentGiftsEmptyLine } from "@/lib/home/setup"
 import { cn } from "@/lib/utils"
 
 interface RecentGiftsCardProps {
   gifts: RecentGifts | null
   onRetry: () => void
+  /** null when it could not be read. */
+  quickBooksConnected: boolean | null
+  /** Owners and admins. */
+  canConnectQuickBooks: boolean
 }
 
-export function RecentGiftsCard({ gifts, onRetry }: RecentGiftsCardProps) {
+export function RecentGiftsCard({ gifts, onRetry, quickBooksConnected, canConnectQuickBooks }: RecentGiftsCardProps) {
   const { setActiveView } = useNav()
   return (
     <section
@@ -31,7 +36,21 @@ export function RecentGiftsCard({ gifts, onRetry }: RecentGiftsCardProps) {
       {gifts === null ? (
         <SectionError onRetry={onRetry} />
       ) : gifts.count === 0 ? (
-        <p className="m-0 text-ink-2">No gifts in the last 7 days.</p>
+        <div data-testid="recent-gifts-empty" className="flex flex-col gap-3">
+          <p className="m-0 text-ink-2">{recentGiftsEmptyLine(quickBooksConnected)}</p>
+          {quickBooksConnected === false && (
+            <div className="flex flex-wrap gap-2">
+              {canConnectQuickBooks && (
+                <Link href={CONNECTIONS_HREF} className={BTN_SECONDARY}>
+                  Connect QuickBooks
+                </Link>
+              )}
+              <Link href={LOG_GIFT_HREF} className={BTN_SECONDARY}>
+                Log a gift
+              </Link>
+            </div>
+          )}
+        </div>
       ) : (
         <ul className="m-0 flex list-none flex-col border-b border-border p-0">
           {gifts.top.map((g) => (

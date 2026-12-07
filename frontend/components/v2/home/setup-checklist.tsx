@@ -21,6 +21,13 @@ export function SetupChecklist({ checklist, orgId, onLogTouchpoint, onCapture, o
   const headingId = React.useId()
   // null until localStorage has been read.
   const [hidden, setHidden] = React.useState<boolean | null>(null)
+  // Hidden by the button just now (not remembered from an earlier visit): keeps keyboard focus on the page.
+  const [justHidden, setJustHidden] = React.useState(false)
+  const hiddenNote = React.useRef<HTMLParagraphElement>(null)
+
+  React.useEffect(() => {
+    if (justHidden) hiddenNote.current?.focus()
+  }, [justHidden])
 
   React.useEffect(() => {
     let value = false
@@ -39,7 +46,14 @@ export function SetupChecklist({ checklist, orgId, onLogTouchpoint, onCapture, o
     }
   }, [orgId])
 
-  if (hidden !== false) return null
+  if (hidden !== false) {
+    if (!justHidden) return null
+    return (
+      <p ref={hiddenNote} tabIndex={-1} role="status" className="sr-only">
+        Getting set up is hidden.
+      </p>
+    )
+  }
 
   function hide() {
     try {
@@ -47,6 +61,7 @@ export function SetupChecklist({ checklist, orgId, onLogTouchpoint, onCapture, o
     } catch {
       // Private mode: hide for this visit only.
     }
+    setJustHidden(true)
     setHidden(true)
   }
 
@@ -104,12 +119,12 @@ export function SetupChecklist({ checklist, orgId, onLogTouchpoint, onCapture, o
             data-testid="setup-step"
             data-step={step.id}
             data-done={String(step.done)}
-            className="flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-border py-4"
+            className="flex flex-wrap items-start gap-x-4 gap-y-3 border-t border-border py-4"
           >
             {step.done ? (
-              <Check aria-hidden="true" className="size-[18px] shrink-0 text-green" strokeWidth={1.75} />
+              <Check aria-hidden="true" className="mt-[3px] size-[18px] shrink-0 text-green" strokeWidth={1.75} />
             ) : (
-              <Circle aria-hidden="true" className="size-[18px] shrink-0 text-ink-3" strokeWidth={1.75} />
+              <Circle aria-hidden="true" className="mt-[3px] size-[18px] shrink-0 text-ink-3" strokeWidth={1.75} />
             )}
             <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-1">
               <p className="m-0 flex flex-wrap items-center gap-x-2">
@@ -120,7 +135,7 @@ export function SetupChecklist({ checklist, orgId, onLogTouchpoint, onCapture, o
               {!step.done && step.note && <p className="m-0 text-ink-2">{step.note}</p>}
             </div>
             {step.actions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2">{step.actions.map(renderAction)}</div>
+              <div className="flex flex-wrap items-center gap-2 self-center">{step.actions.map(renderAction)}</div>
             )}
           </li>
         ))}

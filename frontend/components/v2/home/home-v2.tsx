@@ -3,6 +3,7 @@
 import * as React from "react"
 
 import { getHomeV2, type HomeV2Data } from "@/app/actions/home"
+import { useCommandMenu } from "@/components/command-menu"
 import { useNav } from "@/components/nav-context"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
 import { GivingCard } from "@/components/v2/home/giving-card"
@@ -11,7 +12,9 @@ import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
 import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
 import { NeedsYouList } from "@/components/v2/home/needs-you-list"
 import { RecentGiftsCard } from "@/components/v2/home/recent-gifts-card"
+import { SetupChecklist } from "@/components/v2/home/setup-checklist"
 import { WeekPanels } from "@/components/v2/home/week-panels"
+import { buildSetupChecklist, shouldShowSetup } from "@/lib/home/setup"
 import type { NeedRow } from "@/lib/home/types"
 
 const UNDO_WINDOW_MS = 8000
@@ -19,7 +22,8 @@ const STALE_MS = 60_000
 
 /** The Experience v2 Home screen: who needs you, what the team did, what arrived, how giving is pacing. */
 export function HomeV2() {
-  const { activeView } = useNav()
+  const { activeView, setActiveView } = useNav()
+  const { setOpen: openCapture } = useCommandMenu()
   const quickLog = useQuickLog()
   const [data, setData] = React.useState<HomeV2Data | null>(null)
   const [failed, setFailed] = React.useState(false)
@@ -166,19 +170,34 @@ export function HomeV2() {
 
   const needsYou = data.needsYou.ok ? data.needsYou.data : null
   const count = needsYou ? needsYou.rows.length : null
+  const setup = data.setup
+  const hasPeople = setup ? setup.progress.hasPeople : null
+  const quickLogOn = data.features.quickLog && quickLog.enabled
 
   return (
     <div
       data-testid="home-v2"
       className="mx-auto flex w-full max-w-[1208px] flex-col gap-10 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
     >
-      <HomeGreeting firstName={data.firstName} hour={data.hour} today={data.today} count={count} />
+      <HomeGreeting firstName={data.firstName} hour={data.hour} today={data.today} count={count} hasPeople={hasPeople} />
+      {setup && shouldShowSetup(setup.progress) && (
+        <SetupChecklist
+          checklist={buildSetupChecklist(setup.progress, {
+            canConnectQuickBooks: setup.canConnectQuickBooks,
+            quickLog: quickLogOn,
+          })}
+          orgId={setup.orgId}
+          onLogTouchpoint={() => quickLog.open()}
+          onCapture={() => openCapture(true)}
+          onOpenDonors={() => setActiveView("donor-crm")}
+        />
+      )}
       <div className="flex flex-wrap items-start gap-10">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-10">
           <NeedsYouList
             needsYou={needsYou}
             resolved={resolved}
-            quickLog={{ enabled: data.features.quickLog && quickLog.enabled, open: quickLog.open }}
+            quickLog={{ enabled: quickLogOn, open: quickLog.open }}
             onResolve={onResolve}
             onUndo={onUndo}
             onHold={onHold}
@@ -186,11 +205,17 @@ export function HomeV2() {
             onStale={refresh}
             announcement={announcement}
             onRetry={refresh}
+            hasPeople={hasPeople}
           />
           <WeekPanels panels={data.touchpoints.ok ? data.touchpoints.data : null} onRetry={refresh} />
         </div>
         <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-6">
-          <RecentGiftsCard gifts={data.gifts.ok ? data.gifts.data : null} onRetry={refresh} />
+          <RecentGiftsCard
+            gifts={data.gifts.ok ? data.gifts.data : null}
+            onRetry={refresh}
+            quickBooksConnected={setup ? setup.progress.hasQuickBooks : null}
+            canConnectQuickBooks={setup?.canConnectQuickBooks ?? false}
+          />
           {data.giving !== null && (
             <GivingCard giving={data.giving.ok ? data.giving.data : null} onRetry={refresh} />
           )}

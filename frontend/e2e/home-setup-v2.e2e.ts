@@ -4,7 +4,7 @@ import { expect, test, type Browser, type BrowserContext, type Page, type TestIn
 
 import { setupHiddenKey } from "@/lib/home/setup"
 
-import { admin, assertLocalStack, setFeature } from "./v2-helpers"
+import { admin, assertLocalStack, ensureReviewDir, reviewShot, setFeature } from "./v2-helpers"
 
 /**
  * Experience v2 Home, "Getting set up" panel for brand-new organisations.
@@ -157,6 +157,31 @@ async function openHome(page: Page) {
   await page.waitForLoadState("networkidle")
 }
 
+/** Review pictures (not assertions) in both themes at four widths, and no sideways scroll at any of them. */
+async function reviewShots(page: Page, name: string) {
+  ensureReviewDir()
+  const original = page.viewportSize()
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate((dark) => {
+      document.documentElement.classList.toggle("dark", dark)
+      document.documentElement.style.colorScheme = dark ? "dark" : "light"
+    }, theme === "dark")
+    await page.waitForTimeout(400) // colour transitions finish before the picture
+    for (const width of [375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      await expect(checklist(page).or(home(page)).first()).toBeVisible()
+      const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)
+      expect(fits, `no sideways scroll at ${width}px`).toBe(true)
+      await reviewShot(page, `home-setup-${name}-${theme}-${width}`, true)
+    }
+  }
+  await page.evaluate(() => {
+    document.documentElement.classList.remove("dark")
+    document.documentElement.style.colorScheme = "light"
+  })
+  if (original) await page.setViewportSize(original)
+}
+
 test.describe.serial("v2 Home: getting set up", () => {
   test.beforeAll(async () => {
     test.setTimeout(120_000)
@@ -221,6 +246,8 @@ test.describe.serial("v2 Home: getting set up", () => {
     const hide = page.getByTestId("setup-hide")
     await hide.focus()
     await expect(hide).toBeFocused()
+
+    await reviewShots(page, "new")
   })
 
   test("member of the same organisation: no Connect button", async ({ browser }, testInfo) => {
@@ -247,6 +274,8 @@ test.describe.serial("v2 Home: getting set up", () => {
     await expect(checklist(page)).toBeVisible()
     await expect(stepRow(page, "people")).toHaveAttribute("data-done", "true")
     await expect(page.getByTestId("setup-count")).toHaveText("1 of 3 done")
+    await expect(page.getByTestId("home-headline")).toContainText("Nobody needs you right now.")
+    await reviewShots(page, "one-person")
     await expect(page.getByTestId("setup-action-log_touchpoint")).toBeVisible()
   })
 
@@ -256,6 +285,8 @@ test.describe.serial("v2 Home: getting set up", () => {
     await expect(checklist(page)).toBeVisible()
 
     await page.getByTestId("setup-hide").click()
+    // Keyboard focus stays on the page, on a note a screen reader hears.
+    await expect(page.getByText("Getting set up is hidden.")).toBeFocused()
     await expect(checklist(page)).toHaveCount(0)
 
     await openHome(page)
@@ -306,6 +337,9 @@ test.describe.serial("v2 Home: getting set up", () => {
 
     await setFeature(homeOrgId, "experience_v2", true)
     await openHome(page)
+    // The signed-in organisation really is the busy one.
+    await expect(page.locator('[data-slot="sidebar-container"]')).toContainText("Sample Outreach")
+    await expect(page.getByTestId("home-headline")).not.toContainText("Let's get your people in.")
     await expect(checklist(page)).toHaveCount(0)
   })
 
@@ -314,6 +348,9 @@ test.describe.serial("v2 Home: getting set up", () => {
     const page = await signedIn(browser, testInfo, OWNER_EMAIL, OWNER_PASSWORD)
     await page.goto("/dashboard")
     await page.waitForLoadState("networkidle")
+    // The v1 dashboard is what loaded, not a blank or broken page.
+    await expect(page.getByRole("heading", { name: "Dashboard", exact: true })).toBeVisible()
+    await expect(home(page)).toHaveCount(0)
     await expect(checklist(page)).toHaveCount(0)
     await expect(page.locator('[data-ui="v2"]')).toHaveCount(0)
   })

@@ -8,13 +8,16 @@ import { getCurrentUserOrg } from "@/lib/auth"
 import {
   loadNeedsYou,
   loadRecentGifts,
+  loadSetupState,
   loadWeekTouchpoints,
   type RecentGifts,
 } from "@/lib/home/service"
+import type { SetupProgress } from "@/lib/home/setup"
 import type { NeedsYou } from "@/lib/home/types"
 import { localDate, localHour, safeTimeZone, type WeekPanel } from "@/lib/home/week"
 import { getOrgFeatures } from "@/lib/org-features"
 import { loadGivingPacing, type GivingPacing } from "@/lib/pacing/service"
+import { canManageQuickBooks } from "@/lib/quickbooks/connect-permission"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -38,6 +41,16 @@ export interface HomeV2Data {
   gifts: Section<RecentGifts>
   /** null when giving_pacing is off for the organisation. */
   giving: Section<GivingPacing> | null
+  /** For "Getting set up" and the empty-state wording; null when it could not be read. */
+  setup: HomeSetup | null
+}
+
+export interface HomeSetup {
+  /** Only used to remember "Hide" per organisation in the browser. */
+  orgId: string
+  progress: SetupProgress
+  /** Owners and admins. */
+  canConnectQuickBooks: boolean
 }
 
 export type HomeV2Result = { ok: true; data: HomeV2Data } | { ok: false; reason: "unauthorized" | "disabled" }
@@ -73,7 +86,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
   const { orgId } = org
 
   // allSettled never rejects, so one failing section cannot take down the others.
-  const [[firstName, needsYou, touchpoints, gifts], givingSettled] = await Promise.all([
+  const [[firstName, needsYou, touchpoints, gifts, setup], givingSettled] = await Promise.all([
     Promise.allSettled([
       loadFirstName(admin, org.userId),
       loadNeedsYou(admin, orgId, { today, timeZone, meterEnabled: features.touchpoint_meter }),
@@ -85,11 +98,13 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
         })
       ),
       loadRecentGifts(admin, orgId, { today }),
+      loadSetupState(admin, orgId, org.userId),
     ]),
     features.giving_pacing ? Promise.allSettled([loadGivingPacing(admin, orgId)]) : Promise.resolve(null),
   ])
 
   if (firstName.status === "rejected") console.error("[home-v2] firstName failed", firstName.reason)
+  if (setup.status === "rejected") console.error("[home-v2] setup failed", setup.reason)
 
   return {
     ok: true,
@@ -107,6 +122,14 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
       touchpoints: section("touchpoints", touchpoints),
       gifts: section("gifts", gifts),
       giving: givingSettled ? section("giving", givingSettled[0]) : null,
+      setup:
+        setup.status === "fulfilled"
+          ? {
+              orgId,
+              progress: setup.value.progress,
+              canConnectQuickBooks: canManageQuickBooks(setup.value.role),
+            }
+          : null,
     },
   }
 }

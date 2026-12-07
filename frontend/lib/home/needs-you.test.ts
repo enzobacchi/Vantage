@@ -129,6 +129,18 @@ describe("sentences", () => {
     expect(headline({ firstName: "Dana", count: 4, hour: 9 })).toBe("Good morning, Dana. Four people need you today.")
     expect(headline({ firstName: "Dana", count: 1, hour: 11 })).toBe("Good morning, Dana. One person needs you today.")
     expect(headline({ firstName: "Dana", count: 0, hour: 12 })).toBe("Good afternoon, Dana. Nobody needs you right now.")
+    expect(headline({ firstName: "Dana", count: 0, hour: 9, hasPeople: false })).toBe(
+      "Good morning, Dana. Let's get your people in."
+    )
+    expect(headline({ firstName: null, count: 0, hour: 9, hasPeople: true })).toBe(
+      "Good morning. Nobody needs you right now."
+    )
+    expect(headline({ firstName: null, count: 0, hour: 9, hasPeople: null })).toBe(
+      "Good morning. Nobody needs you right now."
+    )
+    expect(headline({ firstName: "Dana", count: 2, hour: 9, hasPeople: false })).toBe(
+      "Good morning, Dana. Two people need you today."
+    )
     expect(headline({ firstName: null, count: 2, hour: 16 })).toBe("Good afternoon. Two people need you today.")
     expect(headline({ firstName: "  ", count: 6, hour: 17 })).toBe("Good evening. Six people need you today.")
     expect(headline({ firstName: " Sam ", count: 3, hour: 23 })).toBe("Good evening, Sam. Three people need you today.")

@@ -144,12 +144,19 @@ export function slippingLine(c: SlippingCandidate): string {
 
 const COUNT_WORDS: Record<number, string> = { 2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six" }
 
-export function headline(args: { firstName: string | null; count: number; hour: number }): string {
+export function headline(args: {
+  firstName: string | null
+  count: number
+  hour: number
+  /** false only when the organisation is known to have nobody in it yet. */
+  hasPeople?: boolean | null
+}): string {
   const greeting = args.hour < 12 ? "Good morning" : args.hour < 17 ? "Good afternoon" : "Good evening"
   const name = args.firstName?.trim()
   const first = name ? `${greeting}, ${name}.` : `${greeting}.`
   let second: string
-  if (args.count <= 0) second = "Nobody needs you right now."
+  if (args.count <= 0 && args.hasPeople === false) second = "Let's get your people in."
+  else if (args.count <= 0) second = "Nobody needs you right now."
   else if (args.count === 1) second = "One person needs you today."
   else second = `${COUNT_WORDS[args.count] ?? String(args.count)} people need you today.`
   return `${first} ${second}`

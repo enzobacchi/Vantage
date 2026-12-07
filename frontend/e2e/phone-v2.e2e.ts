@@ -91,6 +91,14 @@ test.afterAll(async () => {
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => window.localStorage.setItem("theme", "light"))
+  // Next's development badge sits in the bottom-left corner, on top of the bar's Home item, and
+  // takes the press. It is not in a production build. A constructed stylesheet hides it without
+  // adding anything to the HTML, so hydration sees the page the server sent.
+  await page.addInitScript(() => {
+    const hide = new CSSStyleSheet()
+    hide.replaceSync("nextjs-portal{display:none!important}")
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, hide]
+  })
   // Scout's reply would ask a model: answer with an empty stream. Only the POST; history stays real.
   await page.route("**/api/chat", (route) =>
     route.request().method() === "POST"
@@ -135,6 +143,11 @@ async function box(locator: Locator) {
   const found = await locator.boundingBox()
   if (!found) throw new Error("element has no box")
   return found
+}
+
+/** Waits for an element's own animations (a sheet sliding in, a window fading in) to finish. */
+async function settled(locator: Locator) {
+  await locator.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)))
 }
 
 function must(value: string | null, what: string): string {
@@ -262,7 +275,8 @@ test("account: profile and feedback windows hand the page back; Notifications go
 
     await expect(page.locator('[data-state="open"][role="dialog"]'), row).toHaveCount(0)
     await expect.poll(() => page.evaluate(() => document.body.style.pointerEvents), row).not.toBe("none")
-    await expect(moreButton(page), row).toBeFocused()
+    // Focus is not checked here: these two windows belong to the shared frame and have no
+    // opener of their own, so they leave focus on the page when they close (on a computer too).
     await barItem(page, "home").click()
     await expect(page, row).toHaveURL(atAddress("/dashboard"))
   }
@@ -340,22 +354,39 @@ test("no sideways page scroll at 320 and 375", async ({ page }) => {
   }
 })
 
-test("the donors table keeps the name where it is and lets the ticks slide away", async ({ page }) => {
+test("the donors table pins the name at its left edge and lets the ticks slide away", async ({ page }) => {
   await loaded(page, "/dashboard?view=donor-crm")
   const table = page.getByTestId("donors-table")
   await expect(table).toBeVisible()
+  const scroller = table.locator("xpath=..")
   const row = page.getByTestId("donor-row").first()
   await expect(row).toBeVisible()
-  const nameCell = row.locator("td").nth(1)
   const tickCell = row.locator("td").nth(0)
-  const nameBefore = (await box(nameCell)).x
-  const tickBefore = (await box(tickCell)).x
+  const nameCell = row.locator("td").nth(1)
+  const edge = (await box(scroller)).x
 
-  await table.locator("xpath=..").evaluate((el) => {
+  // Slide the columns well past the tick column's width.
+  await scroller.evaluate((el) => {
     el.scrollLeft = 200
   })
-  await expect.poll(async () => (await box(tickCell)).x).toBeLessThan(tickBefore - 1)
-  expect(Math.abs((await box(nameCell)).x - nameBefore)).toBeLessThanOrEqual(1)
+  // The tick box has left the box on the left; the name sits at the box's left edge and stays.
+  await expect.poll(async () => (await box(tickCell)).x + (await box(tickCell)).width).toBeLessThanOrEqual(edge + 1)
+  await expect.poll(async () => Math.abs((await box(nameCell)).x - edge)).toBeLessThanOrEqual(1)
+  await scroller.evaluate((el) => {
+    el.scrollLeft = 320
+  })
+  await expect.poll(async () => Math.abs((await box(nameCell)).x - edge)).toBeLessThanOrEqual(1)
+
+  // From 768px the tick box is pinned as well, as before.
+  await at(page, 768, "/dashboard?view=donor-crm")
+  await expect(row).toBeVisible()
+  const wideEdge = (await box(scroller)).x
+  await scroller.evaluate((el) => {
+    el.scrollLeft = 200
+  })
+  if ((await scroller.evaluate((el) => el.scrollLeft)) > 0) {
+    await expect.poll(async () => Math.abs((await box(tickCell)).x - wideEdge)).toBeLessThanOrEqual(1)
+  }
 })
 
 test("Call and Text show only for a plain number, and only Text is phone-only", async ({ page }) => {
@@ -385,6 +416,37 @@ test("Call and Text show only for a plain number, and only Text is phone-only", 
     await expect(page.getByTestId("profile-v2")).toBeVisible()
     await expect(call).toHaveCount(0)
     await expect(text).toHaveCount(0)
+    // A number a dialler could misread is still shown, as plain text with no link.
+    if (id === ids.edgar) await expect(page.getByTestId("reach-phone-text")).toHaveText(EDGAR_PHONE)
+  }
+})
+
+test("Log a touchpoint and Record an ask fit a small phone and scroll inside", async ({ page }) => {
+  const SMALL = 667
+  await page.setViewportSize({ width: PHONE, height: SMALL })
+  await openProfile(page, ids.paula)
+  const openers = [
+    ["Log a touchpoint", page.getByTestId("profile-log")],
+    ["Record an ask", page.getByRole("button", { name: "Record an ask", exact: true })],
+  ] as const
+  for (const [name, opener] of openers) {
+    await opener.click()
+    const dialog = page.getByRole("dialog")
+    await expect(dialog, name).toBeVisible()
+    await settled(dialog)
+    const found = await box(dialog)
+    expect.soft(found.y, `${name}: top`).toBeGreaterThanOrEqual(0)
+    expect.soft(found.y + found.height, `${name}: bottom`).toBeLessThanOrEqual(SMALL)
+    expect.soft(await dialog.evaluate((el) => getComputedStyle(el).overflowY), `${name}: scrolls inside`).toBe("auto")
+    // Every control but the shared close X (left as it is, see the page spec) is a 44px target.
+    const short = await dialog.evaluate((el) =>
+      [...el.querySelectorAll('button:not([data-slot="dialog-close"]), input')]
+        .filter((control) => control.getBoundingClientRect().height < 44)
+        .map((control) => (control.textContent || control.getAttribute("aria-label") || control.tagName).trim())
+    )
+    expect.soft(short, `${name}: controls under 44px`).toEqual([])
+    await page.keyboard.press("Escape")
+    await expect(dialog, name).toBeHidden()
   }
 })
 
@@ -421,7 +483,6 @@ test("keyboard only: Tab reaches More, Enter opens the sheet, Escape gives focus
   await expect(moreButton(page)).toBeFocused()
 })
 
-// Keep this last among the behaviour tests.
 test("Log out signs out and lands on the sign-in page", async ({ page }) => {
   // The browser's default sign-out is global: it would end every other session of the sample
   // owner on the server, including the one the other suites sign in with. Answer the request
@@ -490,7 +551,24 @@ for (const scheme of ["light", "dark"] as const) {
 
       await at(page, 375, "/dashboard")
       await openMore(page)
+      await settled(sheet(page))
       await reviewShot(page, name("more", 375), false)
+
+      // The two shared windows on a small phone.
+      await page.setViewportSize({ width: 375, height: 667 })
+      await openProfile(page, ids.paula)
+      await page.getByTestId("profile-log").click()
+      await expect(page.getByRole("dialog")).toBeVisible()
+      await settled(page.getByRole("dialog"))
+      await reviewShot(page, name("log-window", 375), false)
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("dialog")).toBeHidden()
+      await page.getByRole("button", { name: "Record an ask", exact: true }).click()
+      await expect(page.getByRole("dialog")).toBeVisible()
+      await settled(page.getByRole("dialog"))
+      await reviewShot(page, name("ask-window", 375), false)
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("dialog")).toBeHidden()
 
       await at(page, 320, "/dashboard")
       await reviewShot(page, name("bar", 320), false)

@@ -404,3 +404,12 @@ html.dark[data-ui="v2"], .dark [data-ui="v2"] {
 .animated-gradient-border > * {
   border-radius: calc(1rem - 1.5px);
 }
+
+/* Experience v2 on a phone: toasts sit above the bottom bar (`components/v2/phone/bottom-bar.tsx`),
+   never on it. Only while the bar is on the page, so v1 and Scout's full page are untouched.
+   96px is the bar (68px), the Capture button standing 22px above it, and a small gap. */
+@media (max-width: 767.98px) {
+  html[data-ui="v2"]:has([data-slot="phone-bar"]) [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+}

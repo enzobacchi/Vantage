@@ -43,8 +43,9 @@ const TICK_W = 52
 const CELL = "px-4 align-middle"
 const HEAD_BASE = `${CELL} py-3.5 text-sm/5 font-semibold text-ink-2`
 const HEAD = `${HEAD_BASE} text-left`
-const STICKY_TICK = "sticky left-0 z-10"
-const STICKY_PERSON = "sticky left-[52px] z-10"
+// Under 768px only the name stays pinned (narrower, without the round initials); the tick boxes slide away.
+const STICKY_TICK = "md:sticky md:left-0 md:z-10"
+const STICKY_PERSON = "sticky left-0 z-10 md:left-[52px]"
 const SORT_BTN = `${LINK_FOCUS} -mx-2 inline-flex h-11 items-center gap-1.5 px-2 font-semibold text-ink-2 hover:text-ink`
 
 function ariaSort(sort: SortKey, asc: SortKey, desc: SortKey): "ascending" | "descending" | "none" {
@@ -113,7 +114,7 @@ export function DonorsTable(props: DonorsTableProps) {
     <div className="relative overflow-x-auto">
       <table
         data-testid="donors-table"
-        className={`w-full table-fixed border-separate border-spacing-0 text-left ${meterOn ? "min-w-[940px]" : "min-w-[792px]"}`}
+        className={`w-full table-fixed border-separate border-spacing-0 text-left ${meterOn ? "min-w-[940px] max-md:min-w-[892px]" : "min-w-[792px] max-md:min-w-[744px]"}`}
       >
         <colgroup>
           <col style={{ width: TICK_W }} />
@@ -214,7 +215,7 @@ export function DonorsTable(props: DonorsTableProps) {
                   <div className="flex items-center gap-3">
                     <div
                       aria-hidden="true"
-                      className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-ink ${selected ? "bg-background" : "bg-surface-2"}`}
+                      className={`flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-bold text-ink max-md:hidden ${selected ? "bg-background" : "bg-surface-2"}`}
                     >
                       {initialsOf(row.name)}
                     </div>

@@ -126,7 +126,7 @@ export function SetupChecklist({ checklist, orgId, onLogTouchpoint, onCapture, o
             ) : (
               <Circle aria-hidden="true" className="mt-[3px] size-[18px] shrink-0 text-ink-3" strokeWidth={1.75} />
             )}
-            <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-1">
+            <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-1 max-md:flex-[1_1_200px]">
               <p className="m-0 flex flex-wrap items-center gap-x-2">
                 <span className={cn("font-semibold", step.done ? "text-ink-2" : "text-ink")}>{step.title}</span>
                 {step.done && <span className="text-sm font-semibold text-green">Done</span>}
@@ -135,7 +135,7 @@ export function SetupChecklist({ checklist, orgId, onLogTouchpoint, onCapture, o
               {!step.done && step.note && <p className="m-0 text-ink-2">{step.note}</p>}
             </div>
             {step.actions.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 self-center">{step.actions.map(renderAction)}</div>
+              <div className="flex flex-wrap items-center gap-2 self-center max-md:basis-full max-md:pl-[34px]">{step.actions.map(renderAction)}</div>
             )}
           </li>
         ))}

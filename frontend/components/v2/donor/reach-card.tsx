@@ -7,6 +7,7 @@ import { EditDonorDialog } from "@/components/v2/donor/edit-donor-dialog"
 import { BTN_TEXT, LINK_FOCUS } from "@/components/v2/home/home-utils"
 import type { OrgAssignee } from "@/app/actions/team"
 import type { ProfileDonor } from "@/lib/donor-profile/types"
+import { telHref } from "@/lib/phone/contact-links"
 import { cn } from "@/lib/utils"
 
 const filled = (v: string | null | undefined): v is string => typeof v === "string" && v.trim() !== ""
@@ -61,6 +62,7 @@ export function ReachCard({ donor, assignees, onChanged }: ReachCardProps) {
   const mailing = address(donor.mailingAddress, donor.mailingCity, donor.mailingState, donor.mailingZip)
   const showMailing = mailing !== null && (main === null || mailing.key !== main.key)
   const phone = filled(donor.phone) ? donor.phone.trim() : null
+  const call = telHref(phone)
   const email = filled(donor.email) ? donor.email.trim() : null
   const any = phone || email || main || showMailing
 
@@ -77,9 +79,16 @@ export function ReachCard({ donor, assignees, onChanged }: ReachCardProps) {
           {phone && (
             <Row icon={Phone}>
               <span className="sr-only">Phone</span>
-              <a href={`tel:${phone}`} className={LINK}>
-                {phone}
-              </a>
+              {call ? (
+                <a href={call} className={LINK}>
+                  {phone}
+                </a>
+              ) : (
+                // Not a plain number (an extension, a note): shown as typed, with nothing to press.
+                <span data-testid="reach-phone-text" className="break-words text-ink">
+                  {phone}
+                </span>
+              )}
             </Row>
           )}
           {email && (

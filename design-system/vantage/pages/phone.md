@@ -17,7 +17,7 @@ Someone opens Vantage between meetings or from a car park, with one hand. The th
 | Capture bar | In the top bar | The round **Capture** button in the middle of the bottom bar opens the same window |
 | Top bar | Shown | **Not shown.** The reconnect and usage banners still show when they apply |
 | Account menu | At the foot of the sidebar | Inside **More** |
-| Toasts | Bottom of the window | Lifted to sit above the bar |
+| Toasts | Bottom of the window | Lifted to sit above the bar and the raised Capture button (96px plus the safe area) |
 
 768px is the one breakpoint (Tailwind `md`). A small phone held sideways still gets the bar; a large one is wider than 768px and gets the sidebar and top bar. Scout's full-page chat (`/chat`) is outside the frame and has no bar.
 
@@ -27,7 +27,7 @@ The bar is shown and hidden with CSS only (`md:hidden`), never by measuring the 
 
 Five items, in this order: **Home**, **Donors**, **Capture**, **Giving**, **More**. Icon above word, always both.
 
-**Where it sits.** The v2 page column is exactly one screen tall and the page scrolls inside it (`data-slot="page-scroll"`). The bar is the last thing in that column, in the normal flow, never `position: fixed`. So it cannot cover the last row of a page, no page needs padding to make room for it, and the on-screen keyboard covers it instead of pushing it up. It is one layer above the page (`z-20`) only so the raised Capture button draws over a pinned table column; every window and sheet (`z-50`) covers it.
+**Where it sits.** The v2 page column is exactly one screen tall and the page scrolls inside it (`data-slot="page-scroll"`). The bar is the last thing in that column, in the normal flow, never `position: fixed`. So it cannot cover the last row of a page, no page needs padding to make room for it, and the on-screen keyboard covers it instead of pushing it up. The Capture button stands 18px above the bar, over the page's own bottom margin; under 768px the scrolling area ends with 12px of extra room, so the last row always clears it by more than 8px. It is one layer above the page (`z-20`) only so the raised Capture button draws over a pinned table column; every window and sheet (`z-50`) covers it.
 
 **Measurements** (from the board):
 
@@ -113,7 +113,7 @@ These are the rules the phone pass checks each built screen against. They add no
 - **Rows of pills** (suggestions, bulk actions) are one line that slides sideways, not four wrapped lines, so the list starts on the first screen.
 - **A row's actions** go on their own line under the row's text, lined up with the text, when they do not fit beside it.
 - **Buttons in a header** share a row in equal widths; the one filled button is full width on its own line.
-- **Windows** are never taller than the screen: at most `85dvh`, scrolling inside, with controls 44px tall.
+- **Windows** are never taller than the screen: at most `85dvh`, scrolling inside, with controls 44px tall. Log a touchpoint and Record an ask are shared with v1, so their phone classes match only inside `data-ui="v2"` (`components/v2/phone/window-fit.ts`) and v1 keeps its pixels.
 - **Targets** are 44px with 8px between them, also for links inside text.
 - **Call and Text** appear only when the number on file is a plain phone number (digits, spaces, dashes, dots, brackets and a leading plus). Anything else is shown as text with no button. Pressing Call or Text logs nothing: "Log a touchpoint" is beside them.
 
@@ -131,6 +131,7 @@ Back link, initials, name and the one-line summary as today. Then one row of equ
 - A setting to choose what is on the bar.
 - Swiping the sheet down to close it (the close button, a press outside and Escape do it).
 - Larger close buttons on every other window and sheet (the small X is in files v1 shares).
+- Putting focus back on More after My profile or Help & feedback closes. Those two windows belong to the shared frame and have no opener of their own, so they leave focus on the page, on a computer as well. The page stays usable; a keyboard user starts again from the top.
 - Phone fixes to Giving, Campaigns, Mailings, Reports, Connections, the map, Capture and Tasks: release 2 of this slice.
 
 ## Needs a real phone

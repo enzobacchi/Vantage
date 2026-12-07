@@ -6,7 +6,7 @@ import { Ellipsis, PenLine } from "lucide-react"
 
 import { useCommandMenu } from "@/components/command-menu"
 import { useNav } from "@/components/nav-context"
-import { MENU_ICONS } from "@/components/v2/phone/menu-icons"
+import { ICONS } from "@/components/v2/app-sidebar-v2"
 import { MoreSheet } from "@/components/v2/phone/more-sheet"
 import { v2ActiveItem, type V2MenuItem } from "@/lib/app-shell"
 import { barItems, menuHref, phoneBarCurrent } from "@/lib/phone/bar"
@@ -46,7 +46,7 @@ export function PhoneBar() {
   const items = barItems()
 
   const link = (item: V2MenuItem) => {
-    const Icon = MENU_ICONS[item.id]
+    const Icon = ICONS[item.id]
     const current = lit === item.id
     return (
       <Link

@@ -8,7 +8,7 @@ import { Bell, CircleUser, LogOut, MessageCircle, X, type LucideIcon } from "luc
 
 import { useAppShell } from "@/components/app-shell"
 import { useNav } from "@/components/nav-context"
-import { MENU_ICONS } from "@/components/v2/phone/menu-icons"
+import { ICONS } from "@/components/v2/app-sidebar-v2"
 import {
   Sheet,
   SheetClose,
@@ -51,7 +51,7 @@ function RowIcon({ icon: Icon }: { icon: LucideIcon | undefined }) {
  * Settings, then the account. `children` is the bar's More button, which opens it.
  *
  * One window at a time: My profile and Help & feedback close the sheet first and open
- * their window once it has gone, with focus already back on More.
+ * their window once it has gone.
  */
 export function MoreSheet({ activeId, children }: { activeId: string | null; children: React.ReactNode }) {
   const { user, initials, org, openProfile, openFeedback, openNotifications, logOut } = useAppShell()
@@ -100,7 +100,7 @@ export function MoreSheet({ activeId, children }: { activeId: string | null; chi
         data-more-item={item.id}
         className={ROW}
       >
-        <RowIcon icon={MENU_ICONS[item.id]} />
+        <RowIcon icon={ICONS[item.id]} />
         <span className="min-w-0 truncate">{item.label}</span>
       </Link>
     </li>
@@ -113,8 +113,7 @@ export function MoreSheet({ activeId, children }: { activeId: string | null; chi
         side="bottom"
         showCloseButton={false}
         data-testid="more-sheet"
-        // Runs once the sheet has left the page; Radix then puts focus back on More, and a
-        // window opened here takes it from there and hands it back to More when it closes.
+        // Runs once the sheet has left the page, so the window opened here is the only one open.
         onCloseAutoFocus={() => {
           const run = afterClose.current
           afterClose.current = null

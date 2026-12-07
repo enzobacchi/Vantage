@@ -69,7 +69,7 @@ export function PhoneBar() {
     <nav
       aria-label="Main"
       data-slot="phone-bar"
-      className="relative z-20 flex shrink-0 items-end border-t border-border bg-background px-2 pb-[calc(12px_+_env(safe-area-inset-bottom))] md:hidden"
+      className="relative z-20 flex shrink-0 items-end border-t border-border bg-background px-2 pb-[calc(12px_+_max(env(safe-area-inset-bottom),var(--phone-home-indicator,0px)))] md:hidden"
     >
       {items.slice(0, BEFORE_CAPTURE).map(link)}
 

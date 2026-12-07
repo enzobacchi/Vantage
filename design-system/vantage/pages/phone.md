@@ -33,7 +33,7 @@ Five items, in this order: **Home**, **Donors**, **Capture**, **Giving**, **More
 
 | Part | Value |
 |---|---|
-| Bar | `background: var(--bg)`, `border-top: 1px solid var(--border)`, padding `0 8px`, bottom padding `12px + env(safe-area-inset-bottom)`; items aligned to the bottom |
+| Bar | `background: var(--bg)`, `border-top: 1px solid var(--border)`, padding `0 8px`, bottom padding `12px` plus the bottom inset (see "Opened from the Home Screen"); items aligned to the bottom |
 | Item | equal width (`flex: 1`), column, 4px between icon and word; the whole item is the target, at least 44px tall and wide |
 | Word | 14px / 18px, weight 500, `--ink-2`; one line, cut with an ellipsis if text is enlarged |
 | Icon | 22px, stroke 1.75, the same Lucide icons as the sidebar (House, Users, Banknote); More is `Ellipsis` |
@@ -134,6 +134,17 @@ Back link, initials, name and the one-line summary as today. Then one row of equ
 - Putting focus back on More after My profile or Help & feedback closes. Those two windows belong to the shared frame and have no opener of their own, so they leave focus on the page, on a computer as well. The page stays usable; a keyboard user starts again from the top.
 - Phone fixes to Giving, Campaigns, Mailings, Reports, Connections, the map, Capture and Tasks: release 2 of this slice.
 
+## Opened from the Home Screen
+
+In a Safari tab the phone keeps the page above its own toolbar and the bar needs nothing. Added to the Home Screen on an iPhone without a home button, the page runs to the bottom edge of the glass and the bar's words would sit where the home indicator is. The usual answer is `viewport-fit=cover` in the page's `viewport` setting with `env(safe-area-inset-bottom)`. That setting is shared with v1 and the sign-in pages, and with it a phone held sideways reports its full width (874px on an iPhone 17 Pro instead of 750px), so the tablet layout appears in less room than it was drawn for: the v1 header overlaps (seen in the simulator, 2026-12-07). So the setting is not changed, and the room is named in one v2-only rule at the end of `app/globals.css` instead:
+
+- `--phone-home-indicator: 34px` (what every iPhone without a home button reports upright), set only when all three hold: iOS (`@supports (-webkit-touch-callout: none)`), opened from the Home Screen (`display-mode: standalone`), upright on a screen taller than 25:13 (an iPhone with a home button is 16:9 and gets nothing).
+- The bottom inset is `max(env(safe-area-inset-bottom), var(--phone-home-indicator, 0px))`. The bar, the More sheet's last row, the capture window's buttons and the toast rule all read it that way, so if the shared setting is ever changed the real inset takes over by itself.
+
+Nothing changes in a Safari tab, on Android, on a computer, sideways, or in v1.
+
+Known and left alone: held sideways in the Home Screen app, iOS keeps a blank strip where the status bar was and the page's bottom edge (the bar included) can sit below the screen until the phone is turned upright again. That is the phone's handling of the page's height, with or without this rule; the cure belongs with the shared `viewport` and status-bar settings, as its own change with a v1 pass sideways.
+
 ## Needs a real phone
 
-A desktop browser cannot show three things, so they are checked on an iPhone (Safari tab, and added to the Home Screen) and an Android phone before the merge: the bar clears the home indicator; the keyboard covers the bar instead of lifting it; the page is not left shifted after the keyboard closes. The page's `viewport` setting is shared with v1 and the sign-in pages and is not changed here.
+A desktop browser cannot show three things, so they are checked on an iPhone (Safari tab, and added to the Home Screen) and an Android phone before the merge: the bar clears the home indicator; the keyboard covers the bar instead of lifting it; the page is not left shifted after the keyboard closes. Checked in the iOS simulator (iPhone 17 Pro) on 2026-12-07; a real phone is still the last word.

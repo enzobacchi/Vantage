@@ -410,6 +410,22 @@ html.dark[data-ui="v2"], .dark [data-ui="v2"] {
    96px is the bar (68px), the Capture button standing 22px above it, and a small gap. */
 @media (max-width: 767.98px) {
   html[data-ui="v2"]:has([data-slot="phone-bar"]) [data-sonner-toaster][data-y-position="bottom"] {
-    bottom: calc(96px + env(safe-area-inset-bottom));
+    bottom: calc(96px + max(env(safe-area-inset-bottom), var(--phone-home-indicator, 0px)));
+  }
+}
+
+/* The same phone, opened from the Home Screen. There the page runs to the bottom edge of the
+   glass, but `env(safe-area-inset-bottom)` stays 0: the shared `viewport` (app/layout.tsx) has no
+   `viewport-fit=cover`, and adding it widens the page on a phone held sideways, which breaks the
+   v1 header there. So the room the home indicator needs is named here instead: 34px, which is
+   what every iPhone without a home button reports upright. The three tests pick exactly that
+   case: iOS (`-webkit-touch-callout`), opened from the Home Screen, and a screen taller than
+   25:13 (an iPhone with a home button is 16:9 and gets nothing). Read it as
+   `var(--phone-home-indicator, 0px)`; nothing in v1 reads it. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (orientation: portrait) and (max-aspect-ratio: 13/25) {
+    [data-ui="v2"] {
+      --phone-home-indicator: 34px;
+    }
   }
 }

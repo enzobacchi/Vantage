@@ -23,7 +23,7 @@ export function CaptureActions({ count, blockedReason, saving, onSave, onChangeS
   return (
     <div
       data-testid="capture-actions"
-      className="flex shrink-0 flex-col gap-3 border-t border-border bg-background px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:flex-row md:flex-wrap md:items-center"
+      className="flex shrink-0 flex-col gap-3 border-t border-border bg-background px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom),var(--phone-home-indicator,0px))] md:flex-row md:flex-wrap md:items-center"
     >
       <div className="flex min-w-0 flex-col gap-2 md:flex-row md:items-center md:gap-3">
         <button

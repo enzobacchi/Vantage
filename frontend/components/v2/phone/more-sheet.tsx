@@ -135,7 +135,7 @@ export function MoreSheet({ activeId, children }: { activeId: string | null; chi
         </div>
         <SheetDescription className="sr-only">Other screens, settings and your account.</SheetDescription>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(16px,env(safe-area-inset-bottom))]">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[max(16px,env(safe-area-inset-bottom),var(--phone-home-indicator,0px))]">
           <nav aria-label="More screens">
             {groups.map((group, index) => (
               <React.Fragment key={group.map((item) => item.id).join("-")}>

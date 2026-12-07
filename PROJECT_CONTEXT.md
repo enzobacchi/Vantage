@@ -78,7 +78,7 @@ Code where a plausible-looking change causes silent data loss, cross-tenant leak
 #### Security headers and CSP
 
 - **Where**: `frontend/proxy.ts` (intended single source, full CSP), `frontend/next.config.mjs` (deliberately empty), `frontend/vercel.json` (edge headers).
-- **Why it bites**: Two CSP sources get intersected by the browser, silently breaking the richer allowlist — which is why `next.config.mjs` stays empty. `vercel.json` nonetheless sets overlapping headers and **currently contradicts** `proxy.ts`; see the Tier 1 checklist item.
+- **Why it bites**: Two CSP sources get intersected by the browser, silently breaking the richer allowlist — which is why `next.config.mjs` stays empty. `vercel.json` also sets Permissions-Policy and HSTS (they reach only the files the proxy skips: `_next/static`, images, favicon); the two must carry the same values, so change both together.
 - **Rules**: Add CSP changes in `proxy.ts` only. Do not casually edit the CSRF-exempt or billing-exempt path lists in `proxy.ts` — removing the Stripe prefix locks a lapsed customer out of paying you.
 
 ### Tier 2 — silent-wrongness zones: no crash, no test, just wrong numbers
@@ -98,7 +98,7 @@ Tick items as you complete them, in the same change set as the work. Add discove
 - [x] Two migrations shared the `20260705000000` timestamp — moot since 2026-11-25: all pre-baseline files moved to `supabase/migrations_archive/` and `supabase/migrations/` now starts from a production baseline.
 - [ ] Reconcile production's migration history with the baseline (`supabase migration repair`: mark the old versions reverted and the baseline applied). Records-only, but it is a production write — needs sign-off. Until then, never `supabase db push`.
 - [ ] **Overdue** (was due ~Jul 19): drop the `gift_*` legacy tables, the donations payment-type column, and the July backup table; then regenerate `frontend/types/database.ts` and re-append the tail block. Blocked by the merge above.
-- [ ] Fix the `proxy.ts` / `frontend/vercel.json` header conflict. `Permissions-Policy` has microphone and geolocation **exactly inverted** between the two, and the HSTS max-age disagrees. Voice entry and the donor map each depend on one of those. Make `proxy.ts` the source and have `vercel.json` agree or stop setting them.
+- [x] Fix the `proxy.ts` / `frontend/vercel.json` header conflict (2026-12-06, slice 14 stage 2a): both now send `camera=(), microphone=(self), geolocation=(self)` and `max-age=31536000; includeSubDomains`.
 - [ ] QuickBooks write-back sandbox end-to-end test (push, pull, no duplicate) before enabling the customer toggle. Keep write-back OFF during the Bloomerang history import — cron would push historical gifts into live books.
 - [ ] Email the API v1 beta tester that the API is live, with `docs/api-v1.md`.
 - [ ] Add archive banners to `frontend/PRODUCTION_READY.md` and `frontend/ENV_VERCEL.md` — both predate the current architecture and PRODUCTION_READY still tells you to run migrations from a `backend/` directory that no longer exists.
@@ -166,8 +166,8 @@ The rest was scoped against the design canvas on 2026-12-03 and split into slice
 - [x] Slice 13 — Connections screen, release 1 (2026-12-05; built locally behind `experience_v2`, not yet pushed or merged; the Integrations address in Settings becomes a page of its own for v2 organisations; no schema change. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/connections.md`)
 - [ ] Slice 13 — Connections release 2: own mail domain set-up on the Group email row
 - [ ] Slice 13 — Settings pages in v2 (release 3)
-- [x] Slice 14 — Sentence capture: one note becomes several touchpoints to review (built 2026-12-06 for v2 organisations only; no schema change; the review window opens from the capture bar and Cmd+K. A captured follow-up has no assignee yet: that waits for slice 16 Tasks. See `CLAUDE.md` → Experience v2 → v2 Capture and `design-system/vantage/pages/capture.md`)
-- [ ] Slice 14 — Voice capture (blocked on the Permissions-Policy conflict in 3.1)
+- [x] Slice 14 — Sentence capture: one note becomes several touchpoints to review (built 2026-12-06 for v2 organisations only; no schema change; the review window opens from the capture bar and Cmd+K. A captured follow-up has no assignee: Tasks has no owner on a task, and Enzo dropped it for now on 2026-12-06. See `CLAUDE.md` → Experience v2 → v2 Capture and `design-system/vantage/pages/capture.md`)
+- [ ] Slice 14 — Voice capture (unblocked: pages may ask for the microphone since stage 2a)
 - [ ] Slice 14 — Scout's chat window in v2 (Lora and the marigold dot; no gradient or sparkle)
 - [ ] Slice 15 — Phone layout: bottom bar, and the built screens at phone width
 - [x] Slice 16 — v2 Tasks screen: follow-ups about a person and to-dos about no one in one list (Overdue · Today · Coming up), one due rule shared with Home, a "to-dos are due too" line on Home (2026-12-06, PR #53). Migration `20261214000000_org_todos` (table `org_todos`, service role only) **applied to production by hand** on 2026-12-06 before merge, with no migration-history entry.

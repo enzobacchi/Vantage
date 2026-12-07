@@ -10,6 +10,7 @@ import { DonorsSkeleton } from "@/components/v2/donors/donors-skeleton"
 import { GivingSkeleton } from "@/components/v2/giving/giving-skeleton"
 import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
 import { ReportsSkeleton } from "@/components/v2/reports-v2/reports-skeleton"
+import { TasksSkeleton } from "@/components/v2/tasks/tasks-skeleton"
 import { SettingsView } from "@/components/views/settings-view"
 import { DashboardView } from "@/components/views/dashboard-view"
 import { DonationsView } from "@/components/views/donations-view"
@@ -79,6 +80,17 @@ function ReportsView() {
   return ui === "v2" ? <ReportsV2 /> : <SavedReportsView />
 }
 
+// The Experience v2 Tasks screen, loaded on demand in the same way.
+const TasksV2 = dynamic(() => import("@/components/v2/tasks/tasks-v2").then((m) => m.TasksV2), {
+  loading: () => <TasksSkeleton />,
+})
+
+/** Tasks: the v2 screen when the organisation's frame is v2, otherwise today's tasks view. */
+function TasksPage() {
+  const { ui } = useAppShell()
+  return ui === "v2" ? <TasksV2 /> : <TasksView />
+}
+
 const VIEWS = {
   dashboard: HomeView,
   "donor-crm": DonorsView,
@@ -86,7 +98,7 @@ const VIEWS = {
   "donor-map": MapView,
   "saved-reports": ReportsView,
   settings: SettingsView,
-  tasks: TasksView,
+  tasks: TasksPage,
 } as const
 
 type ViewKey = keyof typeof VIEWS

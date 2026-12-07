@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
+import { SAMPLE_ORG_NAME } from "./env"
 import { admin, assertLocalStack, ensureReviewDir, reviewShot, setFeature } from "./v2-helpers"
 
 /**
@@ -12,19 +13,17 @@ import { admin, assertLocalStack, ensureReviewDir, reviewShot, setFeature } from
  * "Added by me" pill, keyboard use, no sideways scroll at four widths, review
  * screenshots, and the v1 screen with the switch off.
  *
- * It runs in "Sample Outreach (Home)" (never "Sample Outreach (Local)"), inserts
+ * It runs in the sample organisation named by E2E_ORG_NAME ("Sample Outreach (Home)"
+ * for this slice, port 3110; never "Sample Outreach (Local)"), inserts
  * its own people and tasks, all text starting "Zz16 ", and removes them again
  * (and at the start, in case an earlier run died). `experience_v2` is switched
  * off at the end, as `global-setup` expects.
  *
- * Written before the screen was wired into `app/dashboard/page.tsx` and before
- * the coordinator's shared test preparation, so the address, the port (3110) and
- * the sign-in may need adapting. Assumed: the signed-in user (SEED_OWNER_EMAIL)
- * is a member of "Sample Outreach (Home)" and that organisation is the one the
- * session resolves to.
+ * The signed-in user is the organisation's own owner: `global-setup` signs them in
+ * and sets SEED_OWNER_EMAIL to their address.
  */
 
-const HOME_ORG = "Sample Outreach (Home)"
+const HOME_ORG = SAMPLE_ORG_NAME
 const OTHER_ORG = "Zz16 Other Organisation"
 const TEAMMATE_EMAIL = "zz16-teammate@example.test"
 const TASKS_URL = "/dashboard?view=tasks"
@@ -226,6 +225,12 @@ async function openTasks(page: Page, width = 1440) {
   await expect(screen(page)).toBeVisible()
   // The skeleton shares the screen's test id; the button shows only once the page has loaded.
   await expect(page.getByTestId("tasks-add")).toBeVisible()
+  // The sample organisation has more than 25 in some groups; open them so every test row is on the page.
+  const more = page.getByRole("button", { name: /^Show all \d+$/ })
+  for (let n = await more.count(); n > 0; n--) {
+    await more.first().click()
+    await expect(more).toHaveCount(n - 1)
+  }
 }
 
 const statusOf = async (id: string) =>
@@ -288,6 +293,38 @@ test("an overdue follow-up shows on Home and under Overdue on Tasks", async ({ p
   await expect(group(page, "overdue").getByTestId("task-row").filter({ hasText: NAMES.overdue })).toHaveCount(1)
 })
 
+test("Home says how many to-dos are due, never as a Needs you row, and See tasks opens Tasks", async ({ page }) => {
+  const { count } = await admin
+    .from("org_todos")
+    .select("id", { count: "exact", head: true })
+    .eq("org_id", orgId)
+    .is("done_at", null)
+    .lte("due_on", dayFromToday(0))
+  const due = count ?? 0
+  expect(due).toBeGreaterThanOrEqual(1)
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/dashboard")
+  await expect(page.getByTestId("home-headline")).toBeVisible()
+  const line = page.getByTestId("home-todos-due")
+  await expect(line).toContainText(due === 1 ? "1 to-do is due too." : `${due} to-dos are due too.`)
+  await expect(page.getByTestId("need-row").filter({ hasText: T.todayTodo })).toHaveCount(0)
+
+  await line.getByRole("button", { name: "See tasks" }).click()
+  await expect(page).toHaveURL(/view=tasks/)
+  await expect(page.getByTestId("tasks-add")).toBeVisible()
+
+  // With nothing due, the line is gone.
+  await admin.from("org_todos").update({ done_at: new Date().toISOString() }).eq("id", ids.todayTodo)
+  try {
+    await page.goto("/dashboard")
+    await expect(page.getByTestId("home-headline")).toBeVisible()
+    if (due === 1) await expect(page.getByTestId("home-todos-due")).toHaveCount(0)
+  } finally {
+    await admin.from("org_todos").update({ done_at: null }).eq("id", ids.todayTodo)
+  }
+})
+
 test("mark done confirms in place, and Undo brings the row back", async ({ page }) => {
   await openTasks(page)
   const row = rowOf(page, T.today)
@@ -296,6 +333,8 @@ test("mark done confirms in place, and Undo brings the row back", async ({ page 
   const resolved = page.getByTestId("task-resolved").filter({ hasText: T.today })
   await expect(resolved).toContainText("Done.")
   await expect(resolved.getByTestId("task-undo")).toBeVisible()
+  // Mark done is gone, so focus moves to Undo (a keyboard user can still undo in time).
+  await expect(resolved.getByTestId("task-undo")).toBeFocused()
   expect(await statusOf(ids.today)).toBe("completed")
 
   await resolved.getByTestId("task-undo").click()
@@ -489,13 +528,13 @@ test("no sideways scroll at 375, 768, 1024 and 1440", async ({ page }) => {
   }
 })
 
-test("review screenshots in light and dark at 375 and 1440", async ({ page }) => {
+test("review screenshots in light and dark at 375, 768, 1024 and 1440", async ({ page }) => {
   test.setTimeout(120_000)
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     // Registered after beforeEach's "light", so it wins on the next load.
     await page.addInitScript((theme) => window.localStorage.setItem("theme", theme), scheme)
-    for (const width of [375, 1440]) {
+    for (const width of [375, 768, 1024, 1440]) {
       await openTasks(page, width)
       await expect(rowOf(page, T.next)).toBeVisible()
       await page.waitForLoadState("networkidle")

@@ -70,3 +70,7 @@ A quiet `--surface` panel between the greeting and the columns, shown until the 
 Left out: the v1 email and template steps (until Mailings covers them), and remembering "Hide" across devices.
 
 Rules and every sentence: `frontend/lib/home/setup.ts`. Panel: `frontend/components/v2/home/setup-checklist.tsx`. Test: `frontend/e2e/home-setup-v2.e2e.ts`.
+
+## To-dos due (from Tasks)
+
+To-dos about no one in particular live on Tasks (`pages/tasks.md`). Home stays about people: a to-do is never a Needs you row and never counts in the headline. When any are due today or earlier, one quiet line sits under Needs you: "1 to-do is due too." / "3 to-dos are due too." with a See tasks text button. Nothing shows when none are due or the count cannot be read. Follow-ups use the same due rule as Tasks (`frontend/lib/tasks/due.ts`).

@@ -2,6 +2,7 @@ import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { listReadyToAsk } from "@/lib/meter/service"
 import type { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
+import { dueDay } from "@/lib/tasks/due"
 
 import {
   buildSlippingInputs,
@@ -31,7 +32,6 @@ import {
   addDays,
   addMonths,
   groupTouchpointsByPerson,
-  localDate,
   startOfLocalDayUtc,
   weekStart,
   type TouchpointRow,
@@ -178,14 +178,21 @@ async function loadTasks(admin: Admin, orgId: string, today: string, timeZone: s
         .range(from, to) as unknown as PageResult<Row>
   )
 
-  return rows.map((r) => ({
-    taskId: r.id,
-    donorId: r.donor_id,
-    name: nameOf(r.donors?.display_name),
-    dueDate: localDate(r.date, timeZone),
-    // The Tasks screen's title: the subject, else the content.
-    text: r.subject?.trim() || r.content?.trim() || null,
-  }))
+  // The due day comes from the one rule Tasks uses too (`lib/tasks/due.ts`).
+  return rows.flatMap((r) => {
+    const day = dueDay(r.date, timeZone)
+    if (day === null) return []
+    return [
+      {
+        taskId: r.id,
+        donorId: r.donor_id,
+        name: nameOf(r.donors?.display_name),
+        dueDate: day,
+        // The Tasks screen's title: the subject, else the content.
+        text: r.subject?.trim() || r.content?.trim() || null,
+      },
+    ]
+  })
 }
 
 async function loadThanks(admin: Admin, orgId: string, today: string): Promise<ThanksCandidate[]> {

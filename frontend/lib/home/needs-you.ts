@@ -1,3 +1,5 @@
+import { isDue } from "@/lib/tasks/due"
+
 import {
   NEED_REASON_ORDER,
   type MeterReading,
@@ -183,7 +185,7 @@ export function buildNeedsYou(input: NeedsYouInput): NeedsYou {
     .filter((c) => c.capacity > 0 && c.fill >= c.capacity)
     .sort((a, b) => b.capacity - a.capacity || b.fill - a.fill || byName(a, b))
   const tasks = input.tasks
-    .filter((c) => c.dueDate <= today)
+    .filter((c) => isDue(c.dueDate, today))
     .sort((a, b) => (a.dueDate < b.dueDate ? 1 : a.dueDate > b.dueDate ? -1 : 0) || byName(a, b))
   const thanks = input.thanks
     .filter(qualifiesForThanks)

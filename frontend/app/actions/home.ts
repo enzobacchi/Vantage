@@ -19,6 +19,7 @@ import { getOrgFeatures } from "@/lib/org-features"
 import { loadGivingPacing, type GivingPacing } from "@/lib/pacing/service"
 import { canManageQuickBooks } from "@/lib/quickbooks/connect-permission"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { countTodosDue } from "@/lib/tasks/service"
 
 /**
  * Experience v2 Home. The organisation and user always come from the session.
@@ -43,6 +44,11 @@ export interface HomeV2Data {
   giving: Section<GivingPacing> | null
   /** For "Getting set up" and the empty-state wording; null when it could not be read. */
   setup: HomeSetup | null
+  /**
+   * Open to-dos (not about a person) due today or earlier. Never a Needs you row and never
+   * in the headline; Home shows one line for them. 0 when it could not be read.
+   */
+  todosDue: number
 }
 
 export interface HomeSetup {
@@ -86,7 +92,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
   const { orgId } = org
 
   // allSettled never rejects, so one failing section cannot take down the others.
-  const [[firstName, needsYou, touchpoints, gifts, setup], givingSettled] = await Promise.all([
+  const [[firstName, needsYou, touchpoints, gifts, setup, todosDue], givingSettled] = await Promise.all([
     Promise.allSettled([
       loadFirstName(admin, org.userId),
       loadNeedsYou(admin, orgId, { today, timeZone, meterEnabled: features.touchpoint_meter }),
@@ -99,12 +105,14 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
       ),
       loadRecentGifts(admin, orgId, { today }),
       loadSetupState(admin, orgId, org.userId),
+      countTodosDue(admin, orgId, today),
     ]),
     features.giving_pacing ? Promise.allSettled([loadGivingPacing(admin, orgId)]) : Promise.resolve(null),
   ])
 
   if (firstName.status === "rejected") console.error("[home-v2] firstName failed", firstName.reason)
   if (setup.status === "rejected") console.error("[home-v2] setup failed", setup.reason)
+  if (todosDue.status === "rejected") console.error("[home-v2] todosDue failed", todosDue.reason)
 
   return {
     ok: true,
@@ -130,6 +138,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
               canConnectQuickBooks: canManageQuickBooks(setup.value.role),
             }
           : null,
+      todosDue: todosDue.status === "fulfilled" ? todosDue.value : 0,
     },
   }
 }

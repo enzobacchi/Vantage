@@ -1,7 +1,18 @@
 "use client"
 
+import "./globals.css"
+
 import { useEffect } from "react"
-import { Button } from "@/components/ui/button"
+
+import {
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  SignedOutShell,
+  SignedOutTitle,
+  TEXT_LINK,
+} from "@/components/v2/signed-out/signed-out-shell"
+
+import { jakarta, lora } from "./fonts"
 
 export default function GlobalError({
   error,
@@ -15,25 +26,26 @@ export default function GlobalError({
   }, [error])
 
   return (
-    <html>
-      <body className="flex min-h-screen flex-col items-center justify-center bg-white dark:bg-zinc-950 px-4">
-        <div className="text-center">
-          <h1 className="text-4xl font-bold tracking-tight text-zinc-950 dark:text-white">
-            Something went wrong
-          </h1>
-          <p className="mt-3 text-base text-zinc-500 dark:text-zinc-400 max-w-md mx-auto">
-            An unexpected error occurred. Our team has been notified.
-          </p>
-          <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
-            <Button onClick={reset}>Try again</Button>
-            <Button variant="outline" onClick={() => (window.location.href = "/dashboard")}>
-              Return to Dashboard
-            </Button>
+    <html lang="en" data-ui="v2" className={`${jakarta.variable} ${lora.variable}`}>
+      <body className="font-sans antialiased">
+        <SignedOutShell>
+          <SignedOutTitle title="Something went wrong">
+            It&apos;s on our side, not yours. Try again; if it keeps happening,{" "}
+            <a href="mailto:support@vantagedonorai.com" className={TEXT_LINK}>
+              write to us
+            </a>
+            .
+          </SignedOutTitle>
+          <div className="flex flex-col gap-3">
+            <button type="button" onClick={reset} className={PRIMARY_BUTTON}>
+              Try again
+            </button>
+            <a href="/dashboard" className={SECONDARY_BUTTON}>
+              Go to Vantage
+            </a>
           </div>
-          {error.digest && (
-            <p className="mt-4 text-xs text-zinc-400 dark:text-zinc-500">Error ID: {error.digest}</p>
-          )}
-        </div>
+          {error.digest && <p className="mt-4 mb-0 text-center text-sm leading-5 text-ink-2">Reference: {error.digest}</p>}
+        </SignedOutShell>
       </body>
     </html>
   )

@@ -1,9 +1,10 @@
 import { Suspense } from "react"
+import { SignedOutSkeleton } from "@/components/v2/signed-out/signed-out-shell"
 import { SignupForm } from "@/components/signup-form"
 
 export default function SignupPage() {
   return (
-    <Suspense fallback={<div className="h-10 animate-pulse rounded-md bg-muted" />}>
+    <Suspense fallback={<SignedOutSkeleton />}>
       <SignupForm />
     </Suspense>
   )

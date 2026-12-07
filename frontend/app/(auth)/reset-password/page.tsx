@@ -1,17 +1,18 @@
 "use client"
 
-import { Suspense, useEffect, useState } from "react"
+import { Suspense, useEffect, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
-import { Button } from "@/components/ui/button"
+import { newPasswordProblem } from "@/lib/signed-out/messages"
+import { FormMessage } from "@/components/v2/signed-out/form-message"
+import { PasswordField } from "@/components/v2/signed-out/password-field"
 import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+  PRIMARY_BUTTON,
+  SignedOutSkeleton,
+  SignedOutTitle,
+  TEXT_LINK,
+} from "@/components/v2/signed-out/signed-out-shell"
 
 function ResetPasswordForm() {
   const router = useRouter()
@@ -20,6 +21,9 @@ function ResetPasswordForm() {
   const [confirmPassword, setConfirmPassword] = useState("")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<{ field: "password" | "confirm-password"; text: string } | null>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
+  const confirmPasswordRef = useRef<HTMLInputElement>(null)
   const [linkExpired, setLinkExpired] = useState(false)
 
   // Create client once on mount so it processes the #access_token hash fragment
@@ -54,12 +58,11 @@ function ResetPasswordForm() {
     e.preventDefault()
     setError(null)
 
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.")
-      return
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.")
+    setProblem(null)
+    const found = newPasswordProblem(password, confirmPassword)
+    if (found) {
+      setProblem(found)
+      ;(found.field === "password" ? passwordRef : confirmPasswordRef).current?.focus()
       return
     }
 
@@ -87,20 +90,14 @@ function ResetPasswordForm() {
 
   if (linkExpired) {
     return (
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col items-center gap-2 text-center">
-          <h1 className="text-2xl font-bold">Link expired</h1>
-          <p className="text-sm text-balance text-muted-foreground">
-            This password reset link has expired or has already been used.
-            Please request a new one.
-          </p>
-        </div>
-        <Button asChild className="w-full">
-          <Link href="/forgot-password">Request new reset link</Link>
-        </Button>
-        <p className="text-center text-sm text-muted-foreground">
-          <Link href="/login" className="underline underline-offset-4 hover:text-foreground">
-            Back to login
+      <div className="flex flex-col gap-4">
+        <SignedOutTitle title="This link has expired">Reset links work once and for a short time.</SignedOutTitle>
+        <Link href="/forgot-password" className={PRIMARY_BUTTON}>
+          Send a new link
+        </Link>
+        <p className="m-0 text-center text-sm leading-5">
+          <Link href="/login" className={TEXT_LINK}>
+            Back to sign in
           </Link>
         </p>
       </div>
@@ -108,55 +105,34 @@ function ResetPasswordForm() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <form onSubmit={handleSubmit}>
-        <FieldGroup>
-          <div className="flex flex-col items-center gap-1 text-center">
-            <h1 className="text-2xl font-bold">Set a new password</h1>
-            <p className="text-sm text-balance text-muted-foreground">
-              Enter your new password below
-            </p>
-          </div>
-          <Field>
-            <FieldLabel htmlFor="password">New Password</FieldLabel>
-            <Input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              autoComplete="new-password"
-            />
-            <FieldDescription>
-              Must be at least 8 characters long.
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="confirm-password">
-              Confirm New Password
-            </FieldLabel>
-            <Input
-              id="confirm-password"
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-              minLength={8}
-              autoComplete="new-password"
-            />
-          </Field>
-          {error && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
-          <Field>
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Updating…" : "Update password"}
-            </Button>
-          </Field>
-        </FieldGroup>
+    <div className="flex flex-col">
+      <SignedOutTitle title="Set a new password" />
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <PasswordField
+          id="password"
+          label="New password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          help="At least 8 characters."
+          error={problem?.field === "password" ? problem.text : null}
+          required
+          inputRef={passwordRef}
+        />
+        <PasswordField
+          id="confirm-password"
+          label="Confirm new password"
+          value={confirmPassword}
+          onChange={setConfirmPassword}
+          autoComplete="new-password"
+          error={problem?.field === "confirm-password" ? problem.text : null}
+          required
+          inputRef={confirmPasswordRef}
+        />
+        {error && <FormMessage tone="error">{error}</FormMessage>}
+        <button type="submit" className={PRIMARY_BUTTON} disabled={loading}>
+          {loading ? "Saving…" : "Save password"}
+        </button>
       </form>
     </div>
   )
@@ -164,7 +140,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <Suspense fallback={<div className="h-10 animate-pulse rounded-md bg-muted" />}>
+    <Suspense fallback={<SignedOutSkeleton />}>
       <ResetPasswordForm />
     </Suspense>
   )

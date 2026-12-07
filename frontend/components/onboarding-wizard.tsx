@@ -21,6 +21,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useChatOverlay } from "@/components/chat/chat-provider"
+import { useAppShell } from "@/components/app-shell"
+import { ScoutDot } from "@/components/v2/scout-dot"
 import { toast } from "sonner"
 
 type PlanSummary = {
@@ -52,10 +54,11 @@ export function OnboardingWizard({
 }) {
   const router = useRouter()
   const { openWithMessage } = useChatOverlay()
+  const { ui } = useAppShell()
   const [step, setStep] = useState(0)
   const [completing, setCompleting] = useState(false)
 
-  const steps = useMemo(() => buildSteps(planSummary), [planSummary])
+  const steps = useMemo(() => buildSteps(planSummary, ui), [planSummary, ui])
   const isLast = step === steps.length - 1
   const current = steps[step]
   const Icon = current.icon
@@ -97,9 +100,15 @@ export function OnboardingWizard({
       >
         <DialogHeader>
           <div className="flex items-center gap-3">
-            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-ai-start to-ai-end">
-              <Icon className="size-5 text-on-ai" strokeWidth={1.5} />
-            </div>
+            {current.id === "explore" && ui === "v2" ? (
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-indigo-soft">
+                <ScoutDot size={12} />
+              </div>
+            ) : (
+              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-ai-start to-ai-end">
+                <Icon className="size-5 text-on-ai" strokeWidth={1.5} />
+              </div>
+            )}
             <DialogTitle>{current.title}</DialogTitle>
           </div>
         </DialogHeader>
@@ -190,7 +199,7 @@ type OnboardingStep = {
   action?: { label: string; href: string }
 }
 
-function buildSteps(planSummary?: PlanSummary): OnboardingStep[] {
+function buildSteps(planSummary: PlanSummary | undefined, ui: "v1" | "v2"): OnboardingStep[] {
   return [
     {
       id: "welcome",
@@ -290,7 +299,7 @@ function buildSteps(planSummary?: PlanSummary): OnboardingStep[] {
     },
     {
       id: "explore",
-      title: "Try the AI",
+      title: ui === "v2" ? "Ask Scout" : "Try the AI",
       icon: Sparkles,
       render: ({ onSeedPrompt }) => (
         <div className="space-y-4">

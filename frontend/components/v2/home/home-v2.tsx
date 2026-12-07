@@ -8,7 +8,7 @@ import { useNav } from "@/components/nav-context"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
 import { GivingCard } from "@/components/v2/home/giving-card"
 import { HomeGreeting } from "@/components/v2/home/home-greeting"
-import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
+import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
 import { NeedsYouList } from "@/components/v2/home/needs-you-list"
 import { RecentGiftsCard } from "@/components/v2/home/recent-gifts-card"
@@ -194,19 +194,34 @@ export function HomeV2() {
       )}
       <div className="flex flex-wrap items-start gap-10">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-10">
-          <NeedsYouList
-            needsYou={needsYou}
-            resolved={resolved}
-            quickLog={{ enabled: quickLogOn, open: quickLog.open }}
-            onResolve={onResolve}
-            onUndo={onUndo}
-            onHold={onHold}
-            onUndoFailed={onUndoFailed}
-            onStale={refresh}
-            announcement={announcement}
-            onRetry={refresh}
-            hasPeople={hasPeople}
-          />
+          <div className="flex flex-col gap-2">
+            <NeedsYouList
+              needsYou={needsYou}
+              resolved={resolved}
+              quickLog={{ enabled: quickLogOn, open: quickLog.open }}
+              onResolve={onResolve}
+              onUndo={onUndo}
+              onHold={onHold}
+              onUndoFailed={onUndoFailed}
+              onStale={refresh}
+              announcement={announcement}
+              onRetry={refresh}
+              hasPeople={hasPeople}
+            />
+            {data.todosDue > 0 && (
+              <p
+                data-testid="home-todos-due"
+                className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-[15px] text-ink-2"
+              >
+                <span>
+                  {data.todosDue === 1 ? "1 to-do is due too." : `${data.todosDue} to-dos are due too.`}
+                </span>
+                <button type="button" onClick={() => setActiveView("tasks")} className={BTN_TEXT}>
+                  See tasks
+                </button>
+              </p>
+            )}
+          </div>
           <WeekPanels panels={data.touchpoints.ok ? data.touchpoints.data : null} onRetry={refresh} />
         </div>
         <div className="flex min-w-0 flex-[1_1_340px] flex-col gap-6">

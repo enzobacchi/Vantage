@@ -170,7 +170,7 @@ The rest was scoped against the design canvas on 2026-12-03 and split into slice
 - [ ] Slice 14 — Voice capture (blocked on the Permissions-Policy conflict in 3.1)
 - [ ] Slice 14 — Scout's chat window in v2 (Lora and the marigold dot; no gradient or sparkle)
 - [ ] Slice 15 — Phone layout: bottom bar, and the built screens at phone width
-- [ ] Slice 16 — v2 Tasks screen
+- [x] Slice 16 — v2 Tasks screen: follow-ups about a person and to-dos about no one in one list (Overdue · Today · Coming up), one due rule shared with Home, a "to-dos are due too" line on Home (2026-12-06, PR #53). Migration `20261214000000_org_todos` (table `org_todos`, service role only) **applied to production by hand** on 2026-12-06 before merge, with no migration-history entry.
 - [x] Slice 17 — Choose who has a meter: per organisation "everyone" (default) or "only people we switch on", a switch on the v2 profile, a bulk Meter action on the v2 donors list, the window on Major gifts (2026-12-06, PR #49). Migration `20261215000000_meter_choice` was applied to production by hand on 2026-12-06, with no migration-history entry; every organisation's fills were checked unchanged. SALT was set to "only people we switch on" the same day: 663 of 3,000 keep a meter, nearly all because of touchpoints from the 2026-12-01 history import, so Eric may want to switch many off. See `CLAUDE.md` → Touchpoint meter and `design-system/vantage/pages/meter-toggle.md`
 
 Not started, in this order:

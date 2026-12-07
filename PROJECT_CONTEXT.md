@@ -59,7 +59,7 @@ Code where a plausible-looking change causes silent data loss, cross-tenant leak
 
 #### PII to LLM boundary
 
-- **Where**: `frontend/lib/pii-redaction.ts` (insights path, untested), `frontend/lib/chat/` redactors (tested), and the donor insights route.
+- **Where**: `frontend/lib/pii-redaction.ts` (insights path, untested), `frontend/lib/chat/` redactors (tested), the donor insights route, and `frontend/lib/capture/` (v2 Capture's own name spotting before its model call, tested).
 - **Why it bites**: The insights route applies whole-payload redaction **on top of** per-field redaction. That is not duplication — it catches donor columns added later that nobody remembered to redact. `app/privacy/page.tsx` and `app/terms/page.tsx` promise users that PII is redacted before it reaches AI providers, so this is a legal commitment, not a nicety.
 - **Rules**: Never send un-redacted donor data to any model. Never delete the whole-payload layer as redundant. Re-hydrate only on the way back out.
 
@@ -166,7 +166,7 @@ The rest was scoped against the design canvas on 2026-12-03 and split into slice
 - [x] Slice 13 — Connections screen, release 1 (2026-12-05; built locally behind `experience_v2`, not yet pushed or merged; the Integrations address in Settings becomes a page of its own for v2 organisations; no schema change. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/connections.md`)
 - [ ] Slice 13 — Connections release 2: own mail domain set-up on the Group email row
 - [ ] Slice 13 — Settings pages in v2 (release 3)
-- [ ] Slice 14 — Sentence capture: one note becomes several touchpoints to review
+- [x] Slice 14 — Sentence capture: one note becomes several touchpoints to review (built 2026-12-06 for v2 organisations only; no schema change; the review window opens from the capture bar and Cmd+K. A captured follow-up has no assignee yet: that waits for slice 16 Tasks. See `CLAUDE.md` → Experience v2 → v2 Capture and `design-system/vantage/pages/capture.md`)
 - [ ] Slice 14 — Voice capture (blocked on the Permissions-Policy conflict in 3.1)
 - [ ] Slice 14 — Scout's chat window in v2 (Lora and the marigold dot; no gradient or sparkle)
 - [ ] Slice 15 — Phone layout: bottom bar, and the built screens at phone width

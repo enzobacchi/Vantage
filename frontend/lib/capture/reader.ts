@@ -56,16 +56,22 @@ function isLocalSupabase(): boolean {
 }
 
 /**
- * The fixed reader only when every one holds: not a production build, not on
- * Vercel, the database is the local stack, and the request asked for it.
- * Anything else reads with the model.
+ * Local browser tests only, when every one holds: not a production build, not
+ * on Vercel, the database is the local stack, and the request asked for it.
+ * The one rule for Capture's test stand-ins (the reader and the transcriber).
  */
-export function pickReader(opts: { testHeader: string | null }): { reader: Reader; fixed: boolean } {
-  const fixed =
+export function allowsTestStandIn(testHeader: string | null): boolean {
+  return (
     process.env.NODE_ENV !== "production" &&
     !process.env.VERCEL &&
     isLocalSupabase() &&
-    opts.testHeader === FIXED_READER_VALUE
+    testHeader === FIXED_READER_VALUE
+  )
+}
+
+/** The fixed reader under `allowsTestStandIn`; anything else reads with the model. */
+export function pickReader(opts: { testHeader: string | null }): { reader: Reader; fixed: boolean } {
+  const fixed = allowsTestStandIn(opts.testHeader)
   return fixed ? { reader: fixedReader(), fixed: true } : { reader: modelReader(), fixed: false }
 }
 

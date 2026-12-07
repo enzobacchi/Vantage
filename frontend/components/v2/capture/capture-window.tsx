@@ -27,11 +27,15 @@ import type {
   MeterBefore,
 } from "@/lib/capture/types"
 import { localDate } from "@/lib/home/week"
+import { appendTranscript } from "@/lib/capture/voice"
 
 import { CaptureActions } from "./capture-actions"
 import { CaptureCard, cardNames } from "./capture-card"
 import { CaptureNote } from "./capture-note"
 import { CaptureSkeleton } from "./capture-skeleton"
+import { useVoiceNote } from "./use-voice-note"
+import { VoiceControl } from "./voice-control"
+import { useVoiceAvailable } from "./voice-support"
 
 type Phase = "idle" | "reading" | "read" | "saving" | "saved" | "discarded"
 type ReadError = null | "unreadable" | "unavailable" | "rate_limited" | "disabled"
@@ -64,8 +68,11 @@ const UNAVAILABLE = "This isn't available right now."
 export interface CaptureWindowProps {
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** Text to put in the note when the window is opened from the search window; `read` reads it at once. */
-  seed: { text: string; read: boolean; nonce: number } | null
+  /**
+   * Text to put in the note when the window is opened from the search window; `read` reads it at once,
+   * `listen` starts the microphone (the capture bar's mic).
+   */
+  seed: { text: string; read: boolean; listen?: boolean; nonce: number } | null
   onOpenQuickLog?: () => void
   onAskScout?: (text: string) => void
   onSaved?: () => void
@@ -123,6 +130,28 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
   const latest = React.useRef({ note, phase, draft, saves })
   React.useEffect(() => {
     latest.current = { note, phase, draft, saves }
+  })
+
+  // ── Voice ────────────────────────────────────────────────────────────────
+
+  const voiceOn = useVoiceAvailable()
+  const voice = useVoiceNote((words) => {
+    // Not onNoteChange: that settles the voice status, and "Check the words, then Read it." must stay.
+    applyNote(appendTranscript(latest.current.note, words))
+    // The cursor goes to the end of the words, ready to check them.
+    requestAnimationFrame(() => {
+      const el = noteRef.current
+      if (!el) return
+      el.focus()
+      el.setSelectionRange(el.value.length, el.value.length)
+    })
+  })
+  const voicePhase = voice.phase.name
+  const voiceBusy = voicePhase === "starting" || voicePhase === "listening" || voicePhase === "writing"
+  const listening = voicePhase === "starting" || voicePhase === "listening"
+  const voiceRef = React.useRef(voice)
+  React.useEffect(() => {
+    voiceRef.current = voice
   })
 
   const today = localDate(new Date(), browserTimeZone())
@@ -239,7 +268,8 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
   )
 
   function readNote() {
-    if (phase === "reading" || phase === "saving") return
+    if (phase === "reading" || phase === "saving" || voiceBusy) return
+    voice.settle()
     void read(note)
   }
 
@@ -249,6 +279,8 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
     seenNonce.current = seed.nonce
     const now = latest.current
     const nothingToLose = (now.note.trim() === "" && !now.draft) || now.phase === "saved" || now.phase === "discarded"
+    // The microphone always starts; spoken words are added after whatever is in the note.
+    if (seed.listen) void Promise.resolve().then(() => voiceRef.current.start())
     if (!nothingToLose) return
     void Promise.resolve().then(() => {
       readSeq.current += 1
@@ -279,7 +311,13 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
 
   // ── Editing the cards ────────────────────────────────────────────────────
 
+  /** Typed: the voice status ("Check the words…", an error) has done its job. */
   function onNoteChange(value: string) {
+    applyNote(value)
+    voiceRef.current.settle()
+  }
+
+  function applyNote(value: string) {
     setNote(value)
     setNotice(null)
     if (draft && phase === "read") setStale(true)
@@ -514,6 +552,8 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
 
   function handleOpenChange(next: boolean) {
     if (!next) {
+      // The microphone goes off with the window; what was said still becomes words, waiting in the note.
+      voice.stop()
       // "Bring it back" lasts until the window closes.
       setDiscarded(null)
       if (phase === "discarded") setPhase("idle")
@@ -580,6 +620,14 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
           }
         }}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        onEscapeKeyDown={(e) => {
+          // Escape while listening stops listening first; a second Escape closes.
+          if (listening) {
+            e.preventDefault()
+            if (voicePhase === "listening") voice.stop()
+            else voice.cancel()
+          }
+        }}
         className="flex max-h-[90dvh] w-full max-w-none flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-none md:max-w-[min(720px,calc(100vw-2rem))] max-md:top-0 max-md:left-0 max-md:h-dvh max-md:max-h-dvh max-md:w-screen max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none max-md:border-0 max-md:pt-[env(safe-area-inset-top)] motion-reduce:data-[state=closed]:animate-none motion-reduce:data-[state=open]:animate-none"
       >
         <DialogHeader className="flex shrink-0 flex-row items-center justify-between gap-3 border-b border-border px-5 py-3 text-left">
@@ -600,6 +648,8 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
 
         <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain">
           <div className="flex min-w-0 flex-col gap-4 p-5">
+            {!inSavedPhase && voiceOn && <VoiceControl voice={voice} />}
+
             {!inSavedPhase && (
               <CaptureNote
                 value={note}
@@ -609,6 +659,8 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
                 hasCards={draft !== null && draft.cards.length > 0}
                 stale={stale}
                 textareaRef={noteRef}
+                voiceOn={voiceOn}
+                voiceBusy={voiceBusy}
               />
             )}
 

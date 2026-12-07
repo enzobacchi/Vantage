@@ -1,6 +1,7 @@
 "use client"
 
 import { CaptureBar } from "@/components/v2/capture-bar"
+import { HeaderActions } from "@/components/v2/frame-extras/header-actions"
 import { SidebarTrigger } from "@/components/ui/sidebar"
 
 /** Experience v2 top bar: the capture bar, centred; on a phone the menu button sits beside it. */
@@ -11,6 +12,7 @@ export function AppHeaderV2() {
       <div className="flex min-w-0 flex-1 justify-center">
         <CaptureBar />
       </div>
+      <HeaderActions />
     </header>
   )
 }

@@ -23,8 +23,12 @@ export const metadata: Metadata = {
   generator: "v0.app",
   manifest: "/manifest.json",
   icons: {
-    icon: { url: "/vantage-icon.png", type: "image/png" },
-    apple: "/vantage-icon.png",
+    icon: [
+      { url: "/favicon.ico", sizes: "48x48" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-32.png", type: "image/png", sizes: "32x32" },
+    ],
+    apple: { url: "/apple-icon.png", sizes: "180x180" },
   },
 };
 

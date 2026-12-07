@@ -18,6 +18,7 @@ import { PeopleGroup } from "@/components/v2/major-gifts/people-group"
 import { PortfoliosPanel } from "@/components/v2/major-gifts/portfolios-panel"
 import { ReadyCards } from "@/components/v2/major-gifts/ready-cards"
 import { RulesDialog } from "@/components/v2/major-gifts/rules-dialog"
+import { PointsButton } from "@/components/v2/frame-extras/points-button"
 import { MeterChoiceDialog } from "@/components/v2/meter-toggle/meter-choice-dialog"
 import { ScoutLine } from "@/components/v2/scout-line"
 import { shouldOfferRecordAsk, summariseAsks } from "@/lib/major-gifts/asks"
@@ -378,6 +379,7 @@ export function MajorGiftsV2() {
               Who has a meter
             </button>
           )}
+          {meterOn && <PointsButton />}
           <button type="button" data-testid="mg-add-ask" onClick={() => setAskTarget({ mode: "add", donor: null })} className={BTN_SECONDARY}>
             <Plus aria-hidden="true" size={18} strokeWidth={1.75} />
             Add an ask

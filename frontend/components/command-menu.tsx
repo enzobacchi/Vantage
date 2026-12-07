@@ -15,6 +15,7 @@ import {
   Mail,
   Map,
   MapPin,
+  MessageCircle,
   MessageSquare,
   PenLine,
   Plus,
@@ -132,7 +133,7 @@ export function CommandMenu() {
   const router = useRouter()
   const { setActiveView, openDonor } = useNav()
   const { open: chatOpen, openWithMessage } = useChatOverlay()
-  const { ui } = useAppShell()
+  const { ui, openFeedback } = useAppShell()
   const v2 = ui === "v2"
   const quickLog = useQuickLog()
   const { open, setOpen, captureOpen, setCaptureOpen, captureSeed, openCapture } = useCommandMenu()
@@ -328,6 +329,10 @@ export function CommandMenu() {
                   Log a touchpoint
                 </CommandItem>
               )}
+              <CommandItem onSelect={() => run(openFeedback)}>
+                <MessageCircle className="mr-2 size-4" strokeWidth={1.75} />
+                Send feedback
+              </CommandItem>
             </CommandGroup>
             <CommandSeparator />
             <CommandGroup heading="Navigation">

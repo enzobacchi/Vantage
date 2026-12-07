@@ -147,6 +147,24 @@ describe("parseWhen: month and day", () => {
   })
 })
 
+describe("parseWhen: a bare month", () => {
+  it("is the 1st of the next such month", () => {
+    expect(f("in January")).toBe("2027-01-01")
+    expect(f("January")).toBe("2027-01-01")
+    expect(f("early March")).toBe("2027-03-01")
+    expect(f("next may")).toBe("2027-05-01")
+    expect(f("in Jan.")).toBe("2027-01-01")
+    expect(f("in May", "2026-02-10")).toBe("2026-05-01")
+  })
+  it("means next year for the current month, whose 1st has passed, and today on the 1st itself", () => {
+    expect(f("in December")).toBe("2027-12-01")
+    expect(f("in December", "2026-12-01")).toBe("2026-12-01")
+  })
+  it("is not read for when something happened", () => {
+    expect(p("in January")).toBeNull()
+  })
+})
+
 describe("parseWhen: anything else", () => {
   it("is null", () => {
     for (const t of ["", "soon", "at some point", "when she is back", "sometime in spring", "the other day"]) {

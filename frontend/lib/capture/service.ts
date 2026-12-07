@@ -37,21 +37,32 @@ export class CaptureCardError extends Error {}
 
 // ── Reads ───────────────────────────────────────────────────────────────────
 
-/** Everyone in the organisation with a name, for the name index. */
+/** Everyone in the organisation with a name, for the name index: every name field, so each can be hidden. */
 export async function loadIndexPeople(admin: Admin, orgId: string): Promise<IndexPerson[]> {
-  const rows = await fetchAllRows<{ id: string; display_name: string | null }>(
+  type Row = {
+    id: string
+    display_name: string | null
+    first_name: string | null
+    last_name: string | null
+    household_greeting: string | null
+  }
+  const rows = await fetchAllRows<Row>(
     (from, to) =>
       admin
         .from("donors")
-        .select("id, display_name")
+        .select("id, display_name, first_name, last_name, household_greeting")
         .eq("org_id", orgId)
         .order("id")
-        .range(from, to) as unknown as PageResult<{ id: string; display_name: string | null }>
+        .range(from, to) as unknown as PageResult<Row>
   )
   const out: IndexPerson[] = []
   for (const r of rows) {
-    if (!r.display_name || !r.display_name.trim()) continue
-    out.push({ id: r.id, displayName: r.display_name })
+    const first = r.first_name?.trim() ?? ""
+    const last = r.last_name?.trim() ?? ""
+    const otherNames = [first, last, first && last ? `${first} ${last}` : "", r.household_greeting?.trim() ?? ""].filter(Boolean)
+    const displayName = r.display_name?.trim() ?? ""
+    if (!displayName && otherNames.length === 0) continue
+    out.push({ id: r.id, displayName: displayName || otherNames[otherNames.length - 1], otherNames })
   }
   return out
 }
@@ -282,6 +293,7 @@ async function rollBack(admin: Admin, orgId: string, donorId: string, interactio
  * be saved; anything already written for it is taken back first.
  */
 export async function writeCard(admin: Admin, ctx: WriteContext, card: SaveCard): Promise<CardWritten> {
+  if (card.planOnly) return writePlan(admin, ctx, card)
   const kind = quickLogKinds(ctx.kinds).find((k) => k.key === card.kindKey)
   if (!kind) throw new CaptureCardError("That kind of touchpoint is not available.")
   if (card.followUp && !ctx.kinds.some((k) => k.key === "task")) {
@@ -353,6 +365,38 @@ export async function writeCard(admin: Admin, ctx: WriteContext, card: SaveCard)
   }
 }
 
+/** A plan-only card: its follow-up task and nothing else (no touchpoint, points, note or check-in). */
+async function writePlan(admin: Admin, ctx: WriteContext, card: SaveCard): Promise<CardWritten> {
+  if (!card.followUp) throw new CaptureCardError("Add a follow-up date to this plan.")
+  if (!ctx.kinds.some((k) => k.key === "task")) {
+    throw new CaptureCardError("Follow-ups are switched off for your organisation.")
+  }
+  const task = await logTouchpoint(admin, {
+    orgId: ctx.orgId,
+    userId: ctx.userId,
+    donorId: card.personId,
+    kind: "task",
+    status: "pending",
+    subject: card.followUp.what,
+    content: "",
+    date: followUpTimestamp(card.followUp.date),
+    kinds: ctx.kinds,
+  })
+  if (!task.ok) {
+    console.error(`${LOG} plan follow-up failed`, task.reason)
+    throw new CaptureCardError("Couldn't save this one.")
+  }
+  ctx.writtenTaskIds.add(task.interaction.id)
+  return {
+    key: card.key,
+    touchpointId: null,
+    touchpointCreatedAt: task.interaction.created_at,
+    noteId: null,
+    followUpId: task.interaction.id,
+    checkInId: null,
+  }
+}
+
 // ── Undo ────────────────────────────────────────────────────────────────────
 
 export type UndoOutcome = { ok: true } | { ok: false; reason: "too_late" | "not_yours" | "not_found" }
@@ -389,7 +433,7 @@ export async function undoWritten(
   type InteractionRow = { id: string; donor_id: string; created_by: string | null; created_at: string; type: string; status: string | null }
   type NoteRow = { id: string; donor_id: string; created_at: string }
 
-  const interactionIds = written.flatMap((w) => (w.followUpId ? [w.touchpointId, w.followUpId] : [w.touchpointId]))
+  const interactionIds = written.flatMap((w) => [w.touchpointId, w.followUpId].filter((id): id is string => id !== null))
   const noteIds = written.flatMap((w) => (w.noteId ? [w.noteId] : []))
   const checkInIds = written.flatMap((w) => (w.checkInId ? [w.checkInId] : []))
 
@@ -408,7 +452,8 @@ export async function undoWritten(
 
   // Wrong author outranks age: someone else's touchpoint is never "too late", it is not yours.
   // A follow-up, note or check-in that an earlier, interrupted Undo already took back is skipped; the
-  // touchpoints are removed last, so while they remain every check below still applies.
+  // touchpoints are removed last, so while they remain every check below still applies. A plan-only
+  // card has no touchpoint: its follow-up is checked the same way (yours, within ten minutes).
   const followUpIdSet = new Set(written.flatMap((w) => (w.followUpId ? [w.followUpId] : [])))
   let tooLate = false
   for (const id of interactionIds) {
@@ -419,6 +464,11 @@ export async function undoWritten(
     if (!canUndoTouchpoint({ createdBy: row.created_by, createdAt: row.created_at }, ctx.userId, now)) tooLate = true
   }
   for (const w of written) {
+    if (w.touchpointId === null) {
+      const task = w.followUpId ? byId.get(w.followUpId) : undefined
+      if (task && task.type !== "task") return { ok: false, reason: "not_found" }
+      continue
+    }
     const tp = byId.get(w.touchpointId)
     if (!tp || tp.type === "task") return { ok: false, reason: "not_found" }
     if (w.followUpId) {
@@ -444,7 +494,8 @@ export async function undoWritten(
     if (!w.noteId) continue
     const note = noteById.get(w.noteId)
     if (!note) continue
-    const tp = byId.get(w.touchpointId) as InteractionRow
+    const tp = w.touchpointId ? byId.get(w.touchpointId) : undefined
+    if (!tp) return { ok: false, reason: "not_found" }
     // A note carries its touchpoint's exact stamp; anything else is not this save's note.
     if (note.donor_id !== tp.donor_id || !sameInstant(note.created_at, tp.created_at)) {
       return { ok: false, reason: "not_yours" }
@@ -467,8 +518,8 @@ export async function undoWritten(
   for (const w of written) {
     if (!w.checkInId) continue
     const row = checkInById.get(w.checkInId)
-    const tp = byId.get(w.touchpointId) as InteractionRow
-    if (!row || row.donor_id !== tp.donor_id) return { ok: false, reason: "not_found" }
+    const tp = w.touchpointId ? byId.get(w.touchpointId) : undefined
+    if (!row || !tp || row.donor_id !== tp.donor_id) return { ok: false, reason: "not_found" }
     // Already pending: put back by an earlier attempt (the update below only touches completed ones).
   }
 
@@ -494,8 +545,8 @@ export async function undoWritten(
     const { error } = await admin.from("interactions").delete().eq("org_id", ctx.orgId).in("id", followUpIds)
     if (error) throw new Error(error.message)
   }
-  const touchpointIds = written.map((w) => w.touchpointId)
-  {
+  const touchpointIds = written.flatMap((w) => (w.touchpointId ? [w.touchpointId] : []))
+  if (touchpointIds.length > 0) {
     const { error } = await admin.from("interactions").delete().eq("org_id", ctx.orgId).in("id", touchpointIds)
     if (error) throw new Error(error.message)
   }

@@ -147,6 +147,11 @@ export function parseWhen(phrase: string, today: string, direction: "future" | "
   m = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?$/.exec(s)
   if (m) return withYear(today, Number(m[1]), Number(m[2]), m[3], direction)
 
+  // A bare month for later ("in January", "early March", "next May"): the 1st of the next such month.
+  // The 1st of the current month has passed, so the current month's name means next year's.
+  m = new RegExp(`^(?:in )?(?:early |the start of |the beginning of )?(?:next )?${MONTH_RE}\\.?$`).exec(s)
+  if (m) return direction === "future" ? monthDay(today, MONTH_INDEX[m[1]], 1, "future") : null
+
   return null
 }
 

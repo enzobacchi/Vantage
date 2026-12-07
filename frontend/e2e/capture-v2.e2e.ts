@@ -394,7 +394,7 @@ test("a three-touchpoint note becomes three cards with the right kinds, in the o
   await expect(second).toContainText(CHECK_IN_SUBJECT)
   // Vanessa's one coffee fills her meter.
   await expect(first.getByTestId("card-meter")).toContainText("Ready to ask")
-  await expect(first.getByTestId("card-meter")).toContainText(`now ${vanessaCapacity} of ${vanessaCapacity}`)
+  await expect(first.getByTestId("card-meter")).toContainText(`of ${vanessaCapacity}, now full`)
   // One filled button: Save.
   await expect(saveButton(page)).toHaveText("Save all three")
   await expect(win(page).getByTestId("capture-read")).toHaveText("Read it again")
@@ -605,6 +605,37 @@ test("Undo puts the cards back as they were and removes exactly what was saved, 
   expect((await interactionsOf(idOf("carl"))).map((r) => r.id).sort()).toEqual(baseline.carl)
   expect((await notesOf(idOf("vanessa"))).length).toBe(baseline.vanessaNotes)
   expect((await interactionsOf(idOf("carl"))).find((r) => r.subject === CHECK_IN_SUBJECT)?.status).toBe("pending")
+})
+
+test("a note that is only a plan saves just its follow-up, offers no check-in, and Undo takes it back", async ({ page }) => {
+  await readNote(page, `Plan to call ${CARL} tomorrow.`)
+  await expect(cards(page)).toHaveCount(1)
+  const plan = cards(page).first()
+  await expect(line(page)).toHaveText(/I heard a plan for later\. It's ready to save\./)
+  await expect(plan.getByTestId("card-plan")).toHaveText("Plan for later · nothing logged")
+  await expect(plan.getByTestId("card-kind")).toHaveCount(0)
+  await expect(plan.getByTestId("card-meter")).toHaveCount(0)
+  await expect(plan.getByTestId("card-remember")).toHaveCount(0)
+  // Carl has a check-in due, but a plan is not a contact, so it is not offered.
+  await expect(plan.getByRole("checkbox")).toHaveCount(0)
+  await expect(plan.getByTestId("card-follow-up-text")).toContainText("Call on")
+
+  const baseline = (await interactionsOf(idOf("carl"))).map((r) => r.id).sort()
+  const notesBefore = (await notesOf(idOf("carl"))).length
+  const checkInBefore = (await interactionsOf(idOf("carl"))).find((r) => r.subject === CHECK_IN_SUBJECT)?.status
+
+  await saveButton(page).click()
+  await expect(win(page).getByTestId("capture-saved")).toContainText("Saved. A check-in is set for")
+  const added = (await interactionsOf(idOf("carl"))).filter((r) => !baseline.includes(r.id))
+  expect(added).toHaveLength(1)
+  expect(added[0]).toMatchObject({ type: "task", status: "pending", subject: "Call", created_by: ownerId })
+  expect(sameInstant(added[0].date, followUpTimestamp(TOMORROW))).toBe(true)
+  expect((await notesOf(idOf("carl"))).length).toBe(notesBefore)
+  expect((await interactionsOf(idOf("carl"))).find((r) => r.subject === CHECK_IN_SUBJECT)?.status).toBe(checkInBefore)
+
+  await win(page).getByTestId("capture-undo").click()
+  await expect(win(page).getByTestId("capture-notice")).toHaveText("Undone. Nothing from this note is saved.")
+  expect((await interactionsOf(idOf("carl"))).map((r) => r.id).sort()).toEqual(baseline)
 })
 
 /* ───────── 8. Discard ───────── */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { cantFindLine, moreMatchesLine, giftAmountIn, heardSummary, numberWord, saveBlockedReason, saveButtonLabel, savedSentence } from "./scout"
+import { cantFindLine, meterLine, moreMatchesLine, giftAmountIn, heardSummary, numberWord, saveBlockedReason, saveButtonLabel, savedSentence } from "./scout"
 import type { CaptureCard } from "./types"
 
 function card(key: string, status: "matched" | "choose" | "missing", typed = "Ruth"): CaptureCard {
@@ -12,6 +12,7 @@ function card(key: string, status: "matched" | "choose" | "missing", typed = "Ru
         : status === "choose"
           ? { status, typed, candidateIds: ["a", "b"], matchCount: 2 }
           : { status, typed },
+    planOnly: false,
     kindKey: "coffee",
     happenedOn: "2026-12-06",
     words: "w",
@@ -135,5 +136,41 @@ describe("moreMatchesLine", () => {
   })
   it("is null when everyone is shown", () => {
     expect(moreMatchesLine("Ruth", 2, 2)).toBeNull()
+  })
+})
+
+describe("meterLine", () => {
+  it("counts up while the meter is not full", () => {
+    expect(meterLine({ before: 40, after: 70, capacity: 100 })).toBe("was 40, now 70 of 100")
+  })
+  it("says full instead of a number past the capacity", () => {
+    expect(meterLine({ before: 80, after: 110, capacity: 100 })).toBe("was 80 of 100, now full")
+    expect(meterLine({ before: 80, after: 100, capacity: 100 })).toBe("was 80 of 100, now full")
+  })
+  it("says already full when it was full before this touchpoint", () => {
+    expect(meterLine({ before: 100, after: 150, capacity: 100 })).toBe("already full")
+  })
+})
+
+describe("plans in Scout's lines", () => {
+  const plan = (key: string, followUp: CaptureCard["followUp"] = { what: "Call", date: "2026-12-07" }): CaptureCard => ({
+    ...card(key, "matched"),
+    planOnly: true,
+    followUp,
+  })
+  it("counts plans apart from touchpoints", () => {
+    const line = (cards: CaptureCard[]) => heardSummary({ cards, heardNothing: false, giftMentioned: false, tooMany: false })
+    expect(line([plan("c1")])).toBe("I heard a plan for later. It's ready to save.")
+    expect(line([card("c1", "matched"), plan("c2")])).toBe("I heard one touchpoint and a plan for later. Both are ready to save.")
+    expect(line([card("c1", "matched"), plan("c2"), plan("c3")])).toBe("I heard one touchpoint and two plans for later. All three are ready to save.")
+  })
+  it("blocks Save while a plan has no follow-up", () => {
+    expect(saveBlockedReason([plan("c1", null)], {})).toBe("Add a follow-up date to the plan, or remove it.")
+    expect(saveBlockedReason([plan("c1", null), plan("c2", null)], {})).toBe("Add a follow-up date to each plan, or remove it.")
+    expect(saveBlockedReason([plan("c1")], {})).toBeNull()
+  })
+  it("says what was saved when only plans were saved", () => {
+    expect(savedSentence({ count: 0, readyNames: [], followUpDates: ["2026-12-07"], checkInDone: false })).toBe("Saved. A check-in is set for December 7.")
+    expect(savedSentence({ count: 1, readyNames: [], followUpDates: ["2026-12-07"], checkInDone: false })).toBe("Saved one touchpoint. A check-in is set for December 7.")
   })
 })

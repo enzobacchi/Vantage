@@ -144,7 +144,12 @@ export async function readCaptureV2(input: { text: string; timeZone?: string }):
     const kinds = await loadTouchpointKinds(admin, orgId)
     const offered = quickLogKinds(kinds)
     const system = buildSystemPrompt(offered.map((k) => ({ key: k.key, label: k.label })))
-    const prompt = buildUserPrompt({ redactedNote: redacted, today, weekday: weekdayName(today) })
+    const prompt = buildUserPrompt({
+      redactedNote: redacted,
+      today,
+      weekday: weekdayName(today),
+      maybeWords: placeholders.filter((p) => p.maybeWord).map((p) => p.token),
+    })
 
 
     let answered = false

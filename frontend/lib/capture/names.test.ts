@@ -99,15 +99,45 @@ describe("spotNames: couples, families, organisations", () => {
   })
 })
 
+describe("spotNames: every name field", () => {
+  it("finds a person by first name, last name or household greeting as well as the display name", () => {
+    const index = buildNameIndex([
+      { id: "a", displayName: "Smith, Timothy", otherNames: ["Tim", "Smith-Okoro", "Tim Smith-Okoro", "Timothy and Erin"] },
+    ])
+    const ids = (text: string) => [...new Set(spotNames(text, index).flatMap((h) => h.personIds))]
+    expect(ids("Lunch with Tim")).toEqual(["a"])
+    expect(ids("Saw the Smith-Okoros")).toEqual(["a"])
+    expect(ids("Called Erin about the gala")).toEqual(["a"])
+    expect(ids("Coffee with Timothy Smith")).toEqual(["a"])
+  })
+})
+
 describe("spotNames: ordinary-word names", () => {
-  it("matches only capitalised and not at a sentence start", () => {
-    expect(spot("Coffee with Will", "Will Turner")[0].ids).toEqual(["p1"])
-    expect(spot("will call dan tomorrow", "Will Turner")).toEqual([])
-    expect(spot("Will call Dan tomorrow", "Will Turner")).toEqual([])
-    expect(spot("Great visit. Will came by", "Will Turner")).toEqual([])
-    expect(spot("Great visit.\nWill came by", "Will Turner")).toEqual([])
-    expect(spot("\"Will\" is next", "Will Turner")).toEqual([])
-    expect(spot("coffee with will", "Will Turner")).toEqual([])
+  it("is a sure name only when capitalised mid-sentence", () => {
+    const index = buildNameIndex(people("Will Turner"))
+    const hits = (text: string) => spotNames(text, index).map((h) => ({ typed: h.typed, maybeWord: h.maybeWord }))
+    expect(hits("Coffee with Will")).toEqual([{ typed: "Will", maybeWord: false }])
+    // Capitalised at a sentence start: hidden, marked as maybe an ordinary word.
+    expect(hits("Will call Dan tomorrow")).toEqual([{ typed: "Will", maybeWord: true }])
+    expect(hits("Great visit. Will came by")).toEqual([{ typed: "Will", maybeWord: true }])
+    expect(hits("Great visit.\nWill came by")).toEqual([{ typed: "Will", maybeWord: true }])
+    expect(hits("\"Will\" is next")).toEqual([{ typed: "Will", maybeWord: true }])
+    // Lower case after a person word or a title, or before 's: hidden, maybe a word.
+    expect(hits("coffee with will")).toEqual([{ typed: "will", maybeWord: true }])
+    expect(hits("lunch with mr. will")).toEqual([{ typed: "will", maybeWord: true }])
+    expect(hits("will's wife called")).toEqual([{ typed: "will", maybeWord: true }])
+    // Lower case anywhere else is the ordinary word and is left alone.
+    expect(hits("will call dan tomorrow")).toEqual([])
+  })
+
+  it("hides a month that is also a name as maybe a word when it reads as a date", () => {
+    const index = buildNameIndex(people("May Okafor"))
+    const hits = (text: string) => spotNames(text, index).map((h) => ({ typed: h.typed, maybeWord: h.maybeWord }))
+    expect(hits("Follow up in May")).toEqual([{ typed: "May", maybeWord: true }])
+    expect(hits("Lunch on May 3")).toEqual([{ typed: "May", maybeWord: true }])
+    expect(hits("follow up in may")).toEqual([])
+    expect(hits("Coffee with May")).toEqual([{ typed: "May", maybeWord: false }])
+    expect(hits("they will visit, with luck")).toEqual([])
   })
 
   it("still matches the whole phrase at a sentence start", () => {
@@ -122,6 +152,7 @@ describe("spotNames: ordinary-word names", () => {
   it("matches ordinary-word last names written with a capital", () => {
     expect(spot("Called Mrs. Hope today", "Joan Hope")[0].ids).toEqual(["p1"])
     expect(spot("we hope it goes well", "Joan Hope")).toEqual([])
+    expect(spot("we met with hope", "Joan Hope")[0].ids).toEqual(["p1"])
   })
 })
 

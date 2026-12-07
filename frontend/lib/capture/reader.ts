@@ -85,6 +85,8 @@ const KIND_WORDS: [RegExp, string][] = [
 ]
 
 const FOLLOW_UP_WORDS = /\b(?:follow up|call back|check in)\b/i
+/** A sentence that is only a plan ("Plan to call [PERSON_1] tomorrow"). */
+const PLAN_START = /^(?:plan to|planning to|going to|need to)\s+(\w+)/i
 const NUMBER = "(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
 const FOLLOW_UP_WHEN = new RegExp(
   `\\b(?:in ${NUMBER} (?:weeks?|days?)|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b`,
@@ -135,6 +137,21 @@ export function fixedReader(): Reader {
         if (!stranger) continue
         people = [stranger]
       }
+      const plan = PLAN_START.exec(sentence)
+      const planWhen = plan ? FOLLOW_UP_WHEN.exec(sentence) : null
+      if (plan && planWhen) {
+        const verb = plan[1].charAt(0).toUpperCase() + plan[1].slice(1).toLowerCase()
+        touchpoints.push({
+          people,
+          kind: "note",
+          happened: { phrase: null, date: null },
+          words: sentence,
+          remember: null,
+          planOnly: true,
+          followUp: { what: verb, phrase: planWhen[0], date: null },
+        })
+        continue
+      }
       const kind = KIND_WORDS.find(([re]) => re.test(sentence))?.[1] ?? "note"
       touchpoints.push({
         people,
@@ -142,6 +159,7 @@ export function fixedReader(): Reader {
         happened: { phrase: null, date: null },
         words: sentence,
         remember: rememberIn(sentence),
+        planOnly: false,
         followUp: followUpIn(sentence),
       })
     }

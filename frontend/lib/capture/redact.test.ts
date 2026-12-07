@@ -140,12 +140,28 @@ describe("name boundary: no donor name word reaches the model input", () => {
     })
   })
 
-  it("accepts the known gap: an ordinary-word name in lower case or at a sentence start is not hidden", () => {
-    const text = "will came by. Hope is nice. coffee with grace"
-    const { redacted } = redactNote(text, index)
-    expect(redacted).toBe(text)
-    // These words are ordinary English and are skipped by the check by design.
-    expect(readerInputContainsNames(redacted, people)).toEqual([])
+  it("hides an ordinary-word name wherever it could be a name, and marks it as maybe a word", () => {
+    const { redacted, placeholders } = redactNote("Will came by. Hope is nice. coffee with will", index)
+    expect(redacted).toBe("[PERSON_1] came by. [PERSON_2] is nice. coffee with [PERSON_1]")
+    expect(placeholders.map((p) => p.maybeWord)).toEqual([true, true])
+  })
+
+  it("leaves an ordinary word alone where it cannot be a name", () => {
+    const text = "we will hope for grace and a good day"
+    expect(redactNote(text, index).redacted).toBe(text)
+  })
+
+  it("is a sure name throughout once one use is clearly a name", () => {
+    const { redacted, placeholders } = redactNote("Will called. Lunch with Will tomorrow.", index)
+    expect(redacted).toBe("[PERSON_1] called. Lunch with [PERSON_1] tomorrow.")
+    expect(placeholders[0].maybeWord).toBeUndefined()
+  })
+
+  it("hides every name field, not only the display name", () => {
+    const withOthers: IndexPerson[] = [{ id: "x", displayName: "Okonkwo, Adaeze", otherNames: ["Ada", "Okonkwo", "Ada Okonkwo", "Ada and Chidi"] }]
+    const { redacted } = redactNote("Coffee with Ada, then Chidi joined.", buildNameIndex(withOthers))
+    expect(redacted).toBe("Coffee with [PERSON_1], then [PERSON_2] joined.")
+    expect(readerInputContainsNames(redacted, withOthers)).toEqual([])
   })
 
   it("still hides an ordinary-word name written with a capital mid-sentence", () => {

@@ -66,8 +66,9 @@ export const ORGANISATION_WORDS: ReadonlySet<string> = new Set([
 
 /**
  * First or last names that are also ordinary English words. On their own they
- * match a person only when written with a capital letter and not at the start
- * of a sentence ("Coffee with Will", not "will call Dan").
+ * are hidden only where they could be a name: capitalised anywhere, or lower
+ * case after a person word or before "'s" ("Coffee with Will", "coffee with
+ * will"; not "we will call Dan"). See `commonWordUse` in names.ts.
  */
 export const COMMON_WORD_NAMES: ReadonlySet<string> = new Set([
   "will", "may", "june", "april", "august", "march", "grace", "hope", "faith", "joy", "mark", "bill",

@@ -1,7 +1,7 @@
 /**
  * One-off check of Capture's reader against the real model (slice 14).
  *
- * Ten sample notes about made-up people go through the same path as the app:
+ * Sample notes about made-up people go through the same path as the app:
  * names are swapped for placeholders, the model reads the placeholdered note,
  * and the answer is resolved into cards. Prints what the model was sent and the
  * cards, and fails if any made-up name reached the model.
@@ -37,6 +37,7 @@ const PEOPLE: IndexPerson[] = [
   { id: "p-church", displayName: "First Baptist Church of Franklin" },
   { id: "p-will", displayName: "Will Turner" },
   { id: "p-family", displayName: "The Lindqvist Family" },
+  { id: "p-grace", displayName: "Day, Grace", otherNames: ["Grace", "Day", "Grace Day", "Grace and Tom"] },
 ]
 
 const NOTES = [
@@ -50,6 +51,7 @@ const NOTES = [
   "Sent a handwritten note to Ruth Baker and Ruth Miller.",
   "Nothing much today, just admin and reports.",
   "Had dinner with Vanessa Hart and José. Vanessa asked about the matching gift. Remind me to send the brochure Friday. vanessa.hart@example.com, 615-555-0142",
+  "coffee with grace, good day overall. Tom says they will pledge $1,000 in March.",
 ]
 
 async function main() {
@@ -67,7 +69,12 @@ async function main() {
   let leaks = 0
   for (const note of NOTES) {
     const { redacted, placeholders } = redactNote(note, index)
-    const prompt = buildUserPrompt({ redactedNote: redacted, today: TODAY, weekday: WEEKDAY })
+    const prompt = buildUserPrompt({
+      redactedNote: redacted,
+      today: TODAY,
+      weekday: WEEKDAY,
+      maybeWords: placeholders.filter((p) => p.maybeWord).map((p) => p.token),
+    })
     const leaked = readerInputContainsNames(system + "\n" + prompt, PEOPLE)
     if (leaked.length) leaks++
 
@@ -97,6 +104,7 @@ async function main() {
     console.log("SENT   ", redacted)
     if (leaked.length) console.log("LEAKED ", leaked.join(", "))
     console.log(`MODEL   ${Date.now() - started}ms`, JSON.stringify(result.object))
+    console.log(`GIFT    ${result.object.giftMentioned ? "mentioned" : "no"}`)
     for (const c of cards) {
       const who =
         c.person.status === "matched"
@@ -105,7 +113,7 @@ async function main() {
             ? `choose: ${c.person.candidateIds.map((id) => people[id]?.name).join(" / ")}`
             : `missing: ${c.person.typed}`
       console.log(
-        `CARD    ${who} · ${c.kindKey} · ${c.happenedOn} · “${c.words}”` +
+        `${c.planOnly ? "PLAN   " : "CARD   "} ${who}${c.planOnly ? "" : ` · ${c.kindKey} · ${c.happenedOn}`} · “${c.words}”` +
           (c.remember ? ` · remember: ${c.remember}` : "") +
           (c.followUp ? ` · follow-up: ${c.followUp.what} on ${c.followUp.date}` : "")
       )

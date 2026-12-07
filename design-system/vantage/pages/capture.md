@@ -13,7 +13,7 @@ It is a window over the page you are on, not a page of its own. You can capture 
 ## How it opens
 
 - From the capture window (the v2 search window, Cmd+K or the capture bar):
-  - With text typed, two rows: "Log this: “…”" and "Ask Scout: “…”". Enter takes the highlighted one. The question rule picks it: a sentence that ends with "?" or starts with a question word (who, what, when, where, which, why, how, show, list, find, is, are, did, does, do, can, should) goes to Ask Scout. Anything else goes to Log this.
+  - With text typed, two rows: "Log this: “…”" and "Ask Scout: “…”". Enter takes the highlighted one. The question rule picks it: text that ends with "?", or starts with a word that only starts a question or a request (who, what, where, which, why, how, whose, show, list, find, give me, tell me), goes to Ask Scout. Anything else goes to Log this. Words that often start a note (did, is, can, when, will, should) need the "?" to count as a question (decided by Enzo, 2026-12-06: "Did coffee with Ruth" is a note).
   - With nothing typed: "Tell Scout what happened", "Ask Scout" and "Log a touchpoint" (the quick log, unchanged, shown only when `quick_log` is on).
 - "Log this" opens the review window with your text in the note and reads it at once. "Tell Scout what happened" opens it empty, with the cursor in the note.
 
@@ -33,7 +33,7 @@ Width: 720px on a desktop (`max-width: min(720px, 100vw - 32px)`), with the list
 VH  Vanessa Hart · Franklin                         Remove
     [Coffee · +50 ▾]
     “Coffee with Vanessa, she's thinking about year-end”
-    Meter  ██████████  was 100, now 150 of 150 · Ready to ask
+    Meter  ██████████  was 120 of 150, now full · Ready to ask
     To remember   Dog is sick                       Change
     Follow-up     Call on December 19               Change · Remove
     [x] Mark today's check-in done
@@ -42,10 +42,11 @@ VH  Vanessa Hart · Franklin                         Remove
 - **Who**: initials avatar (`--indigo-soft`), the name (16/24 600) and the town in `--ink-2`. "Change" beside the name reopens the choice of person.
 - **Kind**: a chip that is a menu of the organisation's own active kinds (from `loadTouchpointKinds`), showing "Coffee · +50". With `touchpoint_meter` off it shows the kind only ("Coffee").
 - **Your words**: the part of your note this card is about, quoted in the sans (you wrote it), `--ink-2`. Never Lora.
-- **Meter**: `MeterPill` with "was 100, now 150 of 150". When the card fills the meter, the fill is marigold and a "Ready to ask" chip (`Chip`, marigold-soft) follows. Two cards for one person show running totals: the second card starts where the first ended. Not shown when the meter is off or the person has no meter (an organisation where only chosen people have one).
+- **Meter**: `MeterPill` with "was 40, now 70 of 150" (`meterLine` in `lib/capture/scout.ts`). A meter can run past its capacity, so the words never say "150 of 100": "was 120 of 150, now full" when this card fills it, "already full" when it was full before. When the card fills the meter, the fill is marigold and a "Ready to ask" chip (`Chip`, marigold-soft) follows. Two cards for one person show running totals: the second card starts where the first ended. Not shown when the meter is off or the person has no meter (an organisation where only chosen people have one).
 - **To remember**: Scout's short detail ("Dog is sick"), editable in place (one line, at most 280 characters), and removable. It is saved to Things to remember. When there is none: "Nothing to remember" with "Add".
 - **Follow-up**: "Call on December 19" with Change (a date field plus a "what" field) and Remove. "None" when there is none. A date in the past is dropped and shows as None, with "That date had passed." the first time.
 - **Check-in**: shown only when the person has exactly one open follow-up due today or overdue: a ticked checkbox labelled "Mark today's check-in done (Call about the pledge, due today)". You can clear it.
+- **A plan for later** (decision 11b, 2026-12-06): a note that only says what will happen ("Will call Vanessa tomorrow about the pledge") is a card with the person, your words and the follow-up only. In place of the kind menu, a read-only neutral `Chip`, "Plan for later · nothing logged" (text, not colour, says what it is, and it is not a button). No points, meter, To remember or check-in: a plan is not a contact. Save writes only the follow-up task, so it shows in Coming up; Undo deletes that task. If its follow-up is removed, Save is off with "Add a follow-up date to the plan, or remove it."
 - **Remove**: a text button at the top right. The card leaves the list, and an inline "Card removed · Put it back" takes its place until the next read or save.
 
 ### Which person
@@ -64,7 +65,8 @@ Filled in by code from the cards, never written by the model. Lora with the dot.
 | All ready | "I heard one touchpoint. It's ready to save." · "I heard three touchpoints. All three are ready to save." |
 | Some need a choice | "I heard three touchpoints. One needs your eye." · "Two need your eye." |
 | Nothing heard | "I didn't hear a touchpoint in that." plus the button "Ask Scout instead" |
-| A gift mentioned | Added as a sentence: "Gifts are logged under Giving, so I left the $500 out." (without the amount if it can't be read) |
+| Plans | "I heard a plan for later." · "I heard two touchpoints and a plan for later." After saving only plans: "Saved. A check-in is set for December 7." |
+| A gift mentioned | Only when money was actually given or promised, not when a pledge or a matching gift is just talked about. Added as a sentence: "Gifts are logged under Giving, so I left the $500 out." (without the amount if it can't be read) |
 | Too many | "That's more than ten touchpoints. Try it in two goes." |
 
 Numbers are words up to ten ("three touchpoints"). People are named by first name, or by full name when two cards share a first name.

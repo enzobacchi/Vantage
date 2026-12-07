@@ -17,6 +17,7 @@ function card(over: Record<string, unknown> = {}) {
     remember: null,
     followUp: null,
     checkInId: null,
+    planOnly: false,
     ...over,
   }
 }
@@ -30,6 +31,11 @@ describe("parseSaveInput", () => {
     const parsed = parseSaveInput(raw, TODAY)
     expect(parsed?.cards[0].words).toBe("Coffee")
     expect(parsed?.timeZone).toBe("America/Chicago")
+  })
+
+  it("accepts a plan that carries only its follow-up", () => {
+    const parsed = parseSaveInput(input([card({ planOnly: true, followUp: { what: "Call", date: "2026-12-19" } })]), TODAY)
+    expect(parsed?.cards[0].planOnly).toBe(true)
   })
 
   it("accepts a follow-up, a remember and a check-in", () => {
@@ -57,6 +63,10 @@ describe("parseSaveInput", () => {
     ["empty words", input([card({ words: "   " })])],
     ["long words", input([card({ words: "w".repeat(2001) })])],
     ["empty remember", input([card({ remember: "" })])],
+    ["plan with no follow-up", input([card({ planOnly: true })])],
+    ["plan with a remember", input([card({ planOnly: true, remember: "Dog", followUp: { what: "Call", date: "2026-12-19" } })])],
+    ["plan with a check-in", input([card({ planOnly: true, checkInId: randomUUID(), followUp: { what: "Call", date: "2026-12-19" } })])],
+    ["no planOnly", input([card({ planOnly: undefined })])],
     ["long remember", input([card({ remember: "r".repeat(281) })])],
     ["empty follow-up what", input([card({ followUp: { what: "", date: "2026-12-19" } })])],
     ["long follow-up what", input([card({ followUp: { what: "w".repeat(201), date: "2026-12-19" } })])],
@@ -94,6 +104,8 @@ describe("parseUndoInput", () => {
   it("accepts what a save wrote", () => {
     const saveId = randomUUID()
     expect(parseUndoInput({ saveId, written: [written(), written({ key: "c2", noteId: randomUUID() })] })?.saveId).toBe(saveId)
+    const plan = written({ key: "c3", touchpointId: null, followUpId: randomUUID(), noteId: null, checkInId: null })
+    expect(parseUndoInput({ saveId, written: [plan] })?.written[0].touchpointId).toBeNull()
   })
   it.each([
     ["no saveId", { written: [written()] }],
@@ -103,6 +115,9 @@ describe("parseUndoInput", () => {
     ["bad stamp", { saveId: randomUUID(), written: [written({ touchpointCreatedAt: "yesterday" })] }],
     ["bad note id", { saveId: randomUUID(), written: [written({ noteId: "n" })] }],
     ["not an object", 7],
+    ["plan with no follow-up", { saveId: randomUUID(), written: [written({ touchpointId: null, followUpId: null })] }],
+    ["plan with a note", { saveId: randomUUID(), written: [written({ touchpointId: null, followUpId: randomUUID(), noteId: randomUUID() })] }],
+    ["plan with a check-in", { saveId: randomUUID(), written: [written({ touchpointId: null, followUpId: randomUUID(), checkInId: randomUUID() })] }],
   ])("refuses %s", (_name, raw) => {
     expect(parseUndoInput(raw)).toBeNull()
   })
@@ -112,6 +127,7 @@ describe("toSaveCards", () => {
   const base: CaptureCard = {
     key: "c1",
     person: { status: "matched", personId: "p1", typed: "Vanessa" },
+    planOnly: false,
     kindKey: "coffee",
     happenedOn: TODAY,
     words: "Coffee",
@@ -126,6 +142,7 @@ describe("toSaveCards", () => {
       {
         key: "c1",
         personId: "p1",
+        planOnly: false,
         kindKey: "coffee",
         happenedOn: TODAY,
         words: "Coffee",
@@ -135,6 +152,10 @@ describe("toSaveCards", () => {
       },
     ])
     expect(toSaveCards([{ ...base, checkInTicked: false }])?.[0].checkInId).toBeNull()
+  })
+  it("sends a plan with its follow-up only, never a remember or a check-in", () => {
+    const [plan] = toSaveCards([{ ...base, planOnly: true }]) ?? []
+    expect(plan).toMatchObject({ planOnly: true, remember: null, checkInId: null, followUp: { what: "Call", date: "2026-12-19" } })
   })
   it("is null when any card has no person yet", () => {
     expect(toSaveCards([base, { ...base, key: "c2", person: { status: "choose", typed: "Ruth", candidateIds: ["a"], matchCount: 1 } }])).toBeNull()

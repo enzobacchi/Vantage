@@ -38,6 +38,7 @@ function saveSchema(today: string) {
       })
       .nullable(),
     checkInId: z.string().uuid().nullable(),
+    planOnly: z.boolean(),
   })
   return z
     .object({
@@ -55,6 +56,10 @@ function saveSchema(today: string) {
           if (checkIns.has(c.checkInId)) ctx.addIssue({ code: "custom", message: "Check-in on two cards" })
           checkIns.add(c.checkInId)
         }
+        // A plan writes only its follow-up: it needs one, and carries nothing else to write.
+        if (c.planOnly && (!c.followUp || c.remember !== null || c.checkInId !== null)) {
+          ctx.addIssue({ code: "custom", message: "A plan saves only its follow-up" })
+        }
       }
     })
 }
@@ -70,7 +75,7 @@ const undoSchema = z.object({
     .array(
       z.object({
         key: z.string().regex(/^c\d{1,2}$/),
-        touchpointId: z.string().uuid(),
+        touchpointId: z.string().uuid().nullable(),
         touchpointCreatedAt: z.string().datetime({ offset: true }),
         noteId: z.string().uuid().nullable(),
         followUpId: z.string().uuid().nullable(),
@@ -78,7 +83,15 @@ const undoSchema = z.object({
       }),
     )
     .min(1)
-    .max(MAX_CARDS),
+    .max(MAX_CARDS)
+    .superRefine((written, ctx) => {
+      // A plan-only card wrote its follow-up and nothing else.
+      for (const w of written) {
+        if (w.touchpointId === null && (!w.followUpId || w.noteId !== null || w.checkInId !== null)) {
+          ctx.addIssue({ code: "custom", message: "A plan wrote only its follow-up" })
+        }
+      }
+    }),
 })
 
 export function parseUndoInput(raw: unknown): UndoInput | null {
@@ -94,12 +107,13 @@ export function toSaveCards(cards: CaptureCard[]): SaveCard[] | null {
     out.push({
       key: card.key,
       personId: card.person.personId,
+      planOnly: card.planOnly,
       kindKey: card.kindKey,
       happenedOn: card.happenedOn,
       words: card.words,
-      remember: card.remember,
+      remember: card.planOnly ? null : card.remember,
       followUp: card.followUp,
-      checkInId: card.checkInTicked && card.checkIn ? card.checkIn.interactionId : null,
+      checkInId: !card.planOnly && card.checkInTicked && card.checkIn ? card.checkIn.interactionId : null,
     })
   }
   return out

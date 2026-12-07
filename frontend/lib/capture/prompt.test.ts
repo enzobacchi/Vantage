@@ -85,3 +85,12 @@ describe("prompts", () => {
     expect(readerInputContainsNames(all, people)).toEqual([])
   })
 })
+
+describe("buildUserPrompt: maybe-words", () => {
+  it("lists placeholders that may be an everyday word, and nothing else", () => {
+    const user = buildUserPrompt({ redactedNote: "[PERSON_1] call Dan", today: "2026-12-06", weekday: "Sunday", maybeWords: ["[PERSON_1]", "not a token"] })
+    expect(user).toContain("May be an everyday word, not a person: [PERSON_1]")
+    expect(user).not.toContain("not a token")
+    expect(buildUserPrompt({ redactedNote: "x", today: "2026-12-06", weekday: "Sunday" })).not.toContain("everyday word")
+  })
+})

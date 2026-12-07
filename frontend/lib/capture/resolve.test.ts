@@ -37,6 +37,7 @@ function tp(over: Partial<ModelTouchpoint> = {}): ModelTouchpoint {
     happened: { phrase: null, date: null },
     words: "Coffee with [PERSON_1]",
     remember: null,
+    planOnly: false,
     followUp: null,
     ...over,
   }
@@ -167,6 +168,82 @@ describe("resolveCards: fields", () => {
   })
 })
 
+describe("resolveCards: a sentence of detail joins its contact", () => {
+  // What the real model answered on 2026-12-06 for the dinner note.
+  const note = "Had dinner with Vanessa Hart. Vanessa asked about the matching gift. Remind me to send the brochure Friday."
+  const dinner = tp({ people: ["[PERSON_1]"], kind: "coffee", words: "Had dinner with [PERSON_1]." })
+  const detail = tp({
+    people: ["[PERSON_2]"],
+    kind: "note",
+    words: "[PERSON_2] asked about the matching gift.",
+    followUp: { what: "Send the brochure", phrase: "Friday", date: null },
+  })
+
+  it("adds the detail's words and follow-up to the earlier touchpoint for the same person", () => {
+    const cards = run(note, [dinner, detail])
+    expect(cards).toHaveLength(1)
+    expect(cards[0].kindKey).toBe("coffee")
+    expect(cards[0].words).toBe("Had dinner with Vanessa Hart. Vanessa asked about the matching gift.")
+    expect(cards[0].followUp).toEqual({ what: "Send the brochure", date: "2026-12-11" })
+  })
+
+  it("keeps a note about someone not in an earlier touchpoint, and one with a time of its own", () => {
+    expect(run("Called Ruth. Vanessa asked about the gala.", [tp({ people: ["[PERSON_1]"], kind: "call" }), tp({ people: ["[PERSON_2]"], kind: "note" })])).toHaveLength(2)
+    const timed = tp({ people: ["[PERSON_2]"], kind: "note", happened: { phrase: "yesterday", date: null } })
+    expect(run(note, [dinner, timed])).toHaveLength(2)
+  })
+
+  it("never folds a plan, or into a plan", () => {
+    const plan = tp({ people: ["[PERSON_1]"], kind: "note", planOnly: true, followUp: { what: "Call", phrase: "tomorrow", date: null } })
+    expect(run("Will call Vanessa tomorrow. Vanessa asked about the gala.", [plan, tp({ people: ["[PERSON_2]"], kind: "note" })])).toHaveLength(2)
+  })
+})
+
+describe("resolveCards: plans", () => {
+  const due: DueCheckIn = { interactionId: "i1", subject: "Call about the pledge", dueDate: TODAY }
+  const planTp = tp({
+    planOnly: true,
+    kind: "note",
+    words: "Will call [PERSON_1] tomorrow about the pledge",
+    remember: "should be dropped",
+    followUp: { what: "Call about the pledge", phrase: "tomorrow", date: null },
+  })
+
+  it("makes a follow-up-only card: no detail, no check-in, the follow-up kept", () => {
+    const [card] = run("Will call Vanessa tomorrow about the pledge", [planTp], { v: [due] })
+    expect(card.planOnly).toBe(true)
+    expect(card.remember).toBeNull()
+    expect(card.checkIn).toBeNull()
+    expect(card.checkInTicked).toBe(false)
+    expect(card.followUp).toEqual({ what: "Call about the pledge", date: "2026-12-07" })
+  })
+
+  it("never offers a check-in on a plan, even when its person is chosen later", () => {
+    const [card] = run("Will call Vanessa tomorrow about the pledge", [planTp])
+    expect(choosePerson(card, "v", { v: [due] }).checkIn).toBeNull()
+  })
+
+  it("shows no meter for a plan", () => {
+    const [card] = run("Will call Vanessa tomorrow about the pledge", [planTp])
+    expect(cardMeters([card], { v: { fill: 10, capacity: 100 } }, () => 50)[card.key]).toBeNull()
+  })
+
+  it("reads a date phrase with a hidden name put back first (\"in May\" with a donor named May)", () => {
+    const people = [{ id: "m", displayName: "May Okafor" }]
+    const note = "Coffee with Vanessa. Follow up in May"
+    const { placeholders } = redactNote(note, buildNameIndex([...people, { id: "v", displayName: "Vanessa Hart" }]))
+    const may = placeholders.find((p) => p.typed === "May")?.token as string
+    const vanessa = placeholders.find((p) => p.typed === "Vanessa")?.token as string
+    const answer: ModelAnswer = {
+      heardNothing: false,
+      giftMentioned: false,
+      touchpoints: [tp({ people: [vanessa], followUp: { what: "Follow up", phrase: `in ${may}`, date: null } })],
+    }
+    const [card] = resolveCards({ answer, note, placeholders, people: PEOPLE, dueCheckIns: {}, kinds: KINDS, today: TODAY })
+    expect(card.followUp).toEqual({ what: "Follow up", date: "2027-05-01" })
+  })
+})
+
 describe("resolveCards: check-ins", () => {
   const due: DueCheckIn = { interactionId: "i1", subject: "Call about the pledge", dueDate: TODAY }
   it("ticks the single due check-in of a matched person", () => {
@@ -235,6 +312,7 @@ describe("cardMeters", () => {
   const card = (key: string, personId: string | null, kindKey = "coffee"): CaptureCard => ({
     key,
     person: personId ? { status: "matched", personId, typed: "x" } : { status: "missing", typed: "x" },
+    planOnly: false,
     kindKey,
     happenedOn: TODAY,
     words: "w",

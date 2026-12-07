@@ -113,16 +113,21 @@ function expectOrgScoped(queries: Query[]) {
 // ── Reads ───────────────────────────────────────────────────────────────────
 
 describe("loadIndexPeople", () => {
-  it("reads this organisation's donors and skips blank names", async () => {
+  it("reads every name field of this organisation's donors and skips people with no name at all", async () => {
     const { admin, queries } = fakeAdmin(() =>
       ok([
-        { id: "a", display_name: "Ruth Ames" },
-        { id: "b", display_name: "  " },
-        { id: "c", display_name: null },
+        { id: "a", display_name: "Ruth Ames", first_name: "Ruthie", last_name: "Ames-Cole", household_greeting: "Ruth and Ned" },
+        { id: "b", display_name: "  ", first_name: null, last_name: null, household_greeting: null },
+        { id: "c", display_name: null, first_name: "Olu", last_name: null, household_greeting: null },
+        { id: "d", display_name: null, first_name: null, last_name: null, household_greeting: " " },
       ]),
     )
-    expect(await loadIndexPeople(admin, ORG)).toEqual([{ id: "a", displayName: "Ruth Ames" }])
+    expect(await loadIndexPeople(admin, ORG)).toEqual([
+      { id: "a", displayName: "Ruth Ames", otherNames: ["Ruthie", "Ames-Cole", "Ruthie Ames-Cole", "Ruth and Ned"] },
+      { id: "c", displayName: "Olu", otherNames: ["Olu"] },
+    ])
     expect(queries[0].table).toBe("donors")
+    expect(String(queries[0].payload ?? queries[0].steps.find(([m]) => m === "select")?.[1][0])).toContain("household_greeting")
     expectOrgScoped(queries)
   })
 
@@ -204,6 +209,7 @@ function card(over: Partial<SaveCard> = {}): SaveCard {
   return {
     key: "c1",
     personId: DONOR,
+    planOnly: false,
     kindKey: "coffee",
     happenedOn: "2026-12-04",
     words: "Coffee with Ruth",
@@ -235,6 +241,28 @@ function writeDb(opts: { dueTasks?: { id: string }[]; noteFails?: boolean } = {}
 }
 
 describe("writeCard", () => {
+  it("writes only the follow-up task for a plan: no touchpoint, note or check-in", async () => {
+    const { admin, queries } = writeDb()
+    const written = await writeCard(
+      admin,
+      ctx,
+      card({ planOnly: true, remember: null, checkInId: null, followUp: { what: "Call about the pledge", date: "2026-12-07" } }),
+    )
+    expect(written).toEqual({ key: "c1", touchpointId: null, touchpointCreatedAt: CREATED, noteId: null, followUpId: TP, checkInId: null })
+    const changed = queries.filter((q) => q.op !== "select")
+    expect(changed).toHaveLength(1)
+    expect(changed[0].table).toBe("interactions")
+    expect(changed[0].payload).toMatchObject({ type: "task", status: "pending", subject: "Call about the pledge", date: "2026-12-07T12:00:00.000Z" })
+    expect(ctx.writtenTaskIds.has(TP)).toBe(true)
+    expectOrgScoped(queries)
+  })
+
+  it("refuses a plan with no follow-up", async () => {
+    const { admin, queries } = writeDb()
+    await expect(writeCard(admin, ctx, card({ planOnly: true, followUp: null }))).rejects.toThrow("Add a follow-up date")
+    expect(queries.filter((q) => q.op === "insert")).toHaveLength(0)
+  })
+
   it("writes the touchpoint, the note with the touchpoint's exact stamp, the follow-up and the check-in", async () => {
     const { admin, queries } = writeDb()
     const written = await writeCard(admin, ctx, card())
@@ -359,6 +387,22 @@ function undoDb(over: {
 const changes = (queries: Query[]) => queries.filter((q) => q.op === "delete" || q.op === "update")
 
 describe("undoWritten", () => {
+  const plan: CardWritten = { key: "c2", touchpointId: null, touchpointCreatedAt: CREATED, noteId: null, followUpId: TASK, checkInId: null }
+
+  it("takes back a plan's follow-up and nothing else", async () => {
+    const { admin, queries } = undoDb()
+    expect(await undoWritten(admin, { orgId: ORG, userId: USER }, [plan], NOW)).toEqual({ ok: true })
+    const done = changes(queries)
+    expect(done.map((q) => `${q.op} ${q.table}`)).toEqual(["delete interactions"])
+    expect(has(done[0], "in", "id", [TASK])).toBe(true)
+    expect(has(done[0], "eq", "org_id", ORG)).toBe(true)
+  })
+
+  it("refuses a plan's follow-up written by someone else, or more than ten minutes ago", async () => {
+    expect(await undoWritten(undoDb({ author: "someone-else" }).admin, { orgId: ORG, userId: USER }, [plan], NOW)).toEqual({ ok: false, reason: "not_yours" })
+    expect(await undoWritten(undoDb({ createdAt: "2026-12-06T09:00:00Z" }).admin, { orgId: ORG, userId: USER }, [plan], NOW)).toEqual({ ok: false, reason: "too_late" })
+  })
+
   it("takes back the note, follow-up, touchpoint and check-in, all scoped to the organisation", async () => {
     const { admin, queries } = undoDb()
     expect(await undoWritten(admin, { orgId: ORG, userId: USER }, [written], NOW)).toEqual({ ok: true })

@@ -17,6 +17,7 @@ import { BTN_TEXT } from "@/components/v2/home/home-utils"
 import { Chip } from "@/components/v2/chip"
 import { MeterPill } from "@/components/v2/meter-pill"
 import type { CardMeter } from "@/lib/capture/resolve"
+import { meterLine } from "@/lib/capture/scout"
 import {
   MAX_FOLLOW_UP_WHAT_CHARS,
   MAX_REMEMBER_CHARS,
@@ -127,7 +128,7 @@ export function CaptureCard({
   return (
     <div
       role="group"
-      aria-label={`Touchpoint ${position} of ${total}, ${label}`}
+      aria-label={`${card.planOnly ? "Plan" : "Touchpoint"} ${position} of ${total}, ${label}`}
       data-testid="capture-card"
       data-card-key={card.key}
       className="flex min-w-0 flex-col gap-4 p-5"
@@ -211,32 +212,38 @@ export function CaptureCard({
         </div>
       )}
 
-      <div>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              disabled={disabled}
-              data-testid="card-kind"
-              aria-label={`Kind: ${kindText}`}
-              className="inline-flex h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border-strong bg-background px-4 text-sm font-semibold text-ink transition-colors duration-150 ease-out hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
-            >
-              <span className="truncate">{kindText}</span>
-              <ChevronDown aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-72 min-w-48">
-            <DropdownMenuRadioGroup value={card.kindKey} onValueChange={(key) => onChange({ ...card, kindKey: key })}>
-              {kinds.map((k) => (
-                <DropdownMenuRadioItem key={k.key} value={k.key} className="min-h-11 text-base">
-                  {k.label}
-                  {showPoints ? ` · +${k.points}` : ""}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
+      {card.planOnly ? (
+        <div data-testid="card-plan">
+          <Chip variant="neutral">Plan for later · nothing logged</Chip>
+        </div>
+      ) : (
+        <div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                disabled={disabled}
+                data-testid="card-kind"
+                aria-label={`Kind: ${kindText}`}
+                className="inline-flex h-11 max-w-full cursor-pointer items-center gap-2 rounded-full border border-border-strong bg-background px-4 text-sm font-semibold text-ink transition-colors duration-150 ease-out hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+              >
+                <span className="truncate">{kindText}</span>
+                <ChevronDown aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.75} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-72 min-w-48">
+              <DropdownMenuRadioGroup value={card.kindKey} onValueChange={(key) => onChange({ ...card, kindKey: key })}>
+                {kinds.map((k) => (
+                  <DropdownMenuRadioItem key={k.key} value={k.key} className="min-h-11 text-base">
+                    {k.label}
+                    {showPoints ? ` · +${k.points}` : ""}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      )}
 
       <p className="m-0 text-base leading-6 break-words text-ink-2" data-testid="card-words">
         &ldquo;{card.words}&rdquo;
@@ -246,14 +253,16 @@ export function CaptureCard({
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid="card-meter">
           <MeterPill fill={meter.after} capacity={meter.capacity} />
           <span className="text-sm text-ink-2 tabular-nums">
-            was {Math.round(meter.before)}, now {Math.round(meter.after)} of {Math.round(meter.capacity)}
+            {meterLine(meter)}
           </span>
           {meter.filled && <Chip variant="ready">Ready to ask</Chip>}
         </div>
       )}
 
       <div className="flex flex-col">
-        <RememberRow value={card.remember} onChange={(remember) => onChange({ ...card, remember })} disabled={disabled} />
+        {!card.planOnly && (
+          <RememberRow value={card.remember} onChange={(remember) => onChange({ ...card, remember })} disabled={disabled} />
+        )}
         <FollowUpRow
           value={card.followUp}
           droppedPast={card.followUpDroppedPast}

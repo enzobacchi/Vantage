@@ -1,14 +1,16 @@
 /**
  * Does the capture window send this text to "Ask Scout" or to "Log this"?
- * A sentence that ends with "?" or starts with a question word is a question.
- * "will" is left out on purpose: "Will call Dan" is a note.
+ * Text that ends with "?" is a question. Without one, only a word that can only
+ * start a question or a request (who, what, show, give me...) makes it a question.
+ * Words that often start a note are left out on purpose: "Did coffee with Ruth",
+ * "Is giving in March", "Can't make Friday", "When I saw Dan", "Will call Sue".
+ * Both rows are always offered, so a question typed without "?" is one press away.
  */
 
 import { fold } from "./name-words"
 
 const FIRST_WORDS = new Set([
-  "who", "what", "when", "where", "which", "why", "how", "show", "list", "find",
-  "is", "are", "did", "does", "do", "can", "could", "should", "would", "whose",
+  "who", "what", "where", "which", "why", "how", "whose", "show", "list", "find",
 ])
 const FIRST_PAIRS = new Set(["give me", "tell me"])
 

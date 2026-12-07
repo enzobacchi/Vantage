@@ -149,7 +149,7 @@ export function CaptureWindow({ open, onOpenChange, seed, onOpenQuickLog, onAskS
       return date ? [date] : []
     })
     return savedSentence({
-      count: written.length,
+      count: written.filter((w) => w.touchpointId !== null).length,
       readyNames,
       followUpDates,
       checkInDone: written.some((w) => w.checkInId),

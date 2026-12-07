@@ -1,7 +1,8 @@
 /**
  * The name index and name spotting for Capture.
  *
- * Names come from donors' display names only. Every way a person may be
+ * Names come from every name field a donor has (display name, first name, last
+ * name, household greeting). Every way a person may be
  * written in a note ("Vanessa Hart", "Vanessa", "Hart", "Bob & Sue Smith",
  * "the Smiths") is a folded phrase pointing at the people it could be. Spotting
  * walks the note once and looks phrases up by their first word, so a
@@ -27,7 +28,8 @@ export type NameIndex = {
   maxWords: number
 }
 
-export type NameHit = { start: number; end: number; typed: string; personIds: string[] }
+/** `maybeWord`: an everyday-word name ("will", "Grace") the note does not clearly use as a name. */
+export type NameHit = { start: number; end: number; typed: string; personIds: string[]; maybeWord: boolean }
 
 const MAX_PHRASE_WORDS = 8
 const MAX_PARTS_FOR_COMBOS = 6
@@ -136,6 +138,19 @@ function usableSingle(word: string): boolean {
   )
 }
 
+/** Every name field of a person, each once, empty ones left out. */
+export function namesOf(person: { displayName: string; otherNames?: readonly string[] }): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const name of [person.displayName, ...(person.otherNames ?? [])]) {
+    const key = name?.trim().toLowerCase()
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    out.push(name.trim())
+  }
+  return out
+}
+
 /** The words of a person's name that must never reach the model (for tests and the redaction check). */
 export function nameWordsOf(displayName: string): string[] {
   const parsed = parseName(displayName)
@@ -174,7 +189,7 @@ export function buildNameIndex(people: IndexPerson[]): NameIndex {
     const words = key.split(" ")
     if (words.length > MAX_PHRASE_WORDS) return
     // A single word that is an organisation word or a title ("Sarah Church", "Tom Bishop") is still a
-    // name: it is hidden like an ordinary-word name, only when capitalised mid-sentence.
+    // name: it is hidden like an ordinary-word name, wherever it could be a name (see commonWordUse).
     const wordLike = words.length === 1 && (ORGANISATION_WORDS.has(key) || TITLES.has(key))
     if (words.length === 1 && !wordLike && !usableSingle(key)) return
     if (wordLike && (key.length < 2 || SHORT_WORDS.has(key))) return
@@ -211,13 +226,13 @@ export function buildNameIndex(people: IndexPerson[]): NameIndex {
     }
   }
 
-  for (const person of people) {
-    const parsed = parseName(person.displayName)
-    if (!parsed) continue
+  const indexName = (name: string, personId: string) => {
+    const parsed = parseName(name)
+    if (!parsed) return
     if (parsed.kind === "organisation") {
       const full = parsed.full.startsWith("the ") ? parsed.full.slice(4) : parsed.full
-      addKey(parsed.full, person.id)
-      addKey(full, person.id)
+      addKey(parsed.full, personId)
+      addKey(full, personId)
       // "First Baptist" for "First Baptist Church": the name without its trailing organisation words,
       // when what is left is two words or more, or one word that is not an ordinary one.
       // Also the words before the first organisation word ("First Baptist" for "First Baptist Church of Franklin").
@@ -229,23 +244,23 @@ export function buildNameIndex(people: IndexPerson[]): NameIndex {
       for (const words of shorts) {
         const short = words.join(" ")
         if (short && short !== full && (words.length >= 2 || (short.length >= 4 && !COMMON_WORD_NAMES.has(short)))) {
-          addKey(short, person.id)
+          addKey(short, personId)
         }
       }
     } else if (parsed.kind === "family") {
       const s = tokensOf(parsed.surname).join(" ")
       for (const noun of ["family", "household"]) {
-        addKey(`${s} ${noun}`, person.id)
-        addKey(`the ${s} ${noun}`, person.id)
+        addKey(`${s} ${noun}`, personId)
+        addKey(`the ${s} ${noun}`, personId)
       }
       for (const part of parsed.surname.split(/\s+/)) {
         const { variants, subs } = partForms(part)
-        for (const w of [...variants, ...subs]) addKey(w, person.id, true)
+        for (const w of [...variants, ...subs]) addKey(w, personId, true)
       }
       const plural = parsed.surname.split(/\s+/).pop() ?? ""
-      if (plural) addKey(`${plural.replace(/[^\p{L}\p{N}]/gu, "")}s`, person.id)
+      if (plural) addKey(`${plural.replace(/[^\p{L}\p{N}]/gu, "")}s`, personId)
     } else {
-      for (const p of parsed.persons) addPerson(p, person.id)
+      for (const p of parsed.persons) addPerson(p, personId)
       if (parsed.connector) {
         const withWord = (w: string) =>
           parsed.connector
@@ -254,10 +269,14 @@ export function buildNameIndex(people: IndexPerson[]): NameIndex {
             .join(" ") ?? ""
         for (const w of ["and", "&"]) {
           const key = withWord(w)
-          if (key) addKey(key, person.id)
+          if (key) addKey(key, personId)
         }
       }
     }
+  }
+
+  for (const person of people) {
+    for (const name of namesOf(person)) indexName(name, person.id)
   }
 
   const lengths = new Map<string, number[]>()
@@ -301,6 +320,38 @@ function startsUpper(text: string, start: number): boolean {
 
 type Tok = { word: string; fs: number; fe: number }
 
+/** Words after which a lower-case everyday-word name is taken as a person ("coffee with grace"). */
+const PERSON_CUES = new Set([
+  "with", "call", "called", "calling", "met", "meet", "meeting", "saw", "see", "seeing", "visit", "visited",
+  "visiting", "text", "texted", "email", "emailed", "phone", "phoned", "thank", "thanked", "tell", "told",
+  "ask", "asked", "invite", "invited", "from",
+])
+
+/** Month and weekday names that are also first names, and the words that put a date before them. */
+const MONTH_NAMES = new Set(["january", "march", "april", "may", "june", "august", "monday"])
+const DATE_WORDS = new Set(["in", "by", "until", "till", "since", "early", "late", "mid", "next", "this", "last", "of", "before", "after", "on"])
+
+/**
+ * How a single word that is a name and also an everyday word ("will", "Grace") is used here:
+ * true when it is clearly a name (capitalised mid-sentence), false when it may be a name and is
+ * hidden all the same (capitalised at a sentence start, or lower case after a person word such as
+ * "with" or a title, or before "'s"), null when it reads as the ordinary word and is left alone.
+ */
+function commonWordUse(text: string, folded: string, toks: Tok[], i: number, starts: number[]): boolean | null {
+  const start = starts[toks[i].fs]
+  // "in May", "by March 3": a month name used as a date is hidden all the same, but only as maybe a name.
+  if (MONTH_NAMES.has(toks[i].word) && (DATE_WORDS.has(toks[i - 1]?.word ?? "") || /^\s+\d/u.test(folded.slice(toks[i].fe)))) {
+    return startsUpper(text, start) || PERSON_CUES.has(toks[i - 1]?.word ?? "") ? false : null
+  }
+  if (startsUpper(text, start)) return !atSentenceStart(text, start)
+  const prev = toks[i - 1]
+  if (prev && /^[\s.]+$/u.test(folded.slice(prev.fe, toks[i].fs)) && (PERSON_CUES.has(prev.word) || TITLES.has(prev.word))) {
+    return false
+  }
+  if (/^['’ʼ]s\b/u.test(folded.slice(toks[i].fe))) return false
+  return null
+}
+
 export function spotNames(text: string, index: NameIndex): NameHit[] {
   if (index.entries.size === 0 || !text) return []
   const { folded, starts, ends } = foldWithMap(text)
@@ -314,7 +365,7 @@ export function spotNames(text: string, index: NameIndex): NameHit[] {
   while (i < toks.length) {
     const lens = index.lengths.get(toks[i].word)
     const plural = lens ? null : pluralStem(toks[i].word, index)
-    let hit: { len: number; entry: Entry } | null = null
+    let hit: { len: number; entry: Entry; maybeWord: boolean } | null = null
 
     if (lens) {
       for (const len of lens) {
@@ -330,23 +381,25 @@ export function spotNames(text: string, index: NameIndex): NameHit[] {
         const key = len === 1 ? toks[i].word : toks.slice(i, i + len).map((t) => t.word).join(" ")
         const entry = index.entries.get(key)
         if (!entry) continue
+        let maybeWord = false
         if (len === 1 && entry.common) {
-          const start = starts[toks[i].fs]
-          if (!startsUpper(text, start) || atSentenceStart(text, start)) continue
+          const sure = commonWordUse(text, folded, toks, i, starts)
+          if (sure === null) continue
+          maybeWord = !sure
         }
-        hit = { len, entry }
+        hit = { len, entry, maybeWord }
         break
       }
     }
     if (!hit && plural) {
-      const start = starts[toks[i].fs]
-      if (!(plural.common && (!startsUpper(text, start) || atSentenceStart(text, start)))) hit = { len: 1, entry: plural }
+      const sure = plural.common ? commonWordUse(text, folded, toks, i, starts) : true
+      if (sure !== null) hit = { len: 1, entry: plural, maybeWord: !sure }
     }
 
     if (hit) {
       const start = starts[toks[i].fs]
       const end = ends[toks[i + hit.len - 1].fe - 1]
-      hits.push({ start, end, typed: text.slice(start, end), personIds: [...hit.entry.ids] })
+      hits.push({ start, end, typed: text.slice(start, end), personIds: [...hit.entry.ids], maybeWord: hit.maybeWord })
       i += hit.len
     } else {
       i++

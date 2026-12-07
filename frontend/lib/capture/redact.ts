@@ -2,12 +2,13 @@
  * Hiding names, emails and phone numbers from the model, and putting them back.
  *
  * The only text the model sees is the note after `redactNote`. Every name that
- * the index can spot becomes [PERSON_n]; emails and phone numbers become
+ * the index can spot becomes [PERSON_n] (a name that is also an everyday word,
+ * used where it could be a name, too, marked `maybeWord`); emails and phone numbers become
  * [EMAIL_n] and [PHONE_n]. `restoreText` undoes it for text the model wrote.
  */
 
 import { COMMON_WORD_NAMES, ORGANISATION_WORDS, SHORT_WORDS, TITLES, fold } from "./name-words"
-import { nameWordsOf, spotNames, type NameIndex } from "./names"
+import { nameWordsOf, namesOf, spotNames, type NameIndex } from "./names"
 import type { IndexPerson, Placeholder } from "./types"
 
 const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/g
@@ -54,7 +55,7 @@ function phoneRanges(text: string, taken: Range[]): Range[] {
 export function redactNote(text: string, index: NameIndex): { redacted: string; placeholders: Placeholder[] } {
   const clean = text.replace(LOOKS_LIKE_PLACEHOLDER, "($1)")
 
-  type Piece = Range & { kind: "person" | "email" | "phone"; ids: string[] }
+  type Piece = Range & { kind: "person" | "email" | "phone"; ids: string[]; maybeWord?: boolean }
   const pieces: Piece[] = []
 
   const emailRanges: Range[] = []
@@ -68,7 +69,7 @@ export function redactNote(text: string, index: NameIndex): { redacted: string; 
   const claimed = [...pieces]
   for (const hit of spotNames(clean, index)) {
     if (claimed.some((c) => hit.start < c.end && hit.end > c.start)) continue
-    pieces.push({ start: hit.start, end: hit.end, kind: "person", ids: hit.personIds })
+    pieces.push({ start: hit.start, end: hit.end, kind: "person", ids: hit.personIds, maybeWord: hit.maybeWord })
   }
   pieces.sort((a, b) => a.start - b.start)
 
@@ -87,7 +88,13 @@ export function redactNote(text: string, index: NameIndex): { redacted: string; 
       counters[piece.kind] += 1
       token = `[${piece.kind.toUpperCase()}_${counters[piece.kind]}]`
       byValue.set(valueKey, token)
-      placeholders.push({ token, kind: piece.kind, typed, personIds: piece.ids })
+      const placeholder: Placeholder = { token, kind: piece.kind, typed, personIds: piece.ids }
+      if (piece.maybeWord) placeholder.maybeWord = true
+      placeholders.push(placeholder)
+    } else if (!piece.maybeWord) {
+      // Used clearly as a name anywhere in the note: it is a name throughout.
+      const placeholder = placeholders.find((p) => p.token === token)
+      if (placeholder) delete placeholder.maybeWord
     }
     out += clean.slice(cursor, piece.start) + token
     cursor = piece.end
@@ -108,7 +115,7 @@ export function restoreText(text: string, placeholders: Placeholder[]): string {
 /**
  * Test helper: the name words of the given people that appear, as whole words,
  * in `input`. Ordinary-word names, short words, titles and organisation words
- * are not counted (the index only hides those when capitalised mid-sentence).
+ * are not counted (the index hides those only where they could be a name, see commonWordUse).
  */
 export function readerInputContainsNames(input: string, people: IndexPerson[]): string[] {
   const folded = fold(input)
@@ -116,7 +123,7 @@ export function readerInputContainsNames(input: string, people: IndexPerson[]): 
   for (const w of fold(input).replace(/['’ʼ\-‐‑]/g, "").match(/[\p{L}\p{N}]+/gu) ?? []) words.add(w)
   const found = new Set<string>()
   for (const person of people) {
-    for (const word of nameWordsOf(person.displayName)) {
+    for (const word of namesOf(person).flatMap(nameWordsOf)) {
       if (word.length < 2) continue
       if (SHORT_WORDS.has(word) || ORGANISATION_WORDS.has(word) || COMMON_WORD_NAMES.has(word) || TITLES.has(word)) continue
       if (words.has(word)) found.add(word)

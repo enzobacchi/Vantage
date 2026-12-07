@@ -15,8 +15,12 @@ export const MAX_WORDS_CHARS = 2000
 /** How far back a touchpoint may be dated. */
 export const MAX_HAPPENED_DAYS_AGO = 90
 
-/** One person of the organisation, as the name index needs it. */
-export type IndexPerson = { id: string; displayName: string }
+/**
+ * One person of the organisation, as the name index needs it. `otherNames` are the donor's other
+ * name fields (first name, last name, first and last together, household greeting): every one of
+ * them is hidden from the model as well.
+ */
+export type IndexPerson = { id: string; displayName: string; otherNames?: string[] }
 
 /** A person as a card shows them (and as "Which Ruth?" explains them). */
 export type CapturePerson = {
@@ -40,6 +44,11 @@ export type Placeholder = {
   typed: string
   /** For a person placeholder: everyone the typed words could be. */
   personIds: string[]
+  /**
+   * A person placeholder for a name that is also an everyday word ("Will", "grace", "May") where the
+   * note does not make clear it is a name. The model is told it may be the ordinary word.
+   */
+  maybeWord?: boolean
 }
 
 /** The model's answer, after its shape was checked (see prompt.ts). */
@@ -51,6 +60,8 @@ export type ModelTouchpoint = {
   /** An exact excerpt of the (placeholdered) note. */
   words: string
   remember: string | null
+  /** A plan for later with no contact that happened: only its follow-up is saved. */
+  planOnly: boolean
   followUp: { what: string; phrase: string | null; date: string | null } | null
 }
 
@@ -72,6 +83,11 @@ export type CaptureCard = {
   /** Stable key for the screen and for save results ("c1", "c2"…). */
   key: string
   person: CardPerson
+  /**
+   * A plan for later, not a contact ("Will call Vanessa tomorrow"): the card shows no kind, points,
+   * meter, detail or check-in, and Save writes only its follow-up task.
+   */
+  planOnly: boolean
   kindKey: string
   /** YYYY-MM-DD, the user's local day it happened. */
   happenedOn: string
@@ -108,6 +124,8 @@ export type CaptureRead = {
 export type SaveCard = {
   key: string
   personId: string
+  /** Only `followUp` is written; `kindKey`, `happenedOn` and `words` are not saved. */
+  planOnly: boolean
   kindKey: string
   happenedOn: string
   words: string
@@ -121,8 +139,9 @@ export type SaveInput = { saveId: string; timeZone: string; cards: SaveCard[] }
 /** What one card wrote. */
 export type CardWritten = {
   key: string
-  touchpointId: string
-  /** created_at of the touchpoint, exactly; the note carries the same stamp. */
+  /** Null for a plan-only card, which writes only its follow-up. */
+  touchpointId: string | null
+  /** created_at of the touchpoint (of the follow-up, for a plan-only card), exactly; the note carries the same stamp. */
   touchpointCreatedAt: string
   noteId: string | null
   followUpId: string | null

@@ -61,10 +61,12 @@ export const V2_MENU: { main: readonly (readonly V2MenuItem[])[]; setup: readonl
         id: "giving",
         label: "Giving",
         view: "donations",
-        children: [{ id: "log-gift", label: "Log a gift", href: "/dashboard/donations/entry" }],
+        children: [
+          { id: "log-gift", label: "Log a gift", href: "/dashboard/donations/entry" },
+          { id: "grants", label: "Grants", href: "/dashboard/grants" },
+        ],
       },
       { id: "campaigns", label: "Campaigns", href: "/dashboard/campaigns" },
-      { id: "grants", label: "Grants", href: "/dashboard/grants" },
     ],
     [
       { id: "mailings", label: "Mailings", href: "/dashboard/mailings" },

@@ -113,17 +113,17 @@ describe("V2_MENU", () => {
     expect(V2_MENU.main.map((group) => group.map((item) => item.id))).toEqual([
       ["home"],
       ["donors", "major-gifts"],
-      ["giving", "campaigns", "grants"],
+      ["giving", "campaigns"],
       ["mailings", "reports"],
     ])
     expect(V2_MENU.setup.map((item) => item.id)).toEqual(["connections", "settings"])
   })
 
-  it("nests Tasks under Donors and Log a gift under Giving; the map is not a menu item", () => {
+  it("nests Tasks under Donors, and Log a gift and Grants under Giving; the map is not a menu item", () => {
     const donors = V2_MENU.main[1][0]
     const giving = V2_MENU.main[2][0]
     expect(donors.children?.map((c) => c.id)).toEqual(["tasks"])
-    expect(giving.children?.map((c) => c.id)).toEqual(["log-gift"])
+    expect(giving.children?.map((c) => c.id)).toEqual(["log-gift", "grants"])
   })
 
   it("labels and targets each item as agreed", () => {

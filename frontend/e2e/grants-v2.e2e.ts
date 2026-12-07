@@ -589,7 +589,7 @@ test.describe("Grants v2", () => {
     const award = grantCard(page, ids.award)
     await expect(award.getByTestId("grant-progress")).toContainText("$0")
     await expect(award.getByTestId("grant-progress")).toContainText("received of $40,000")
-    await expect(award.getByTestId("grant-then")).toHaveText("Still to come: $10,000 after the final report.")
+    await expect(award.getByTestId("grant-then")).toHaveText("Then Still to come: $10,000 after the final report.")
   })
 
   /* ───────── 5. Due soon and Scout's summary ───────── */

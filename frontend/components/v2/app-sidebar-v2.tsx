@@ -7,6 +7,7 @@ import { useTheme } from "next-themes"
 import {
   Banknote,
   ChartColumn,
+  FileText,
   Flag,
   House,
   Link2,
@@ -49,6 +50,7 @@ const ICONS: Record<string, LucideIcon> = {
   "major-gifts": Target,
   giving: Banknote,
   campaigns: Flag,
+  grants: FileText,
   mailings: Mail,
   reports: ChartColumn,
   connections: Link2,

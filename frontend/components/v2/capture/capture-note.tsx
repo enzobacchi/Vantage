@@ -22,15 +22,29 @@ interface CaptureNoteProps {
   /** The note was edited after the last read. */
   stale: boolean
   textareaRef: React.RefObject<HTMLTextAreaElement | null>
+  /** Voice is on: the placeholder says so. */
+  voiceOn?: boolean
+  /** Listening or writing down what was said: Read it waits for the words. */
+  voiceBusy?: boolean
 }
 
 const n = (x: number) => x.toLocaleString("en-US")
 
-export function CaptureNote({ value, onChange, onRead, reading, hasCards, stale, textareaRef }: CaptureNoteProps) {
+export function CaptureNote({
+  value,
+  onChange,
+  onRead,
+  reading,
+  hasCards,
+  stale,
+  textareaRef,
+  voiceOn = false,
+  voiceBusy = false,
+}: CaptureNoteProps) {
   const length = value.length
   const tooLong = length > MAX_NOTE_CHARS
   const empty = value.trim() === ""
-  const canRead = !reading && !empty && !tooLong
+  const canRead = !reading && !voiceBusy && !empty && !tooLong
 
   // Three lines to start, growing to eight, then it scrolls.
   React.useLayoutEffect(() => {
@@ -66,7 +80,9 @@ export function CaptureNote({ value, onChange, onRead, reading, hasCards, stale,
         onKeyDown={onKeyDown}
         aria-invalid={tooLong ? true : undefined}
         aria-describedby={length > COUNT_FROM ? countId : undefined}
-        placeholder="Coffee with Vanessa. She's thinking about year-end. Remember her dog is sick."
+        placeholder={
+          voiceOn ? "Say or type what happened…" : "Coffee with Vanessa. She's thinking about year-end. Remember her dog is sick."
+        }
         className="block w-full resize-none overflow-y-auto rounded-xl border border-border-strong bg-background px-3 py-3 text-base leading-6 text-ink placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
       />
       {length > COUNT_FROM && (

@@ -31,6 +31,11 @@ export const ORG_FEATURES = {
     description: "The new look, menu and capture bar.",
     onForEveryone: false,
   },
+  capture_voice: {
+    label: "Voice in Capture",
+    description: "Speak a note into Capture (v2 only). The recording goes to OpenAI to be written down.",
+    onForEveryone: false,
+  },
 } as const satisfies Record<string, { label: string; description: string; onForEveryone: boolean }>
 
 export type OrgFeatureKey = keyof typeof ORG_FEATURES

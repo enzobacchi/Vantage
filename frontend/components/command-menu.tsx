@@ -66,7 +66,7 @@ function useDebouncedValue<T>(value: T, delay: number): T {
   return debounced
 }
 
-type CaptureSeed = { text: string; read: boolean; nonce: number }
+type CaptureSeed = { text: string; read: boolean; listen: boolean; nonce: number }
 
 type CommandMenuContextType = {
   open: boolean
@@ -74,8 +74,11 @@ type CommandMenuContextType = {
   captureOpen: boolean
   setCaptureOpen: (open: boolean) => void
   captureSeed: CaptureSeed | null
-  /** Close the search window and open the capture window, optionally with a sentence to start from. */
-  openCapture: (text?: string) => void
+  /**
+   * Close the search window and open the capture window, optionally with a sentence to start from,
+   * or listening (the capture bar's microphone).
+   */
+  openCapture: (text?: string, opts?: { listen?: boolean }) => void
 }
 
 const CommandMenuContext = React.createContext<CommandMenuContextType | undefined>(undefined)
@@ -85,10 +88,11 @@ export function CommandMenuProvider({ children }: { children: React.ReactNode })
   const [captureOpen, setCaptureOpen] = React.useState(false)
   const [captureSeed, setCaptureSeed] = React.useState<CaptureSeed | null>(null)
 
-  const openCapture = React.useCallback((text?: string) => {
+  const openCapture = React.useCallback((text?: string, opts?: { listen?: boolean }) => {
     const t = text ?? ""
+    const listen = opts?.listen === true
     setOpen(false)
-    setCaptureSeed((prev) => ({ text: t, read: t.trim() !== "", nonce: (prev?.nonce ?? 0) + 1 }))
+    setCaptureSeed((prev) => ({ text: t, read: !listen && t.trim() !== "", listen, nonce: (prev?.nonce ?? 0) + 1 }))
     setCaptureOpen(true)
   }, [])
 

@@ -5,6 +5,7 @@ import * as React from "react"
 import { BTN_TEXT } from "@/components/v2/home/home-utils"
 import { NeedsYouRow, type QuickLogControl } from "@/components/v2/home/needs-you-row"
 import { SectionError } from "@/components/v2/home/section-error"
+import { needsYouEmptyLine } from "@/lib/home/setup"
 import { NEED_REASON_ORDER, type NeedReason, type NeedRow, type NeedsYou } from "@/lib/home/types"
 
 const MORE_LABEL: Record<NeedReason, (n: number) => string> = {
@@ -34,9 +35,11 @@ interface NeedsYouListProps {
   /** Spoken to screen readers when a row is resolved or an undo completes. */
   announcement: string
   onRetry: () => void
+  /** false only when the organisation is known to have nobody in it yet. */
+  hasPeople: boolean | null
 }
 
-export function NeedsYouList({ needsYou, resolved, quickLog, onResolve, onUndo, onHold, onUndoFailed, onStale, announcement, onRetry }: NeedsYouListProps) {
+export function NeedsYouList({ needsYou, resolved, quickLog, onResolve, onUndo, onHold, onUndoFailed, onStale, announcement, onRetry, hasPeople }: NeedsYouListProps) {
   const [open, setOpen] = React.useState<ReadonlySet<NeedReason>>(new Set())
 
   function toggle(reason: NeedReason) {
@@ -55,9 +58,8 @@ export function NeedsYouList({ needsYou, resolved, quickLog, onResolve, onUndo, 
     const hasMore = NEED_REASON_ORDER.some((r) => needsYou.moreCounts[r] > 0 || needsYou.more[r].length > 0)
     if (needsYou.rows.length === 0 && !hasMore) {
       body = (
-        <div className="rounded-[20px] bg-surface p-6">
-          You&apos;re caught up. When a meter fills, a follow-up comes due or a gift needs a thank-you, it shows
-          here.
+        <div data-testid="needs-you-empty" className="rounded-[20px] bg-surface p-6">
+          {needsYouEmptyLine(hasPeople)}
         </div>
       )
     } else {

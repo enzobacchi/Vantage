@@ -54,6 +54,19 @@ Nothing is on screen that is not real. These wait for the feature behind them:
 
 Not carried over from the v1 Home: the customise menu, AI daily insights and the top-donors widget.
 
-## Before a brand-new organisation gets v2
+## Getting set up (a brand-new organisation)
 
-The v1 setup checklist is not on this Home. Add it before `experience_v2` is turned on for an organisation that has just signed up.
+A quiet `--surface` panel between the greeting and the columns, shown until the organisation has people and a first touchpoint, then gone for good.
+
+- Three steps, each with a ring (to do) or a tick and the word "Done": **Bring in your people** · **Connect QuickBooks** · **Tell Scout about a touchpoint**. The count reads "1 of 3 done".
+- QuickBooks is listed but never keeps the panel alive. A member sees "An owner or admin can connect it." and no button.
+- The touchpoint step waits for a person ("After your people are in."). Its button opens the quick log when the organisation has it, otherwise the capture window.
+- "Hide" is remembered per organisation in the browser (not across devices).
+- The one filled button is "Bring in a spreadsheet", and only while there are no people (nothing else on Home can be filled then). Every other button in the panel is outlined.
+- With no people the headline reads "Let's get your people in." and Needs you explains what will show there.
+- An empty "Arrived in the last 7 days" says how gifts get in: connect QuickBooks (owners and admins) or log one by hand.
+- If the panel's numbers cannot be read it is not shown; Home never breaks over it.
+
+Left out: the v1 email and template steps (until Mailings covers them), and remembering "Hide" across devices.
+
+Rules and every sentence: `frontend/lib/home/setup.ts`. Panel: `frontend/components/v2/home/setup-checklist.tsx`. Test: `frontend/e2e/home-setup-v2.e2e.ts`.

@@ -8,10 +8,12 @@ interface HomeGreetingProps {
   today: string
   /** Visible, unresolved rows in the main Needs-you list; null when that section failed to load. */
   count: number | null
+  /** false only when the organisation is known to have nobody in it yet. */
+  hasPeople: boolean | null
 }
 
-export function HomeGreeting({ firstName, hour, today, count }: HomeGreetingProps) {
-  const full = headline({ firstName, count: count ?? 0, hour })
+export function HomeGreeting({ firstName, hour, today, count, hasPeople }: HomeGreetingProps) {
+  const full = headline({ firstName, count: count ?? 0, hour, hasPeople })
   const text = count === null ? `${full.split(". ")[0]}.` : full
   return (
     <header className="flex flex-col gap-2.5">

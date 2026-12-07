@@ -18,6 +18,7 @@ import {
   type RecentGiftRow,
 } from "./derive"
 import { buildNeedsYou, detectSlipping } from "./needs-you"
+import type { SetupProgress } from "./setup"
 import type {
   MeterReading,
   NeedsYou,
@@ -416,4 +417,40 @@ async function campaignNames(admin: Admin, orgId: string, ids: readonly string[]
     .in("id", [...ids])
   if (error) throw new Error(error.message)
   return Object.fromEntries(((data ?? []) as Array<{ id: string; name: string }>).map((r) => [r.id, r.name]))
+}
+
+/**
+ * What the "Getting set up" panel needs: whether the organisation has any person, a QuickBooks
+ * connection and any touchpoint that is not a follow-up, and the viewer's role in it.
+ * Existence checks only (one row each), every one filtered by the organisation. A failed read
+ * throws, so a broken query hides the panel instead of showing it to an organisation that is set up.
+ */
+export async function loadSetupState(
+  admin: Admin,
+  orgId: string,
+  userId: string
+): Promise<{ progress: SetupProgress; role: string | null }> {
+  const [donor, org, touchpoint, member] = await Promise.all([
+    admin.from("donors").select("id").eq("org_id", orgId).limit(1),
+    admin.from("organizations").select("qb_realm_id").eq("id", orgId).maybeSingle(),
+    admin.from("interactions").select("id").eq("org_id", orgId).neq("type", "task").limit(1),
+    admin.from("organization_members").select("role").eq("organization_id", orgId).eq("user_id", userId).limit(1),
+  ])
+  for (const [what, error] of [
+    ["donors", donor.error],
+    ["organization", org.error],
+    ["touchpoints", touchpoint.error],
+    ["membership", member.error],
+  ] as const) {
+    if (error) throw new Error(`setup ${what} failed: ${error.message}`)
+  }
+  const role = (member.data?.[0] as { role: string | null } | undefined)?.role ?? null
+  return {
+    progress: {
+      hasPeople: (donor.data ?? []).length > 0,
+      hasQuickBooks: (org.data as { qb_realm_id: string | null } | null)?.qb_realm_id != null,
+      hasTouchpoint: (touchpoint.data ?? []).length > 0,
+    },
+    role,
+  }
 }

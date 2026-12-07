@@ -150,7 +150,7 @@ Verified absent from the codebase. Not current stack — do not describe these a
 - [x] Share the menu, account and feedback code that is duplicated between sidebar and header (`frontend/components/app-shell.tsx`; see `CLAUDE.md` → Architecture → App shell. Also made Notifications, the search box and Pipeline donor names navigate from every page, and made the search box find donors by typed name)
 - [x] v2 tokens, fonts, menu and capture bar behind the switch (the frame only: existing screens keep their v1 layouts inside it; Campaigns, Grants and Mailings stay out of the menu until built; no menu badges, phone bottom bar, sentence or voice capture yet. See `CLAUDE.md` → Experience v2 for how it is scoped and how to turn it on for an organisation)
 - [x] v2 Home (2026-12-02; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/home.md`)
-- [ ] v2 Home: add the setup checklist before turning `experience_v2` on for a brand-new organisation (slice 16)
+- [x] v2 Home: add the setup checklist before turning `experience_v2` on for a brand-new organisation (slice 16)
 - [x] v2 donor profile (2026-12-03; merged and deployed that day, PR #34; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donor-profile.md`)
 - [x] v2 donors list (2026-12-03; merged and deployed that day, PR #36; see `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/donors.md`)
 - [x] v2 Major gifts (2026-12-03, PR #39; ready to ask, getting close, out of touch, asks in motion, portfolios; replaces the drag board for v2 organisations only. Migration `20261204000000_major_gifts` was applied to production by hand on 2026-12-03, with no migration-history entry. See `CLAUDE.md` → Experience v2 and `design-system/vantage/pages/major-gifts.md`)

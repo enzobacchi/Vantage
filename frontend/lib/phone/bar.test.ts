@@ -46,7 +46,7 @@ describe("menuHref", () => {
 describe("moreGroups", () => {
   it("lists everything the bar does not, parents before children", () => {
     expect(labels(moreGroups())).toEqual([
-      ["Tasks", "Major gifts", "Log a gift", "Campaigns", "Mailings", "Reports"],
+      ["Tasks", "Major gifts", "Log a gift", "Grants", "Campaigns", "Mailings", "Reports"],
       ["Connections", "Settings"],
     ])
   })

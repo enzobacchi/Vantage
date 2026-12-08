@@ -50,7 +50,7 @@ Five items, in this order: **Home**, **Donors**, **Capture**, **Giving**, **More
 | Home | Home |
 | Donors list, the map, a donor's profile | Donors |
 | Giving | Giving |
-| Any screen More lists (Tasks, Major gifts, Log a gift, Campaigns, Mailings, Reports, Connections, Settings) | More |
+| Any screen More lists (Tasks, Major gifts, Log a gift, Grants, Campaigns, Mailings, Reports, Connections, Settings) | More |
 | An address the sidebar marks nothing for (the old route planner) | nothing |
 
 Exactly one item is lit, or none. The lit link carries `aria-current="page"`; More, when lit, carries `aria-current="true"` (it is a button, not the page's own link).
@@ -70,7 +70,7 @@ A sheet from the bottom, the design the board leaves blank.
 In order:
 
 1. **Head** — "More" (18px, weight 700) and a 44px close button.
-2. **Screens** — today: Tasks, Major gifts, Log a gift, Campaigns, Mailings, Reports. One row each.
+2. **Screens** — today: Tasks, Major gifts, Log a gift, Grants, Campaigns, Mailings, Reports. One row each.
 3. *rule*
 4. **Setup** — Connections, Settings.
 5. *rule*

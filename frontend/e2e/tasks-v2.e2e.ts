@@ -1312,8 +1312,10 @@ test("keyboard: Tab to a row's More, Enter opens the menu, arrows reach Edit, Es
 
   await page.keyboard.press("Enter")
   await expect(page.getByRole("menu")).toBeVisible()
-  // Down then Up ends on Edit whether or not the menu put focus on its first item.
+  // The menu moves focus to its first item a frame after it shows: a key pressed before that is lost.
+  await expect(page.getByRole("menuitem", { name: "Edit" })).toBeFocused()
   await page.keyboard.press("ArrowDown")
+  await expect(page.getByRole("menuitem", { name: "Delete" })).toBeFocused()
   await page.keyboard.press("ArrowUp")
   await expect(page.getByRole("menuitem", { name: "Edit" })).toBeFocused()
   await page.keyboard.press("Enter")

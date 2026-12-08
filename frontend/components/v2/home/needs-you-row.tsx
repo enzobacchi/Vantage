@@ -177,6 +177,7 @@ export function NeedsYouRow({ row, primary, resolved, quickLog, onResolve, onUnd
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <h3 className="m-0 text-lg leading-[26px] font-bold">
             <Link
+              prefetch={false}
               href={profile}
               className={cn(LINK_FOCUS, "inline-flex min-h-11 items-center hover:underline")}
             >
@@ -191,7 +192,7 @@ export function NeedsYouRow({ row, primary, resolved, quickLog, onResolve, onUnd
       </div>
       <div className="flex flex-wrap items-center gap-2 self-center max-md:basis-full max-md:pl-[68px]">
         {ready && (
-          <Link href={profile} className={primary ? BTN_PRIMARY : BTN_SECONDARY}>
+          <Link prefetch={false} href={profile} className={primary ? BTN_PRIMARY : BTN_SECONDARY}>
             Plan the ask
           </Link>
         )}
@@ -224,7 +225,7 @@ export function NeedsYouRow({ row, primary, resolved, quickLog, onResolve, onUnd
           </button>
         )}
         {row.reason === "slipping_away" && (
-          <Link href={profile} className={BTN_SECONDARY}>
+          <Link prefetch={false} href={profile} className={BTN_SECONDARY}>
             See what happened
           </Link>
         )}

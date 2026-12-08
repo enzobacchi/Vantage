@@ -175,6 +175,7 @@ export function MailingsV2() {
                 <div className="flex flex-wrap items-center gap-2">
                   {data.canSend && (
                     <Link
+                      prefetch={false}
                       href={`/dashboard/mailings/${m.id}`}
                       className={BTN_SECONDARY}
                       onClick={() => rememberContinue(m.id)}
@@ -182,7 +183,7 @@ export function MailingsV2() {
                       Continue
                     </Link>
                   )}
-                  <Link href={`/dashboard/mailings/${m.id}`} className={BTN_TEXT}>
+                  <Link prefetch={false} href={`/dashboard/mailings/${m.id}`} className={BTN_TEXT}>
                     Open
                   </Link>
                 </div>
@@ -201,6 +202,7 @@ export function MailingsV2() {
             {data.drafts.map((m) => (
               <li key={m.id} className={ROW}>
                 <Link
+                  prefetch={false}
                   href={`/dashboard/mailings/${m.id}`}
                   className={`${LINK_FOCUS} flex min-h-11 min-w-0 flex-1 flex-col justify-center`}
                 >
@@ -231,6 +233,7 @@ export function MailingsV2() {
               return (
                 <li key={m.id} className="border-t border-border">
                   <Link
+                    prefetch={false}
                     href={`/dashboard/mailings/${m.id}`}
                     className={`${LINK_FOCUS} flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 py-3`}
                   >

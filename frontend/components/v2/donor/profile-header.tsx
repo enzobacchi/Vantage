@@ -49,6 +49,7 @@ export function ProfileHeader({
   return (
     <header className="flex flex-col gap-2">
       <Link
+        prefetch={false}
         href={viewHref("donor-crm")}
         className={`${LINK_FOCUS} -ml-1 inline-flex h-11 w-fit items-center gap-1 px-1 text-ink-2 hover:text-ink`}
       >

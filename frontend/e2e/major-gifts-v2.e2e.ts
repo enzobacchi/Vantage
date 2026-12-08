@@ -1596,6 +1596,18 @@ test("keyboard only: header buttons by Tab, windows open with Enter and close wi
     await expect(page.getByRole("dialog", { name: "Who has a meter" })).toBeHidden()
     await expect(meterChoice).toBeFocused()
   }
+  // With the meter on there is also "Points per touchpoint" (slice 20) before "Add an ask".
+  await expect(add).toBeVisible()
+  const points = page.getByTestId("points-open")
+  if (await points.isVisible()) {
+    await page.keyboard.press("Tab")
+    await expect(points).toBeFocused()
+    await page.keyboard.press("Enter")
+    await expect(page.getByRole("dialog", { name: "Points per touchpoint" })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.getByRole("dialog", { name: "Points per touchpoint" })).toBeHidden()
+    await expect(points).toBeFocused()
+  }
   await page.keyboard.press("Tab")
   await expect(add).toBeFocused()
 

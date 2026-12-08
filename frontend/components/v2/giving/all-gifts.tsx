@@ -278,7 +278,7 @@ export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsCh
       <div data-testid="gifts-empty" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
         <p className="m-0 text-lg font-semibold">No gifts yet.</p>
         <p className="m-0 max-w-[48ch] text-ink-2">Connect QuickBooks and they arrive on their own, or add one by hand.</p>
-        <Link href={ENTRY_HREF} className={BTN_SECONDARY}>
+        <Link prefetch={false} href={ENTRY_HREF} className={BTN_SECONDARY}>
           Add a gift by hand
         </Link>
       </div>

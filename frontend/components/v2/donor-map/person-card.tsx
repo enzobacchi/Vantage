@@ -201,6 +201,7 @@ export function PersonCard({ person, trip, today, meterOn, reloadKey, onClose, o
       {body}
       {isDonorId(person.id) && (
         <Link
+          prefetch={false}
           data-testid="map-card-open"
           href={`/dashboard/donors/${person.id}`}
           onClick={onOpenProfile}

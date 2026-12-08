@@ -91,6 +91,7 @@ export function MoreSheet({ activeId, children }: { activeId: string | null; chi
   const screen = (item: V2MenuItem) => (
     <li key={item.id}>
       <Link
+        prefetch={false}
         href={menuHref(item)}
         onClick={() => {
           if (item.view) setActiveViewOnly(item.view)

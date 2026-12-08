@@ -3,6 +3,8 @@
 import * as React from "react"
 import { AlertCircle, X, ArrowRight } from "lucide-react"
 
+import { fetchQuickBooksStatus } from "@/lib/quickbooks-status-client"
+
 /**
  * App-wide banner shown when the org's QuickBooks connection has broken
  * (Intuit revoked the grant, subscription lapsed, etc.). Mirrors
@@ -24,9 +26,8 @@ export function QuickBooksReconnectBanner() {
     let cancelled = false
     async function check() {
       try {
-        const res = await fetch("/api/quickbooks/status")
-        if (!res.ok) return
-        const data = (await res.json()) as { needsReconnect?: boolean; canManage?: boolean }
+        const data = await fetchQuickBooksStatus()
+        if (!data) return
         if (!cancelled) {
           setNeedsReconnect(!!data?.needsReconnect)
           setCanManage(data?.canManage !== false)

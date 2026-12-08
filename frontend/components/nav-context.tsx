@@ -27,7 +27,13 @@ export function NavProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const [activeView, setActiveViewState] = React.useState<NavView>("dashboard")
+  // Starts on the view the address names, so opening /dashboard?view=donations renders (and
+  // loads) Giving alone, not Home first with Giving behind it. The server reads the same
+  // address, so its HTML and the browser's first render agree.
+  const [activeView, setActiveViewState] = React.useState<NavView>(() => {
+    const viewParam = pathname === DASHBOARD_PATH ? searchParams.get("view") : null
+    return isNavView(viewParam) ? viewParam : "dashboard"
+  })
 
   const go = React.useCallback(
     (navigation: Navigation) => {

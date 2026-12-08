@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
-import { getOrgAssignees } from "@/app/actions/team"
+import { listOrgAssignees } from "@/lib/org-assignees"
 import { getCurrentUserOrg } from "@/lib/auth"
 import {
   loadNeedsYou,
@@ -96,7 +96,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
     Promise.allSettled([
       loadFirstName(admin, org.userId),
       loadNeedsYou(admin, orgId, { today, timeZone, meterEnabled: features.touchpoint_meter }),
-      getOrgAssignees().then((members) =>
+      listOrgAssignees(orgId).then((members) =>
         loadWeekTouchpoints(admin, orgId, {
           today,
           timeZone,

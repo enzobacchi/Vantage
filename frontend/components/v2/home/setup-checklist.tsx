@@ -69,7 +69,7 @@ export function SetupChecklist({ checklist, orgId, onLogTouchpoint, onCapture, o
     const className = action.primary ? BTN_PRIMARY : BTN_SECONDARY
     if (action.kind === "link") {
       return (
-        <Link key={action.id} href={action.href} className={className} data-testid={`setup-action-${action.id}`}>
+        <Link prefetch={false} key={action.id} href={action.href} className={className} data-testid={`setup-action-${action.id}`}>
           {action.label}
         </Link>
       )

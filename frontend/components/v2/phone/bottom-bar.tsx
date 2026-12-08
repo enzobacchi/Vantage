@@ -51,6 +51,7 @@ export function PhoneBar() {
     return (
       <Link
         key={item.id}
+        prefetch={false}
         href={menuHref(item)}
         // The view items update the nav state the way the sidebar does; the href does the moving.
         onClick={() => item.view && setActiveViewOnly(item.view)}

@@ -95,6 +95,7 @@ export function GivingCard({ giving, onRetry }: { giving: Section<GivingView>; o
               <dt className="text-ink-2">Open ask</dt>
               <dd className="m-0 text-right font-semibold">
                 <Link
+                  prefetch={false}
                   href={MAJOR_GIFTS_HREF}
                   // Under 768px `after` gives the link a 44px-tall target.
                   className={`${LINK_FOCUS} text-indigo-text max-md:relative max-md:inline-block max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2.5 max-md:after:content-['']`}

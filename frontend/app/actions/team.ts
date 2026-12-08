@@ -6,7 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { getCurrentUserOrg, getCurrentUserOrgWithRole } from "@/lib/auth"
 import { notifyTeamActivity } from "@/lib/notifications"
 import { removeOrgMember } from "@/lib/team-members"
-import { resolveMemberProfiles, type MemberRow } from "@/lib/org-member-profiles"
+import { listOrgAssignees, listOrgMembers, type OrgAssignee as OrgAssigneeRow } from "@/lib/org-assignees"
 
 const INVITE_FROM_EMAIL = "Vantage <invites@vantagedonorai.com>"
 
@@ -30,31 +30,14 @@ export type Invitation = {
 export async function getOrganizationMembers(): Promise<OrgMember[]> {
   const ctx = await getCurrentUserOrgWithRole()
   if (!ctx) return []
-
-  const supabase = createAdminClient()
-  const { data: rows, error } = await supabase
-    .from("organization_members")
-    .select("id, user_id, role, created_at")
-    .eq("organization_id", ctx.orgId)
-    .order("created_at", { ascending: false })
-
-  if (error || !rows?.length) return []
-
-  return resolveMemberProfiles(rows as MemberRow[], async (userId) => {
-    const { data } = await supabase.auth.admin.getUserById(userId)
-    return data?.user
-  })
+  return listOrgMembers(ctx.orgId)
 }
 
 function canManageTeam(role: string): boolean {
   return role === "owner" || role === "admin"
 }
 
-export type OrgAssignee = {
-  user_id: string
-  name: string
-  email: string
-}
+export type OrgAssignee = OrgAssigneeRow
 
 /**
  * Minimal list of users in the current org for assignee pickers (donor
@@ -62,8 +45,9 @@ export type OrgAssignee = {
  * getOrganizationMembers but without role/membership metadata.
  */
 export async function getOrgAssignees(): Promise<OrgAssignee[]> {
-  const members = await getOrganizationMembers()
-  return members.map((m) => ({ user_id: m.user_id, name: m.name, email: m.email }))
+  const ctx = await getCurrentUserOrgWithRole()
+  if (!ctx) return []
+  return listOrgAssignees(ctx.orgId)
 }
 
 export async function createInvitation(

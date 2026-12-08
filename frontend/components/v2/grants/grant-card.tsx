@@ -72,6 +72,7 @@ export function GrantCard({ view, today, ...cb }: GrantCardProps) {
           {grant.donorId && (
             <Link
               href={`/dashboard/donors/${grant.donorId}`}
+              prefetch={false}
               data-testid="grant-open-donor"
               className={`${LINK_FOCUS} inline-flex min-h-11 items-center font-semibold text-indigo-text underline-offset-2 hover:underline`}
             >

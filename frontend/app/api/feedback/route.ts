@@ -3,6 +3,7 @@ import { config } from "dotenv"
 import { NextResponse } from "next/server"
 import { Resend } from "resend"
 import { requireUserOrg } from "@/lib/auth"
+import { buildFeedbackEmail } from "@/lib/frame-extras/feedback-email"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 const FROM_EMAIL = "Vantage <notifications@vantagedonorai.com>"
@@ -76,29 +77,42 @@ export async function POST(request: Request) {
   if (toEmail && apiKey) {
     const typeLabel =
       type === "bug" ? "Bug" : type === "feature_request" ? "Feature Request" : "General"
-    const escapedMessage = trimmed
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\n/g, "<br>")
+    // Who sent it. A failed lookup never holds the email back: the ids go in its place.
+    const [sender, org] = await Promise.all([
+      supabase.auth.admin.getUserById(auth.userId).then(
+        ({ data }) => data.user,
+        () => null
+      ),
+      supabase
+        .from("organizations")
+        .select("name")
+        .eq("id", auth.orgId)
+        .maybeSingle()
+        .then(
+          ({ data }) => data,
+          () => null
+        ),
+    ])
+    const meta = sender?.user_metadata as { full_name?: unknown; name?: unknown } | undefined
+    const senderName =
+      typeof meta?.full_name === "string" ? meta.full_name : typeof meta?.name === "string" ? meta.name : null
+    const email = buildFeedbackEmail({
+      typeLabel,
+      message: trimmed,
+      userId: auth.userId,
+      orgId: auth.orgId,
+      senderName,
+      senderEmail: sender?.email ?? null,
+      orgName: org?.name ?? null,
+      referer: request.headers.get("referer"),
+    })
     const resend = new Resend(apiKey)
     const { error: sendError } = await resend.emails.send({
       from: FROM_EMAIL,
       to: toEmail,
-      subject: `[Vantage Feedback] ${typeLabel}`,
-      html: `
-        <div style="font-family: sans-serif; max-width: 560px; line-height: 1.5;">
-          <h2 style="margin-bottom: 1rem;">New Feedback: ${typeLabel}</h2>
-          <table style="width: 100%; border-collapse: collapse; margin-bottom: 1.5rem;">
-            <tr>
-              <td style="padding: 0.5rem 0; font-weight: 600; color: #64748b;">Feedback Type</td>
-              <td style="padding: 0.5rem 0;">${typeLabel}</td>
-            </tr>
-          </table>
-          <p style="font-weight: 600; color: #64748b; margin-bottom: 0.5rem;">Message</p>
-          <p style="margin: 0; padding: 1rem; background: #f8fafc; border-radius: 6px; white-space: pre-wrap;">${escapedMessage}</p>
-        </div>
-      `.trim(),
+      subject: email.subject,
+      html: email.html,
+      ...(email.replyTo ? { replyTo: email.replyTo } : {}),
     })
     if (sendError) {
       console.error("[api/feedback] Resend failed:", sendError.message)

@@ -1,8 +1,9 @@
 "use server"
 
 import type { Section } from "@/app/actions/home"
-import { getOrgAssignees, type OrgAssignee } from "@/app/actions/team"
+import type { OrgAssignee } from "@/app/actions/team"
 import { getCurrentUserOrgWithRole } from "@/lib/auth"
+import { listOrgAssignees } from "@/lib/org-assignees"
 import { yearOf } from "@/lib/donor-profile/format"
 import { buildGiving } from "@/lib/donor-profile/giving"
 import {
@@ -177,7 +178,7 @@ export async function getDonorProfileV2(input: { donorId: string; timeZone?: str
         })
       : Promise.resolve<DonorMeter | null>(null),
     loadTouchpointKinds(admin, orgId),
-    getOrgAssignees(),
+    listOrgAssignees(orgId),
   ])
 
   if (assignees.status === "rejected") console.error(`${LOG} assignees failed`, assignees.reason)

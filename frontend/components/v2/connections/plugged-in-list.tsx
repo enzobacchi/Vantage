@@ -244,7 +244,7 @@ export function PluggedInList({
                 }
                 activity={groupEmailLine(state)}
                 action={
-                  <Link href="/dashboard/mailings" className={BTN_SECONDARY}>
+                  <Link prefetch={false} href="/dashboard/mailings" className={BTN_SECONDARY}>
                     Open Mailings
                   </Link>
                 }

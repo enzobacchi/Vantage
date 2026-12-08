@@ -204,7 +204,7 @@ export function DonorPreview({
       </div>
       {body}
       <div className="flex flex-col gap-3">
-        <Link data-testid="preview-open" href={`/dashboard/donors/${donorId}`} className={`${BTN_PRIMARY} w-full`}>
+        <Link prefetch={false} data-testid="preview-open" href={`/dashboard/donors/${donorId}`} className={`${BTN_PRIMARY} w-full`}>
           Open profile
           <ChevronRight aria-hidden="true" size={18} strokeWidth={1.75} />
         </Link>

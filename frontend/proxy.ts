@@ -96,6 +96,8 @@ const BILLING_EXEMPT_API = [
  * Mirror of lib/auth.ts pickBestMembership: prefer a multi-member (real shared)
  * org over a solo auto-created placeholder, so plan gating scopes to the same
  * org the rest of the app uses. Returns null when the user has no membership.
+ * Used only when the one-trip gateSubscription below cannot be called; the rule
+ * here, there and in lib/auth.ts must stay the same.
  */
 async function pickGatingOrgId(
   admin: ReturnType<typeof createServerClient>,
@@ -106,6 +108,7 @@ async function pickGatingOrgId(
     .select("organization_id")
     .eq("user_id", userId)
     .order("created_at", { ascending: false })
+    .order("id", { ascending: true }) // same-instant tie: the membership id decides, in all three copies
 
   if (!members || members.length === 0) return null
 
@@ -125,6 +128,27 @@ async function pickGatingOrgId(
     if ((countByOrg.get(m.organization_id) ?? 0) > 1) return m.organization_id
   }
   return members[0].organization_id
+}
+
+type GateSubscription = { status: string; trial_ends_at: string | null }
+type GateRow = { org_id: string; status: string | null; trial_ends_at: string | null }
+
+/**
+ * The organisation plan gating applies to and its subscription, in one round trip: the
+ * database function `gate_org_subscription` (migration 20261216000000_request_gate), which
+ * chooses the organisation by the same rule as pickGatingOrgId above and lib/auth.ts
+ * pickBestMembership. A row with no status means the organisation has no subscription row;
+ * `null` means the user has no membership. `undefined` means the function could not be
+ * called (not on this database yet, or the request failed): the caller then asks the old
+ * way, so the gate never depends on the function being there.
+ */
+async function gateSubscription(
+  admin: ReturnType<typeof createServerClient>,
+  userId: string
+): Promise<GateRow | null | undefined> {
+  const { data, error } = await admin.rpc("gate_org_subscription", { p_user_id: userId })
+  if (error || !Array.isArray(data)) return undefined
+  return (data[0] as GateRow | undefined) ?? null
 }
 
 /**
@@ -213,44 +237,52 @@ export async function proxy(request: NextRequest) {
       }
     )
 
-    const orgId = await pickGatingOrgId(admin, user.id)
+    // One round trip (gate_org_subscription). If the function cannot be called, ask the
+    // way this gate always has: three queries, same organisation rule, same answer.
+    let sub: GateSubscription | null = null
+    const gate = await gateSubscription(admin, user.id)
+    if (gate === undefined) {
+      const orgId = await pickGatingOrgId(admin, user.id)
+      if (orgId) {
+        const { data } = await admin
+          .from("subscriptions")
+          .select("status, trial_ends_at")
+          .eq("org_id", orgId)
+          .single()
+        sub = data
+      }
+    } else if (gate?.status) {
+      sub = { status: gate.status, trial_ends_at: gate.trial_ends_at }
+    }
 
-    if (orgId) {
-      const { data: sub } = await admin
-        .from("subscriptions")
-        .select("status, trial_ends_at")
-        .eq("org_id", orgId)
-        .single()
+    if (sub) {
+      let shouldBlock = false
 
-      if (sub) {
-        let shouldBlock = false
+      // Expired trial
+      if (sub.status === "trialing" && sub.trial_ends_at) {
+        shouldBlock = new Date(sub.trial_ends_at) < new Date()
+      }
 
-        // Expired trial
-        if (sub.status === "trialing" && sub.trial_ends_at) {
-          shouldBlock = new Date(sub.trial_ends_at) < new Date()
+      // Inactive subscription (canceled, past_due, unpaid)
+      if (sub.status !== "active" && sub.status !== "trialing") {
+        shouldBlock = true
+      }
+
+      if (shouldBlock) {
+        if (isApiRoute) {
+          const res = NextResponse.json(
+            {
+              error: "subscription_required",
+              message:
+                "Your trial has ended. Choose a plan in Settings → Billing to continue.",
+            },
+            { status: 402 }
+          )
+          applySecurityHeaders(res)
+          return res
         }
-
-        // Inactive subscription (canceled, past_due, unpaid)
-        if (sub.status !== "active" && sub.status !== "trialing") {
-          shouldBlock = true
-        }
-
-        if (shouldBlock) {
-          if (isApiRoute) {
-            const res = NextResponse.json(
-              {
-                error: "subscription_required",
-                message:
-                  "Your trial has ended. Choose a plan in Settings → Billing to continue.",
-              },
-              { status: 402 }
-            )
-            applySecurityHeaders(res)
-            return res
-          }
-          const billingUrl = new URL("/settings?tab=billing", request.url)
-          return NextResponse.redirect(billingUrl)
-        }
+        const billingUrl = new URL("/settings?tab=billing", request.url)
+        return NextResponse.redirect(billingUrl)
       }
     }
   }

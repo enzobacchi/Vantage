@@ -19,6 +19,7 @@
 > - Connections (`pages/connections.md`)
 > - Capture, sentence capture and voice (`pages/capture.md`)
 > - signed-out pages and Vantage's own emails (`pages/signed-out.md`): for everyone, not behind the switch
+> - frame extras: top-bar Ask Scout and Feedback, the icon, points per touchpoint (`pages/frame-extras.md`)
 
 **Project:** Vantage
 **Scaffolded with:** the `ui-ux-pro-max` skill (`--design-system --persist`), then rewritten by hand to the approved brand. Every later design decision goes through that skill as well.

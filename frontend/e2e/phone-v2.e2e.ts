@@ -450,6 +450,43 @@ test("Log a touchpoint and Record an ask fit a small phone and scroll inside", a
   }
 })
 
+test("windows you type in open near the top on a phone and stay centred from 768", async ({ page }) => {
+  // The keyboard takes the lower half of a phone's screen, so these windows are pinned 16px from the top.
+  const windows = [
+    {
+      name: "search window",
+      path: "/dashboard",
+      open: () => openCapture(page),
+      dialog: () => captureDialog(page),
+    },
+    {
+      name: "Add a task",
+      path: "/dashboard?view=tasks",
+      open: () => page.getByRole("button", { name: "Add a task", exact: true }).click(),
+      dialog: () => page.getByTestId("add-task-dialog"),
+    },
+  ]
+  for (const w of windows) {
+    for (const width of [PHONE, 1024]) {
+      await at(page, width, w.path)
+      if (width === 1024 && w.name === "search window") await page.keyboard.press("Control+k")
+      else await w.open()
+      const dialog = w.dialog()
+      await expect(dialog, `${w.name} at ${width}`).toBeVisible()
+      await settled(dialog)
+      const found = await box(dialog)
+      if (width === PHONE) {
+        expect.soft(Math.abs(found.y - 16), `${w.name} at ${width}: 16px from the top (y ${found.y})`).toBeLessThan(1.5)
+      } else {
+        const middle = found.y + found.height / 2
+        expect.soft(Math.abs(middle - HEIGHT / 2), `${w.name} at ${width}: centred (middle ${middle})`).toBeLessThan(1.5)
+      }
+      await page.keyboard.press("Escape")
+      await expect(dialog, `${w.name} at ${width}`).toBeHidden()
+    }
+  }
+})
+
 test("a toast sits above the bar", async ({ page }) => {
   // This saves the signed-in owner's existing name back unchanged: it is the one way to get a
   // real success toast ("Profile updated") without adding a write of our own.

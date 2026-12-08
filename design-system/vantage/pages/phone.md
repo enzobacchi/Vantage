@@ -114,6 +114,7 @@ These are the rules the phone pass checks each built screen against. They add no
 - **A row's actions** go on their own line under the row's text, lined up with the text, when they do not fit beside it.
 - **Buttons in a header** share a row in equal widths; the one filled button is full width on its own line.
 - **Windows** are never taller than the screen: at most `85dvh`, scrolling inside, with controls 44px tall. Log a touchpoint and Record an ask are shared with v1, so their phone classes match only inside `data-ui="v2"` (`components/v2/phone/window-fit.ts`) and v1 keeps its pixels.
+- **Windows you type in open near the top** under 768px, 16px below the top of the screen (`V2_WINDOW_TOP` in `components/v2/phone/window-fit.ts`), not in the middle. A phone's keyboard takes the lower half of the screen without resizing the page, so a centred window would lose its Save button under it; pinned to the top, the keyboard covers empty space. From 768px windows stay centred. The search window (opened by the bar's Capture button) is one of them.
 - **Targets** are 44px with 8px between them, also for links inside text.
 - **Call and Text** appear only when the number on file is a plain phone number (digits, spaces, dashes, dots, brackets and a leading plus). Anything else is shown as text with no button. Pressing Call or Text logs nothing: "Log a touchpoint" is beside them.
 
@@ -132,7 +133,11 @@ Back link, initials, name and the one-line summary as today. Then one row of equ
 - Swiping the sheet down to close it (the close button, a press outside and Escape do it).
 - Larger close buttons on every other window and sheet (the small X is in files v1 shares).
 - Putting focus back on More after My profile or Help & feedback closes. Those two windows belong to the shared frame and have no opener of their own, so they leave focus on the page, on a computer as well. The page stays usable; a keyboard user starts again from the top.
-- Phone fixes to Giving, Campaigns, Mailings, Reports, Connections, the map, Capture and Tasks: release 2 of this slice.
+- The spreadsheet import wizard on Connections at phone width. It is the v1 component, reused unchanged, and matching a file's columns is a job for a computer (owner's decision, 2026-12-07).
+- Scout's chat window at phone width (it opens centred, so the keyboard covers its message box; its buttons are 28 to 32px). It goes with the v2 chat window, the Capture slice's next stage (owner's decision, 2026-12-07).
+- The capture window's pinned buttons while the keyboard is up. The note box is at the top, so typing works; lifting the buttons above the keyboard needs the shared `viewport` setting (see "Opened from the Home Screen").
+- Show me's filter choices on the map keep wrapping onto several lines: they are choices in a form, not a strip of suggestions.
+- Phone fixes to Giving beyond its table, Campaigns, Mailings, Reports, Connections, the map, Capture, Tasks and Grants: release 2 of this slice (planned). Built ahead of it: the search window and Tasks' Add and Edit windows open near the top.
 
 ## Opened from the Home Screen
 

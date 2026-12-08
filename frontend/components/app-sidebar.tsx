@@ -116,7 +116,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" asChild>
-                <Link href="/dashboard" className="flex items-center gap-2">
+                <Link prefetch={false} href="/dashboard" className="flex items-center gap-2">
                   <SidebarLogo
                     logoUrl={org?.logo_url}
                     alt={org?.name ?? "Organization"}
@@ -144,6 +144,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                     asChild
                   >
                     <Link
+                      prefetch={false}
                       href={viewHref("dashboard")}
                       onClick={() => setActiveViewOnly("dashboard")}
                     >
@@ -174,6 +175,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                             isActive={isActive("donor-crm")}
                           >
                             <Link
+                              prefetch={false}
                               href={viewHref("donor-crm")}
                               onClick={() => setActiveViewOnly("donor-crm")}
                             >
@@ -188,6 +190,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                             isActive={isActive("tasks")}
                           >
                             <Link
+                              prefetch={false}
                               href={viewHref("tasks")}
                               onClick={() => setActiveViewOnly("tasks")}
                             >
@@ -208,6 +211,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                     asChild
                   >
                     <Link
+                      prefetch={false}
                       href={viewHref("donor-map")}
                       onClick={() => setActiveViewOnly("donor-map")}
                     >
@@ -238,6 +242,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                             isActive={isActive("donations")}
                           >
                             <Link
+                              prefetch={false}
                               href={viewHref("donations")}
                               onClick={() => setActiveViewOnly("donations")}
                             >
@@ -251,7 +256,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                             asChild
                             isActive={pathname === "/dashboard/donations/entry"}
                           >
-                            <Link href="/dashboard/donations/entry">
+                            <Link prefetch={false} href="/dashboard/donations/entry">
                               <DollarSign />
                               <span>Log Donation</span>
                             </Link>
@@ -267,7 +272,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                     isActive={pathname === "/dashboard/pipeline"}
                     asChild
                   >
-                    <Link href="/dashboard/pipeline">
+                    <Link prefetch={false} href="/dashboard/pipeline">
                       <Target />
                       <span>Pipeline</span>
                     </Link>
@@ -280,6 +285,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
                     asChild
                   >
                     <Link
+                      prefetch={false}
                       href={viewHref("saved-reports")}
                       onClick={() => setActiveViewOnly("saved-reports")}
                     >
@@ -308,7 +314,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
               <SidebarMenu>
                 <SidebarMenuItem>
                   <SidebarMenuButton tooltip="Settings" asChild>
-                    <Link href={viewHref("settings")}>
+                    <Link prefetch={false} href={viewHref("settings")}>
                       <Settings />
                       <span>Settings</span>
                     </Link>

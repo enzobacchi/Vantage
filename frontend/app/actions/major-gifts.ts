@@ -4,7 +4,7 @@ import { z } from "zod"
 
 import type { Section } from "@/app/actions/home"
 import { createOpportunity, deleteOpportunity, updateOpportunity } from "@/app/actions/pipeline"
-import { getOrgAssignees } from "@/app/actions/team"
+import { listOrgAssignees } from "@/lib/org-assignees"
 import { logAuditEvent } from "@/lib/audit"
 import { getCurrentUserOrgWithRole } from "@/lib/auth"
 import { localDate, safeTimeZone } from "@/lib/home/week"
@@ -124,7 +124,7 @@ export async function getMajorGiftsV2(input: { timeZone?: string }): Promise<Maj
     const [rulesResult, monthResult, teamResult, kindsResult] = await Promise.allSettled([
       loadRules(admin, orgId),
       loadFiscalStartMonth(admin, orgId),
-      getOrgAssignees(),
+      listOrgAssignees(orgId),
       loadTouchpointKinds(admin, orgId),
     ])
     if (rulesResult.status === "rejected") console.error(`${LOG} rules failed`, rulesResult.reason)

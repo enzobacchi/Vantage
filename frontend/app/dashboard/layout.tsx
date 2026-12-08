@@ -1,3 +1,4 @@
+import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { getCurrentUserOrg } from "@/lib/auth"
 import { hasAcceptedTerms } from "@/app/actions/legal"
@@ -22,6 +23,8 @@ export default async function DashboardLayout({
     getOrgSubscription(userOrg.orgId),
     getShellUi(userOrg.orgId),
   ])
+  // Set by the QuickBooks callback for a signed-out visitor; the frame claims it once (PendingOrgLinker).
+  const pendingOrg = (await cookies()).has("qb_pending_org_id")
   const limits = resolveTrialLimits(subscription.planId, subscription.trialTier)
   const planSummary = {
     planName: limits.name,
@@ -37,6 +40,7 @@ export default async function DashboardLayout({
         onboardingDone={onboardingDone}
         planSummary={planSummary}
         ui={ui}
+        pendingOrg={pendingOrg}
       >
         {children}
       </DashboardShell>

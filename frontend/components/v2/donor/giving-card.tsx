@@ -94,7 +94,7 @@ export function GivingCard({ giving, onRetry }: { giving: Section<GivingView>; o
             <div key={ask.id} className={ROW}>
               <dt className="text-ink-2">Open ask</dt>
               <dd className="m-0 text-right font-semibold">
-                <Link href={MAJOR_GIFTS_HREF} className={`${LINK_FOCUS} text-indigo-text`}>
+                <Link prefetch={false} href={MAJOR_GIFTS_HREF} className={`${LINK_FOCUS} text-indigo-text`}>
                   {ask.label}
                 </Link>
               </dd>

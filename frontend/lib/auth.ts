@@ -48,7 +48,10 @@ export async function pickBestMembership(
     .from("organization_members")
     .select("organization_id, role")
     .eq("user_id", userId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false })
+    // Two memberships created at the same instant: the membership id decides, as in
+    // proxy.ts pickGatingOrgId and the database function gate_org_subscription.
+    .order("id", { ascending: true });
 
   if (memberError || !members || members.length === 0) {
     return null;

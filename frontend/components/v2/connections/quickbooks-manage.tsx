@@ -107,7 +107,7 @@ export function QuickBooksManage({ id, qb, status, state, connectError }: Props)
                     Contact us
                   </a>
                 ) : (
-                  <Link href={BILLING_HREF} className={`${LINK_FOCUS} font-semibold text-indigo-text underline`}>
+                  <Link prefetch={false} href={BILLING_HREF} className={`${LINK_FOCUS} font-semibold text-indigo-text underline`}>
                     See plans
                   </Link>
                 )}

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto"
 
 import { z } from "zod"
 
-import { getOrgAssignees } from "@/app/actions/team"
+import { listOrgAssignees } from "@/lib/org-assignees"
 import { logAuditEvent } from "@/lib/audit"
 import { getCurrentUserOrgWithRole } from "@/lib/auth"
 import { localDate, safeTimeZone } from "@/lib/home/week"
@@ -430,7 +430,7 @@ export async function getMailingV2(input: {
 
     const [tagsR, ownersR, reportsR, namesR] = await Promise.allSettled([
       listTags(admin, orgId),
-      getOrgAssignees(),
+      listOrgAssignees(orgId),
       listRunnableReports(admin, orgId, userId),
       senderFirstNames(admin, [mailing.sentBy]),
     ])

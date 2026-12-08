@@ -2,7 +2,7 @@
 
 import { z } from "zod"
 
-import { getOrgAssignees } from "@/app/actions/team"
+import { listOrgAssignees } from "@/lib/org-assignees"
 import { getCurrentUserOrg } from "@/lib/auth"
 import { centreOf, milesBetween, parseLatLng } from "@/lib/donor-map/geo"
 import { drivingTimes, findPlace } from "@/lib/donor-map/mapbox"
@@ -37,7 +37,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
  * action refuses unless `experience_v2` is on for the organisation, and the
  * organisation check happens before any request to Mapbox. The map's "Where
  * they stand" labels and team list come from the donors list's own org-scoped
- * reads (`loadFirstGifts`, `loadMonthlyStopped`, `getOrgAssignees`; team
+ * reads (`loadFirstGifts`, `loadMonthlyStopped`, `listOrgAssignees`; team
  * members as user id and name only), so the two pages agree. Nothing here
  * writes (meters are read through `listMeterFills`, never `getDonorMeter`,
  * which creates a meter row). Nothing here throws to the browser. A trip
@@ -95,7 +95,7 @@ export async function getDonorMapV2(input: { timeZone?: string }): Promise<Donor
     const [firstGifts, monthlyStopped, team] = await Promise.allSettled([
       loadFirstGifts(admin, orgId, today),
       loadMonthlyStopped(admin, orgId, rows, today),
-      getOrgAssignees(),
+      listOrgAssignees(orgId),
     ])
     let standKnown = false
     if (firstGifts.status === "fulfilled" && monthlyStopped.status === "fulfilled") {

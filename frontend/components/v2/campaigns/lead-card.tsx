@@ -64,6 +64,7 @@ export function LeadCard({ campaign: c, today, days, onEdit, onRetry, headingRef
                   {" · "}
                   {largest.donorId && isDonorId(largest.donorId) ? (
                     <Link
+                      prefetch={false}
                       href={`/dashboard/donors/${largest.donorId}`}
                       className={cn(LINK_FOCUS, "text-indigo-text underline")}
                     >

@@ -638,7 +638,9 @@ test.describe("Campaigns v2", () => {
     const giving = names.indexOf("Giving")
     expect(giving, `menu: ${names.join(", ")}`).toBeGreaterThanOrEqual(0)
     // Giving's own sub-item sits between them.
-    expect(names.slice(giving, giving + 4)).toEqual(["Giving", "Log a gift", "Campaigns", "Reports"])
+    expect(names.slice(giving, giving + 3)).toEqual(["Giving", "Log a gift", "Campaigns"])
+    // Reports comes later in the menu (Mailings joined between them in slice 11).
+    expect(names.indexOf("Reports")).toBeGreaterThan(names.indexOf("Campaigns"))
 
     await main(page).getByRole("link", { name: "Campaigns", exact: true }).click()
     await expect(page).toHaveURL(PAGE_URL)

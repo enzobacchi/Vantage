@@ -95,7 +95,7 @@ export function PeopleGroup({
                   Reach out
                 </button>
               ) : (
-                <Link href={profile} aria-label={`${outOfTouch ? "Reach out to" : "Open"} ${p.name}`} className={`${BTN_SECONDARY} shrink-0`}>
+                <Link prefetch={false} href={profile} aria-label={`${outOfTouch ? "Reach out to" : "Open"} ${p.name}`} className={`${BTN_SECONDARY} shrink-0`}>
                   {outOfTouch ? "Reach out" : "Open"}
                 </Link>
               )}

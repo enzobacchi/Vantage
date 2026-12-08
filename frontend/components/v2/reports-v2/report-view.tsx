@@ -420,7 +420,7 @@ export function ReportView(props: ReportViewProps) {
             Ask Scout
           </button>
           {shown.aboutCampaign && (
-            <Link href="/dashboard/campaigns" data-testid="see-campaigns" className={BTN_TEXT}>
+            <Link prefetch={false} href="/dashboard/campaigns" data-testid="see-campaigns" className={BTN_TEXT}>
               See Campaigns
             </Link>
           )}

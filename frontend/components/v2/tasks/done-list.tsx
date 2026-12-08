@@ -125,6 +125,7 @@ export function DoneList({ today, timeZone, version, onChanged }: DoneListProps)
                   <p className="m-0 flex flex-wrap items-center text-sm leading-5 text-ink-2">
                     {item.donor ? (
                       <Link
+                        prefetch={false}
                         href={`/dashboard/donors/${item.donor.id}`}
                         className={cn(LINK_FOCUS, "inline-flex min-h-11 items-center text-indigo-text hover:underline")}
                       >

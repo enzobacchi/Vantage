@@ -2,7 +2,7 @@
 
 import * as React from "react"
 
-import { getCaptureVoiceV2 } from "@/app/actions/capture"
+import { useAppShell } from "@/components/app-shell"
 
 /**
  * Small, always-loaded pieces of Capture's voice, shared by the capture bar
@@ -19,39 +19,19 @@ export function browserCanRecord(): boolean {
   )
 }
 
-let voiceCheck: Promise<boolean> | null = null
-
-/** Asked once per page load; a failed check means no microphone. */
-function checkVoice(): Promise<boolean> {
-  if (!voiceCheck) {
-    voiceCheck = getCaptureVoiceV2()
-      .then((r) => r.enabled)
-      .catch(() => {
-        voiceCheck = null
-        return false
-      })
-  }
-  return voiceCheck
-}
+/** Whether the browser can record never changes during a visit. */
+const noChange = () => () => {}
 
 /**
- * Whether to show a microphone: the organisation has voice on and this
- * browser can record. False until known, so the server and first browser
+ * Whether to show a microphone: the organisation has voice on (decided on the
+ * server and passed by the layout, `captureVoiceOn`) and this browser can
+ * record. False until the browser is known, so the server and first browser
  * render agree and nothing appears before it is real.
  */
 export function useVoiceAvailable(): boolean {
-  const [available, setAvailable] = React.useState(false)
-  React.useEffect(() => {
-    if (!browserCanRecord()) return
-    let cancelled = false
-    void checkVoice().then((on) => {
-      if (!cancelled) setAvailable(on)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-  return available
+  const { captureVoice } = useAppShell()
+  const canRecord = React.useSyncExternalStore(noChange, browserCanRecord, () => false)
+  return captureVoice && canRecord
 }
 
 type AudioContextCtor = typeof AudioContext

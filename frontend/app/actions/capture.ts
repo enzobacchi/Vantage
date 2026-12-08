@@ -5,10 +5,10 @@ import { revalidatePath } from "next/cache"
 import { headers } from "next/headers"
 import { z } from "zod"
 
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { buildNameIndex } from "@/lib/capture/names"
 import { answerSchema, buildSystemPrompt, buildUserPrompt } from "@/lib/capture/prompt"
-import { FIXED_READER_HEADER, allowsTestStandIn, pickReader } from "@/lib/capture/reader"
+import { FIXED_READER_HEADER, pickReader } from "@/lib/capture/reader"
 import { redactNote } from "@/lib/capture/redact"
 import { exceedsCardLimit, idsToLoad, resolveCards } from "@/lib/capture/resolve"
 import { loadLastTouches } from "@/lib/major-gifts/service"
@@ -41,7 +41,7 @@ import { localDate, safeTimeZone, weekdayName } from "@/lib/home/week"
 import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { quickLogKinds } from "@/lib/meter/quick-log"
 import { listMeterFills } from "@/lib/meter/service"
-import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
+import type { ResolvedFeatures } from "@/lib/org-features"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -72,10 +72,10 @@ const SAVE_ID_WINDOW_MS = 15 * 60_000
 async function v2Context(): Promise<
   { ok: true; orgId: string; userId: string; admin: Admin; features: ResolvedFeatures } | { ok: false; reason: Refusal }
 > {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
   return { ok: true, orgId: org.orgId, userId: org.userId, admin, features }
 }
@@ -95,25 +95,6 @@ function errorMessage(e: unknown): string {
 export type CaptureKindOption = { key: string; label: string; points: number }
 
 // ── Voice ───────────────────────────────────────────────────────────────────
-
-/**
- * Whether the microphone shows: the organisation has `capture_voice` (and
- * `experience_v2`), and the server can transcribe. The browser still checks
- * that it can record. The recording itself goes to `/api/capture/transcribe`.
- */
-export async function getCaptureVoiceV2(): Promise<{ enabled: boolean }> {
-  try {
-    const ctx = await v2Context()
-    if (!ctx.ok) return { enabled: false }
-    if (!ctx.features.capture_voice) return { enabled: false }
-    if (process.env.OPENAI_API_KEY) return { enabled: true }
-    // Local browser tests transcribe with the stand-in, which needs no key.
-    return { enabled: allowsTestStandIn((await headers()).get(FIXED_READER_HEADER)) }
-  } catch (e) {
-    console.error(`${LOG} voice check failed:`, errorMessage(e))
-    return { enabled: false }
-  }
-}
 
 // ── Read a note ─────────────────────────────────────────────────────────────
 

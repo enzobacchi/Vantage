@@ -1,5 +1,10 @@
-import { createServerSupabaseClient, getUserFromBearerToken } from "@/lib/supabase/server";
+import {
+  createServerSupabaseClient,
+  getUserFromBearerToken,
+  getUserIdFromBearerToken,
+} from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { getOrgFeatures, resolveFeatures, type ResolvedFeatures } from "@/lib/org-features";
 import {
   TRIAL_DURATION_DAYS,
   clearPendingTrialTier,
@@ -21,15 +26,156 @@ export type CurrentUserOrgWithRole = CurrentUserOrg & {
 };
 
 /**
- * Shared helper: authenticates the user via cookie or Bearer token.
+ * Everything a server call needs to know about its caller, from one lookup: who they are, which
+ * organisation they are in (the same rule everywhere, see `pickBestMembership`), their role, the
+ * organisation's name and logo (the frame shows them) and its feature switches.
  */
-async function getAuthenticatedUser() {
+export type SessionContext = CurrentUserOrgWithRole & {
+  orgName: string | null;
+  orgLogoUrl: string | null;
+  features: ResolvedFeatures;
+};
+
+type SignedIn = { userId: string; via: "cookie" | "bearer" };
+
+/**
+ * Who is calling, checked locally with `getClaims` (Enzo, 2026-12-07): the sign-in token's
+ * signature and expiry against the project's published keys, which supabase-js caches across
+ * requests, so there is no trip to Supabase Auth. An expired session is refreshed through the
+ * cookies as before. Accepted trade-off: a session revoked on another device stays usable until
+ * its token expires, up to 1 hour. Mobile clients send a Bearer token instead of cookies.
+ */
+async function getSignedIn(): Promise<SignedIn | null> {
   const supabase = await createServerSupabaseClient();
-  const {
-    data: { user: cookieUser },
-    error: sessionError,
-  } = await supabase.auth.getUser();
-  return cookieUser && !sessionError ? cookieUser : await getUserFromBearerToken();
+  const { data, error } = await supabase.auth.getClaims();
+  const sub = error ? null : data?.claims?.sub;
+  if (typeof sub === "string" && sub.length > 0) return { userId: sub, via: "cookie" };
+  const bearerId = await getUserIdFromBearerToken();
+  return bearerId ? { userId: bearerId, via: "bearer" } : null;
+}
+
+/** The full user record (name, email, signup details): only needed to create a first organisation. */
+async function getFullUser(via: SignedIn["via"]) {
+  if (via === "bearer") return getUserFromBearerToken();
+  const supabase = await createServerSupabaseClient();
+  const { data, error } = await supabase.auth.getUser();
+  return error ? null : data.user;
+}
+
+type Membership = Omit<SessionContext, "userId">;
+
+/** The `features` column of `current_membership`: a JSON array of {feature_key, enabled}. */
+export function featuresFromJson(raw: unknown): ResolvedFeatures {
+  const rows = Array.isArray(raw)
+    ? raw.filter(
+        (r): r is { feature_key: string; enabled: boolean } =>
+          typeof r === "object" &&
+          r !== null &&
+          typeof (r as { feature_key?: unknown }).feature_key === "string" &&
+          typeof (r as { enabled?: unknown }).enabled === "boolean"
+      )
+    : [];
+  return resolveFeatures(rows);
+}
+
+/**
+ * Set once the database has said `current_membership` does not exist (the migration not applied
+ * yet), so this server instance stops paying a failed trip on every call. Other errors are
+ * retried each time.
+ */
+let membershipFunctionMissing = false;
+
+/** PostgREST's answer for a function it cannot find (PGRST202), or Postgres's (42883). */
+function isMissingFunction(error: { code?: string; message: string }): boolean {
+  return error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message);
+}
+
+/**
+ * The caller's membership in one database trip (`current_membership`, migration
+ * 20261216000001_current_membership). If that function cannot be called (not applied yet, or an
+ * error), the same answer from the separate queries it replaced. Null: no membership.
+ */
+async function loadMembership(userId: string): Promise<Membership | null> {
+  const admin = createAdminClient();
+  if (!membershipFunctionMissing) {
+    const { data, error } = await admin.rpc("current_membership", { p_user_id: userId });
+    if (!error) return membershipFromRow(data);
+    if (isMissingFunction(error)) membershipFunctionMissing = true;
+    console.warn("[auth] current_membership unavailable, using separate queries:", error.message);
+  }
+  return loadMembershipSeparately(admin, userId);
+}
+
+/** The row `current_membership` returns, or null when the user has no membership. */
+function membershipFromRow(data: unknown): Membership | null {
+  const row = (data as Array<{
+    org_id: string;
+    role: string | null;
+    org_name: string | null;
+    org_logo_url: string | null;
+    features: unknown;
+  }> | null)?.[0];
+  if (!row) return null;
+  return {
+    orgId: row.org_id,
+    role: row.role ?? "member",
+    orgName: row.org_name,
+    orgLogoUrl: row.org_logo_url,
+    features: featuresFromJson(row.features),
+  };
+}
+
+/** The same answer from the separate queries `current_membership` replaced. */
+async function loadMembershipSeparately(
+  admin: ReturnType<typeof createAdminClient>,
+  userId: string
+): Promise<Membership | null> {
+  const membership = await pickBestMembership(userId);
+  if (!membership) return null;
+  const [features, { data: org }] = await Promise.all([
+    getOrgFeatures(membership.organization_id, admin),
+    admin.from("organizations").select("name, logo_url").eq("id", membership.organization_id).maybeSingle(),
+  ]);
+  return {
+    orgId: membership.organization_id,
+    role: membership.role,
+    orgName: (org as { name: string | null } | null)?.name ?? null,
+    orgLogoUrl: (org as { logo_url: string | null } | null)?.logo_url ?? null,
+    features,
+  };
+}
+
+/**
+ * The one lookup behind every org-scoped server call: the caller, their organisation, role, name,
+ * logo and feature switches, in one database trip after a local sign-in check. Returns null when
+ * nobody is signed in.
+ *
+ * A signed-in user with no organisation yet gets one created (as `getCurrentUserOrg` always did),
+ * unless `createOrg: false`, which answers null instead (as `getCurrentUserOrgWithRole` did).
+ *
+ * Not wrapped in React `cache`: sharing one answer between a layout and its page made them
+ * finish together and broke hydration on /dashboard/mailings (speed release 1).
+ */
+export async function getSessionContext(
+  opts: { createOrg?: boolean } = {}
+): Promise<SessionContext | null> {
+  const signedIn = await getSignedIn();
+  if (!signedIn) return null;
+
+  const membership = await loadMembership(signedIn.userId);
+  if (membership) return { userId: signedIn.userId, ...membership };
+  if (opts.createOrg === false) return null;
+
+  const created = await createFirstOrganization(signedIn);
+  if (!created) return null;
+  return {
+    userId: signedIn.userId,
+    orgId: created.orgId,
+    role: "owner",
+    orgName: created.orgName,
+    orgLogoUrl: null,
+    features: resolveFeatures([]),
+  };
 }
 
 /**
@@ -38,7 +184,9 @@ async function getAuthenticatedUser() {
  * Returns the chosen membership with org ID and role, or null if no memberships exist.
  *
  * Also used by the QuickBooks OAuth callback so token binding resolves the same
- * org as every other org-scoped path — they must never diverge.
+ * org as every other org-scoped path — they must never diverge. The rule has four copies:
+ * this one, proxy.ts pickGatingOrgId, and the database functions gate_org_subscription and
+ * current_membership (getSessionContext's one-trip lookup, which falls back to this).
  */
 export async function pickBestMembership(
   userId: string
@@ -83,66 +231,69 @@ export async function pickBestMembership(
 }
 
 /**
- * Returns the current user's ID and their organization ID (first membership).
+ * Returns the current user's ID and their organization ID.
  * Use in API routes and server code to scope data. Returns null if not logged in.
  * If the user has no organization yet, a default org is created and the user is added
  * so the dashboard and other org-scoped APIs can load.
  */
 export async function getCurrentUserOrg(): Promise<CurrentUserOrg | null> {
-  const user = await getAuthenticatedUser();
-  if (!user?.id) {
+  const ctx = await getSessionContext();
+  return ctx ? { userId: ctx.userId, orgId: ctx.orgId } : null;
+}
+
+/**
+ * A signed-in user with no organisation (e.g. email signup): create their org, add them as
+ * owner and start the trial, so the dashboard loads. Named from the org_name they entered at
+ * signup; a generic name for legacy/blank signups.
+ */
+async function createFirstOrganization(
+  signedIn: SignedIn
+): Promise<{ orgId: string; orgName: string } | null> {
+  const user = await getFullUser(signedIn.via);
+  if (!user?.id || user.id !== signedIn.userId) {
     return null;
   }
 
-  const membership = await pickBestMembership(user.id);
+  const orgName =
+    (user.user_metadata?.org_name as string | undefined)?.trim() || "My Organization";
+  const admin = createAdminClient();
+  const { data: newOrg, error: orgError } = await admin
+    .from("organizations")
+    .insert({ name: orgName })
+    .select("id")
+    .single();
 
-  if (!membership) {
-    // User has no org (e.g. email signup). Create their org and add them so
-    // the dashboard loads. Name it from the org_name they entered at signup;
-    // fall back to a generic name for legacy/blank signups.
-    const orgName =
-      (user.user_metadata?.org_name as string | undefined)?.trim() || "My Organization";
-    const admin = createAdminClient();
-    const { data: newOrg, error: orgError } = await admin
-      .from("organizations")
-      .insert({ name: orgName })
-      .select("id")
-      .single();
-
-    if (orgError || !newOrg?.id) {
-      return null;
-    }
-
-    const orgId = (newOrg as { id: string }).id;
-
-    const { error: linkError } = await admin
-      .from("organization_members")
-      .upsert(
-        { user_id: user.id, organization_id: orgId, role: "owner" },
-        { onConflict: "user_id,organization_id" }
-      );
-
-    if (linkError) {
-      return null;
-    }
-
-    // The donor-count size picked at signup (Small/Medium/Large) sets the
-    // trial's caps. Prefer the copy saved on the account — it survives email
-    // confirmation in another browser — and fall back to the signup cookie.
-    const trialTier =
-      parseTrialTier(user.user_metadata?.trial_tier) ?? (await readPendingTrialTier());
-
-    await startFreeTrial({
-      orgId,
-      email: user.email ?? null,
-      fullName: (user.user_metadata?.full_name as string | undefined) ?? null,
-      trialTier,
-    });
-
-    return { userId: user.id, orgId };
+  if (orgError || !newOrg?.id) {
+    return null;
   }
 
-  return { userId: user.id, orgId: membership.organization_id };
+  const orgId = (newOrg as { id: string }).id;
+
+  const { error: linkError } = await admin
+    .from("organization_members")
+    .upsert(
+      { user_id: user.id, organization_id: orgId, role: "owner" },
+      { onConflict: "user_id,organization_id" }
+    );
+
+  if (linkError) {
+    return null;
+  }
+
+  // The donor-count size picked at signup (Small/Medium/Large) sets the
+  // trial's caps. Prefer the copy saved on the account — it survives email
+  // confirmation in another browser — and fall back to the signup cookie.
+  const trialTier =
+    parseTrialTier(user.user_metadata?.trial_tier) ?? (await readPendingTrialTier());
+
+  await startFreeTrial({
+    orgId,
+    email: user.email ?? null,
+    fullName: (user.user_metadata?.full_name as string | undefined) ?? null,
+    trialTier,
+  });
+
+  return { orgId, orgName };
 }
 
 /**
@@ -213,21 +364,8 @@ async function startFreeTrial(opts: {
  * Use for team/invite actions that require owner or admin.
  */
 export async function getCurrentUserOrgWithRole(): Promise<CurrentUserOrgWithRole | null> {
-  const user = await getAuthenticatedUser();
-  if (!user?.id) {
-    return null;
-  }
-
-  const membership = await pickBestMembership(user.id);
-  if (!membership) {
-    return null;
-  }
-
-  return {
-    userId: user.id,
-    orgId: membership.organization_id,
-    role: membership.role,
-  };
+  const ctx = await getSessionContext({ createOrg: false });
+  return ctx ? { userId: ctx.userId, orgId: ctx.orgId, role: ctx.role } : null;
 }
 
 /**

@@ -2,7 +2,7 @@
 
 import type { Section } from "@/app/actions/home"
 import type { OrgAssignee } from "@/app/actions/team"
-import { getCurrentUserOrgWithRole } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { listOrgAssignees } from "@/lib/org-assignees"
 import { yearOf } from "@/lib/donor-profile/format"
 import { buildGiving } from "@/lib/donor-profile/giving"
@@ -32,7 +32,6 @@ import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { getDonorMeter, type DonorMeter } from "@/lib/meter/service"
 import { hasMeter, switchedByLine, type MeterMode } from "@/lib/meter-toggle/rules"
 import { loadDonorSwitch, loadMeterMode, meterChoiceReady } from "@/lib/meter-toggle/service"
-import { getOrgFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 import type { Teammate } from "@/lib/tasks/owners"
 
@@ -109,10 +108,10 @@ function value<T>(result: PromiseSettledResult<T>): T {
 }
 
 export async function getDonorProfileV2(input: { donorId: string; timeZone?: string }): Promise<DonorProfileV2Result> {
-  const org = await getCurrentUserOrgWithRole()
+  const org = await getSessionContext({ createOrg: false })
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
 
   const donorId = parseDonorId(input?.donorId)

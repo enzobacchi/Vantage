@@ -149,3 +149,43 @@ Release 1's local estimate (0.5–0.7 s) missed two things that only production 
 2. **The browser sends server actions one at a time.** Every first load sends three frame actions (about 0.6–0.9 s each) before the screen's own loader can start: about 2.2 s of every first load.
 
 Release 2 works through these in order (plan: proxy, then one-trip sign-in lookup and frame actions, then the screens one at a time). Each step adds its production numbers below.
+
+### Release 2, step 1 live (PR #63, 2026-12-07)
+
+The proxy checks the sign-in token itself (`getClaims`) and remembers "let through" for five minutes. Same organisation, browser and method as above, one try per screen. First load:
+
+| Screen | Before | After |
+|---|---|---|
+| Home | 4.8 s | 3.0 s |
+| Donors list | 4.8 s | 2.7 s |
+| Donor profile | 4.1 s | 2.2 s |
+| Tasks | 4.2 s | 1.9 s |
+| Major gifts | 4.6 s | 2.3 s |
+| Giving, all gifts | 5.6 s | 2.5 s |
+| Campaigns | 4.0 s | 2.1 s |
+| Mailings | 3.7 s | 1.7 s |
+| Reports | 3.8 s | 2.3 s |
+| Connections | 2.8 s | 1.7 s |
+
+A small signed-in route (`/api/quickbooks/status`) went from 0.63 s to 0.32 s. In Supabase's logs for the eight minutes after the deploy: no sign-in checks from Washington (all from `pdx1`, the functions), three paywall checks instead of one per request, and five key-set fetches (new server instances). Home still sends its four server actions one after another (0.4–0.7 s each); that is step 2.
+
+### Release 2, step 2, measured locally (2026-12-07, not deployed yet)
+
+One database trip for the caller's organisation, role and switches in every server call (`getSessionContext`, function `current_membership`), and the frame sends no server call on page load: the organisation's name and logo, whether quick log is on and whether Capture offers the microphone come from the layout (the third frame action was `getCaptureVoiceV2`, the microphone check). `e2e/speed.e2e.ts` on a local production build, every database request held 70 ms, middle of 3:
+
+| Screen | First load before | after | Server calls on a first load before → after | Menu click before | after |
+|---|---|---|---|---|---|
+| Home | 2.47 s | 0.98 s | 4 → 1 | 0.88 s | 0.62 s |
+| Donors list | 2.88 s | 1.26 s | 5 → 2 | 1.61 s | 1.16 s |
+| Donor profile | 2.83 s | 1.33 s | 4 → 1 | 2.40 s | 2.10 s |
+| Donors map | 2.64 s | 1.16 s | 4 → 1 | 1.05 s | 0.76 s |
+| Tasks | 2.26 s | 0.80 s | 4 → 1 | 0.97 s | 0.71 s |
+| Major gifts | 2.97 s | 1.49 s | 4 → 1 | 1.71 s | 1.46 s |
+| Giving, all gifts | 2.64 s | 0.93 s | 5 → 2 | 1.37 s | 0.87 s |
+| Giving, trends | 2.19 s | 0.99 s | 5 → 2 | 0.66 s | 0.40 s |
+| Campaigns | 2.36 s | 0.74 s | 4 → 1 | 1.24 s | 0.71 s |
+| Mailings | 2.16 s | 0.71 s | 4 → 1 | 0.88 s | 0.70 s |
+| Reports | 2.20 s | 0.75 s | 4 → 1 | 0.89 s | 0.67 s |
+| Connections | 2.04 s | 0.43 s | 4 → 1 | 1.59 s | 0.48 s |
+
+Sign-in database requests per first load fell from 7–10 to 0–2. What is left on a click is each screen's own loader (steps 3–6). Production numbers go here after the deploy.

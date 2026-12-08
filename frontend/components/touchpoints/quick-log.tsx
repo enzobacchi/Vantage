@@ -9,7 +9,6 @@ import {
   getQuickLogConfig,
   quickLogTouchpoint,
   undoQuickLog,
-  type QuickLogConfig,
   type QuickLogKindOption,
 } from "@/app/actions/touchpoints"
 import { Button } from "@/components/ui/button"
@@ -56,10 +55,19 @@ export function useQuickLog(): QuickLogContextValue {
 /**
  * Mounts the quick-log dialog once for the whole app shell and exposes
  * `useQuickLog()`. Renders nothing extra for organisations without the
- * `quick_log` feature.
+ * `quick_log` feature. Whether it is on comes from the layout (`enabled`), so
+ * "Log a touchpoint" shows on first paint; the kinds are fetched the first
+ * time the window opens, not on page load, so no server call waits ahead of
+ * the screen's own loader. `quickLogTouchpoint` still checks the feature.
  */
-export function QuickLogProvider({ children }: { children: React.ReactNode }) {
-  const [config, setConfig] = React.useState<QuickLogConfig>({ enabled: false })
+export function QuickLogProvider({
+  children,
+  enabled,
+}: {
+  children: React.ReactNode
+  enabled: boolean
+}) {
+  const [config, setConfig] = React.useState<KindsState>({ status: "idle" })
   const [dialog, setDialog] = React.useState<{ open: boolean; donor: PresetDonor | null; session: number }>({
     open: false,
     donor: null,
@@ -67,48 +75,107 @@ export function QuickLogProvider({ children }: { children: React.ReactNode }) {
   })
   const [version, setVersion] = React.useState(0)
 
+  const needKinds = enabled && dialog.open && config.status === "idle"
   React.useEffect(() => {
+    if (!needKinds) return
     let cancelled = false
     getQuickLogConfig()
       .then((c) => {
-        if (!cancelled) setConfig(c)
+        if (cancelled) return
+        setConfig(c.enabled ? { status: "ready", kinds: c.kinds, showPoints: c.showPoints } : { status: "failed" })
       })
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setConfig({ status: "failed" })
+      })
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [needKinds])
 
   const open = React.useCallback((donor?: PresetDonor) => {
     setDialog((d) => ({ open: true, donor: donor ?? null, session: d.session + 1 }))
+    // A failed load is tried again each time the window opens.
+    setConfig((c) => (c.status === "failed" ? { status: "idle" } : c))
   }, [])
   const bump = React.useCallback(() => setVersion((v) => v + 1), [])
+  const close = React.useCallback(() => setDialog((d) => ({ ...d, open: false })), [])
 
   const value = React.useMemo(
-    () => ({ enabled: config.enabled, open, version, changed: bump }),
-    [config.enabled, open, version, bump]
+    () => ({ enabled, open, version, changed: bump }),
+    [enabled, open, version, bump]
   )
 
   return (
     <QuickLogContext.Provider value={value}>
       {children}
-      {config.enabled && (
-        <Dialog open={dialog.open} onOpenChange={(next) => setDialog((d) => ({ ...d, open: next }))}>
+      {enabled && (
+        <Dialog
+          open={dialog.open}
+          onOpenChange={(next) => setDialog((d) => ({ ...d, open: next }))}
+        >
           <DialogContent className={`sm:max-w-md ${V2_WINDOW_FIT}`}>
-            {dialog.open && (
-              <QuickLogForm
-                key={dialog.session}
-                kinds={config.kinds}
-                showPoints={config.showPoints}
-                presetDonor={dialog.donor}
-                onClose={() => setDialog((d) => ({ ...d, open: false }))}
-                onChanged={bump}
-              />
-            )}
+            {dialog.open &&
+              (config.status === "ready" ? (
+                <QuickLogForm
+                  key={dialog.session}
+                  kinds={config.kinds}
+                  showPoints={config.showPoints}
+                  presetDonor={dialog.donor}
+                  onClose={close}
+                  onChanged={bump}
+                />
+              ) : (
+                <QuickLogLoading
+                  failed={config.status === "failed"}
+                  onRetry={() => setConfig({ status: "idle" })}
+                  onClose={close}
+                />
+              ))}
           </DialogContent>
         </Dialog>
       )}
     </QuickLogContext.Provider>
+  )
+}
+
+type KindsState =
+  | { status: "idle" }
+  | { status: "failed" }
+  | { status: "ready"; kinds: QuickLogKindOption[]; showPoints: boolean }
+
+/** The window while the kinds load (the first open only), or if they could not be loaded. */
+function QuickLogLoading({
+  failed,
+  onRetry,
+  onClose,
+}: {
+  failed: boolean
+  onRetry: () => void
+  onClose: () => void
+}) {
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Log a touchpoint</DialogTitle>
+        <DialogDescription>Pick what happened. A note is optional.</DialogDescription>
+      </DialogHeader>
+      {failed ? (
+        <p role="alert" className="py-6 text-sm text-muted-foreground">
+          Couldn&apos;t load this.
+        </p>
+      ) : (
+        <div className="flex justify-center py-8" aria-busy="true" aria-live="polite">
+          <Spinner />
+          <span className="sr-only">Loading</span>
+        </div>
+      )}
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose}>
+          Cancel
+        </Button>
+        {failed && <Button onClick={onRetry}>Try again</Button>}
+      </DialogFooter>
+    </>
   )
 }
 

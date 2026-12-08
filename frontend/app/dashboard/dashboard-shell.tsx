@@ -7,6 +7,7 @@ import { AppShellProvider } from "@/components/app-shell"
 import { cn } from "@/lib/utils"
 import { UiScope } from "@/components/v2/ui-scope"
 import type { ShellUi } from "@/lib/app-shell"
+import type { ShellSession } from "@/lib/shell-session"
 import { QuickLogProvider } from "@/components/touchpoints/quick-log"
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppHeaderV2 } from "@/components/v2/app-header-v2"
@@ -63,6 +64,7 @@ export default function DashboardShell({
   onboardingDone = true,
   planSummary,
   ui = "v1",
+  session,
   pendingOrg = false,
 }: {
   children: React.ReactNode
@@ -70,6 +72,8 @@ export default function DashboardShell({
   onboardingDone?: boolean
   planSummary?: PlanSummary
   ui?: ShellUi
+  /** Organisation name and logo, quick log and voice, from the layout's session lookup. */
+  session?: ShellSession
   /** A QuickBooks organisation is waiting to be linked to this user (dashboard layout). */
   pendingOrg?: boolean
 }) {
@@ -80,7 +84,7 @@ export default function DashboardShell({
       <StripeCheckoutLinker />
       <TosAcceptanceDialog open={!tosAccepted} />
       <NavProvider>
-        <AppShellProvider ui={ui}>
+        <AppShellProvider ui={ui} org={session?.org} captureVoice={session?.captureVoice ?? false}>
         <SidebarProvider
           defaultOpen={true}
           style={
@@ -91,7 +95,7 @@ export default function DashboardShell({
           }
         >
         <CommandMenuProvider>
-        <QuickLogProvider>
+        <QuickLogProvider enabled={session?.quickLog.enabled ?? false}>
         <ChatProvider>
         <DonorPopupProvider>
           {ui === "v2" ? <AppSidebarV2 /> : <AppSidebar />}

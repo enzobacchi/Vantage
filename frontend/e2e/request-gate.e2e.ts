@@ -83,6 +83,65 @@ test("signed-in and signed-out visitors cannot call it", async () => {
 })
 
 /**
+ * `current_membership` (migration 20261216000001_current_membership) is getSessionContext's
+ * one-trip lookup in lib/auth.ts: the same organisation rule again, plus the role, name, logo
+ * and feature switches. Four copies of one rule (pickBestMembership, proxy.ts pickGatingOrgId,
+ * gate_org_subscription and this), so it is compared with the others for every login.
+ */
+type MembershipRow = {
+  org_id: string
+  role: string
+  org_name: string | null
+  org_logo_url: string | null
+  features: Array<{ feature_key: string; enabled: boolean }>
+}
+
+async function membership(userId: string): Promise<MembershipRow[]> {
+  const { data, error } = await admin.rpc("current_membership", { p_user_id: userId })
+  if (error) throw new Error(`current_membership: ${error.message}`)
+  return (data ?? []) as MembershipRow[]
+}
+
+test("the session lookup chooses the same organisation, role, name and switches as the app", async () => {
+  const userIds = await everyMemberUserId()
+  expect(userIds.length).toBeGreaterThan(0)
+
+  for (const userId of userIds) {
+    const expected = await pickBestMembership(userId)
+    const [rows, gateRows] = await Promise.all([membership(userId), gate(userId)])
+    expect(rows.length, `one row for ${userId}`).toBe(1)
+    const row = rows[0]
+    expect(row.org_id, `organisation for ${userId}`).toBe(expected?.organization_id)
+    expect(row.org_id, `same as the gate for ${userId}`).toBe(gateRows[0]?.org_id)
+    expect(row.role, `role for ${userId}`).toBe(expected?.role)
+
+    const [{ data: org }, { data: switches }] = await Promise.all([
+      admin.from("organizations").select("name, logo_url").eq("id", row.org_id).single(),
+      admin.from("org_features").select("feature_key, enabled").eq("org_id", row.org_id),
+    ])
+    expect(row.org_name, `name for ${userId}`).toBe(org?.name ?? null)
+    expect(row.org_logo_url, `logo for ${userId}`).toBe(org?.logo_url ?? null)
+    const sortKeys = (list: Array<{ feature_key: string; enabled: boolean }>) =>
+      [...list].sort((a, b) => a.feature_key.localeCompare(b.feature_key))
+    expect(sortKeys(row.features), `switches for ${userId}`).toEqual(sortKeys(switches ?? []))
+  }
+})
+
+test("the session lookup: no membership gets no row, and visitors cannot call it", async () => {
+  expect(await membership(randomUUID())).toEqual([])
+
+  const { createClient } = await import("@supabase/supabase-js")
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  test.skip(!anonKey, "needs the local stack's anon key")
+  const anon = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "", anonKey ?? "", {
+    auth: { persistSession: false },
+  })
+  const { data, error } = await anon.rpc("current_membership", { p_user_id: randomUUID() })
+  expect(data).toBeNull()
+  expect(error).not.toBeNull()
+})
+
+/**
  * The gate itself, in a browser. `proxy.ts` skips plan gating in `next dev`, so these run
  * only against a production build (`next build` + `next start`, as for e2e/speed) and only
  * when asked: GATE_BUILD=1. They change the sample organisation's subscription and put it

@@ -1,6 +1,9 @@
+import { headers } from "next/headers"
 import { redirect } from "next/navigation"
-import { getCurrentUserOrg } from "@/lib/auth"
-import { getShellUi } from "@/lib/org-features/shell-ui"
+import { getSessionContext } from "@/lib/auth"
+import { FIXED_READER_HEADER } from "@/lib/capture/test-stand-in"
+import { shellSessionOf } from "@/lib/shell-session"
+import { shellUiOf } from "@/lib/org-features/shell-ui"
 import DashboardShell from "@/app/dashboard/dashboard-shell"
 import { LayoutRoot } from "@/components/layout-root"
 import { Separator } from "@/components/ui/separator"
@@ -10,22 +13,23 @@ export default async function SettingsLayout({
 }: {
   children: React.ReactNode
 }) {
-  const userOrg = await getCurrentUserOrg()
+  const userOrg = await getSessionContext()
   if (!userOrg) {
     redirect("/login?next=/settings")
   }
-  const ui = await getShellUi(userOrg.orgId)
+  const ui = shellUiOf(userOrg.features)
+  const session = shellSessionOf(userOrg, (await headers()).get(FIXED_READER_HEADER))
   // v2: the page draws its own heading (Connections has none of Settings'), see app/settings/page.tsx.
   if (ui === "v2") {
     return (
       <LayoutRoot>
-        <DashboardShell ui={ui}>{children}</DashboardShell>
+        <DashboardShell ui={ui} session={session}>{children}</DashboardShell>
       </LayoutRoot>
     )
   }
   return (
     <LayoutRoot>
-      <DashboardShell ui={ui}>
+      <DashboardShell ui={ui} session={session}>
         <div className="flex flex-1 flex-col">
           <header className="px-4 lg:px-6 pt-6">
             <h2 className="text-xl font-semibold">Settings</h2>

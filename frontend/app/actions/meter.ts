@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { logAuditEvent } from "@/lib/audit"
 import { parseAskInput, parseDonorId } from "@/lib/meter/ask-input"
 import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
@@ -18,7 +18,6 @@ import {
   type ReadyToAskRow,
 } from "@/lib/meter/service"
 import { donorHasMeter } from "@/lib/meter-toggle/service"
-import { isFeatureEnabled } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -37,9 +36,9 @@ const donorIdList = z.array(z.string().uuid()).max(200)
 const ownerFilter = z.union([z.literal("all"), z.literal("unassigned"), z.string().uuid()])
 
 async function meterSession(): Promise<Session | null> {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return null
-  if (!(await isFeatureEnabled(org.orgId, "touchpoint_meter"))) return null
+  if (!org.features.touchpoint_meter) return null
   return { orgId: org.orgId, userId: org.userId }
 }
 

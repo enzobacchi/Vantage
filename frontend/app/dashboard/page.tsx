@@ -14,8 +14,8 @@ import { TasksSkeleton } from "@/components/v2/tasks/tasks-skeleton"
 
 // The v1 screens, each loaded on demand, so a v2 organisation never downloads them (they
 // bring the chart, PDF, drag-and-drop and map libraries with them). The server still renders
-// the one in use, so a v1 organisation's HTML is what it always was; `loading` gives each its
-// own Suspense boundary, as for the v2 screens below. V1Preload fetches the rest for a v1
+// the one in use, so a v1 organisation's HTML is what it always was; each has its own
+// Suspense boundary (`lazyView`). V1Preload fetches the rest for a v1
 // organisation as soon as the page is up, so switching between them stays immediate.
 const V1_VIEWS = {
   dashboard: () => import("@/components/views/dashboard-view").then((m) => m.DashboardView),
@@ -27,14 +27,34 @@ const V1_VIEWS = {
   tasks: () => import("@/components/views/tasks-view").then((m) => m.TasksView),
 } as const
 
-const nothing = () => null
-const DashboardView = dynamic(V1_VIEWS.dashboard, { loading: nothing })
-const DonorCRMView = dynamic(V1_VIEWS["donor-crm"], { loading: nothing })
-const DonationsView = dynamic(V1_VIEWS.donations, { loading: nothing })
-const DonorMapView = dynamic(V1_VIEWS["donor-map"], { loading: nothing })
-const SavedReportsView = dynamic(V1_VIEWS["saved-reports"], { loading: nothing })
-const SettingsView = dynamic(V1_VIEWS.settings, { loading: nothing })
-const TasksView = dynamic(V1_VIEWS.tasks, { loading: nothing })
+/**
+ * A v1 screen loaded on demand: `React.lazy` as the only child of its own Suspense boundary.
+ * Not `next/dynamic`, which renders the lazy screen as the second of two children (after its
+ * preload tag). When the screen's code is not ready the moment hydration reaches it, the React
+ * bundled with Next 16.0 re-runs it and forgets that place, so every generated id below it
+ * (Radix popovers, selects) differs from the server's. As an only child it has no place to forget.
+ * The cost: the browser is not told to fetch the screen's code while the HTML arrives.
+ * Check: `HYDRATION=1 npx playwright test e2e/hydration-ids` (v1 frame).
+ */
+function lazyView(load: () => Promise<React.ComponentType>): React.ComponentType {
+  const Lazy = React.lazy(() => load().then((View) => ({ default: View })))
+  function LazyView() {
+    return (
+      <React.Suspense fallback={null}>
+        <Lazy />
+      </React.Suspense>
+    )
+  }
+  return LazyView
+}
+
+const DashboardView = lazyView(V1_VIEWS.dashboard)
+const DonorCRMView = lazyView(V1_VIEWS["donor-crm"])
+const DonationsView = lazyView(V1_VIEWS.donations)
+const DonorMapView = lazyView(V1_VIEWS["donor-map"])
+const SavedReportsView = lazyView(V1_VIEWS["saved-reports"])
+const SettingsView = lazyView(V1_VIEWS.settings)
+const TasksView = lazyView(V1_VIEWS.tasks)
 
 /** For a v1 organisation: fetch every v1 screen's code once the page is up. Renders nothing. */
 function V1Preload() {

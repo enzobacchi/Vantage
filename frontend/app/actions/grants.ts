@@ -3,7 +3,7 @@
 import { z } from "zod"
 
 import { logAuditEvent } from "@/lib/audit"
-import { getCurrentUserOrg, getCurrentUserOrgWithRole } from "@/lib/auth"
+import { getCurrentUserOrgWithRole, getSessionContext } from "@/lib/auth"
 import { money } from "@/lib/donor-profile/format"
 import { nextAfterWindow, selectDueSoon } from "@/lib/grants/due"
 import { isFinished, progressOf } from "@/lib/grants/progress"
@@ -40,7 +40,6 @@ import {
   type PaymentInput,
 } from "@/lib/grants/validate"
 import { localDate, safeTimeZone } from "@/lib/home/week"
-import { getOrgFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -125,10 +124,10 @@ const UNDO_WINDOW_MS = 10 * 60 * 1000
 async function v2Context(): Promise<
   { ok: true; orgId: string; userId: string; admin: Admin } | { ok: false; reason: "unauthorized" | "disabled" }
 > {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
   return { ok: true, orgId: org.orgId, userId: org.userId, admin }
 }

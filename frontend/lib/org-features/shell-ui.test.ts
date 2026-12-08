@@ -39,3 +39,13 @@ describe("getShellUi", () => {
     expect(await getShellUi("org-1")).toBe("v1")
   })
 })
+
+describe("shellUiOf", () => {
+  it("reads experience_v2 from features already loaded, without a lookup", async () => {
+    const { shellUiOf } = await import("./shell-ui")
+    lookup.calls = []
+    expect(shellUiOf({ experience_v2: true } as Parameters<typeof shellUiOf>[0])).toBe("v2")
+    expect(shellUiOf({ experience_v2: false } as Parameters<typeof shellUiOf>[0])).toBe("v1")
+    expect(lookup.calls).toEqual([])
+  })
+})

@@ -6,7 +6,7 @@ import type { Section } from "@/app/actions/home"
 import { createOpportunity, deleteOpportunity, updateOpportunity } from "@/app/actions/pipeline"
 import { listOrgAssignees } from "@/lib/org-assignees"
 import { logAuditEvent } from "@/lib/audit"
-import { getCurrentUserOrgWithRole } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import { ASK_STATUSES, fiscalYearWindow, isOpenStatus, statusChange, statusForStage } from "@/lib/major-gifts/asks"
 import { DEFAULT_RULES } from "@/lib/major-gifts/rules"
@@ -33,7 +33,7 @@ import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { resolveTouchpointKinds, type TouchpointKind } from "@/lib/meter/rules"
 import type { MeterMode } from "@/lib/meter-toggle/rules"
 import { loadMeterMode, meterChoiceReady } from "@/lib/meter-toggle/service"
-import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
+import type { ResolvedFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -63,10 +63,10 @@ async function v2Context(): Promise<
   | { ok: true; orgId: string; userId: string; role: string; admin: Admin; features: ResolvedFeatures }
   | { ok: false; reason: Refusal }
 > {
-  const org = await getCurrentUserOrgWithRole()
+  const org = await getSessionContext({ createOrg: false })
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
   return { ok: true, orgId: org.orgId, userId: org.userId, role: org.role, admin, features }
 }

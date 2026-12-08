@@ -11,7 +11,10 @@ import { anthropic } from "@ai-sdk/anthropic"
 import { generateObject } from "ai"
 
 import { answerSchema } from "./prompt"
+import { allowsTestStandIn } from "./test-stand-in"
 import type { ModelAnswer, ModelTouchpoint } from "./types"
+
+export { FIXED_READER_HEADER, allowsTestStandIn } from "./test-stand-in"
 
 export type ReaderInput = { system: string; prompt: string }
 /** Throws on failure (a `NoObjectGeneratedError` when the model answered with an unusable object). */
@@ -21,10 +24,6 @@ const MODEL_ID = "claude-haiku-4-5-20251001"
 const TIMEOUT_MS = 20_000
 /** Up to MAX_CARDS touchpoints, each with an excerpt of the note: more room than a Reports question needs. */
 const MAX_OUTPUT_TOKENS = 4096
-
-/** The request header that asks for the fixed reader. Honoured only on a local stack (see `pickReader`). */
-export const FIXED_READER_HEADER = "x-vantage-capture-test"
-const FIXED_READER_VALUE = "fixed-reader"
 
 export function modelReader(): Reader {
   return async ({ system, prompt }) => {
@@ -42,31 +41,6 @@ export function modelReader(): Reader {
     })
     return result.object
   }
-}
-
-function isLocalSupabase(): boolean {
-  const raw = process.env.NEXT_PUBLIC_SUPABASE_URL
-  if (!raw) return false
-  try {
-    const host = new URL(raw).hostname
-    return host === "127.0.0.1" || host === "localhost"
-  } catch {
-    return false
-  }
-}
-
-/**
- * Local browser tests only, when every one holds: not a production build, not
- * on Vercel, the database is the local stack, and the request asked for it.
- * The one rule for Capture's test stand-ins (the reader and the transcriber).
- */
-export function allowsTestStandIn(testHeader: string | null): boolean {
-  return (
-    process.env.NODE_ENV !== "production" &&
-    !process.env.VERCEL &&
-    isLocalSupabase() &&
-    testHeader === FIXED_READER_VALUE
-  )
 }
 
 /** The fixed reader under `allowsTestStandIn`; anything else reads with the model. */

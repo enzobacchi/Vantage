@@ -22,8 +22,15 @@ vi.mock("@/lib/donors-list/service", () => ({
 }))
 vi.mock("@/lib/org-assignees", () => ({ listOrgAssignees: m.listOrgAssignees }))
 
-vi.mock("@/lib/auth", () => ({ getCurrentUserOrg: m.getCurrentUserOrg }))
-vi.mock("@/lib/org-features", () => ({ getOrgFeatures: m.getOrgFeatures }))
+// getSessionContext answers the org and its features in one lookup; the two stand-ins below
+// still say what each part answers, so the tests read as before.
+vi.mock("@/lib/auth", () => ({
+  getSessionContext: async () => {
+    const org = await m.getCurrentUserOrg()
+    if (!org) return null
+    return { ...org, role: "owner", orgName: null, orgLogoUrl: null, features: await m.getOrgFeatures(org.orgId) }
+  },
+}))
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: m.createAdminClient }))
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: m.checkRateLimit }))
 vi.mock("@/lib/donor-map/service", () => ({ loadMapPeople: m.loadMapPeople, loadYearTotals: m.loadYearTotals }))
@@ -120,7 +127,7 @@ describe("session and switch", () => {
     m.getOrgFeatures.mockResolvedValue({ experience_v2: false, touchpoint_meter: true, quick_log: true })
     expect(await getDonorMapV2({ timeZone: "UTC" })).toEqual({ ok: false, reason: "disabled" })
     expect(await planTripV2(input())).toEqual({ ok: false, reason: "disabled" })
-    expect(m.getOrgFeatures).toHaveBeenCalledWith(ORG, ADMIN)
+    expect(m.getOrgFeatures).toHaveBeenCalledWith(ORG)
     expectNothingAfterFeatures()
   })
 })

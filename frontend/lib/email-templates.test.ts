@@ -73,3 +73,20 @@ describe("email templates", () => {
     expect(builders.digestQuiet).toContain("It was a quiet week. No new gifts or donors.")
   })
 })
+
+describe("trial-ending email", () => {
+  it("states today's prices from the plan table", () => {
+    expect(builders.trialEnding).toContain("Plans start at $59 a month, or $590 a year.")
+    expect(builders.trialEnding).not.toContain("$49")
+  })
+
+  it("links to the billing page it was given", () => {
+    const html = trialEndingEmailHtml({
+      firstName: "Ann",
+      trialEndsAt: "2027-01-01T00:00:00Z",
+      upgradeUrl: "https://example.test/settings?tab=billing&interval=annual",
+    })
+    expect(html).toContain("https://example.test/settings?tab=billing&amp;interval=annual")
+  })
+})
+

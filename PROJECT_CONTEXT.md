@@ -49,7 +49,7 @@ Code where a plausible-looking change causes silent data loss, cross-tenant leak
 
 - **Where**: `frontend/app/api/stripe/webhook/route.ts`, `frontend/lib/stripe.ts`, `frontend/lib/subscription.ts`.
 - **Why it bites**: Four guards, none optional. Signature verification runs on the **raw** body — parsing JSON first breaks it and lets anyone forge a subscription upgrade. Idempotency is an insert-first claim against `stripe_webhook_events`, with an intentional escape hatch when the table is missing. An out-of-order guard stops a delayed `updated` event resurrecting a canceled subscription. The plan-id allowlist blocks forged metadata. `lib/stripe.ts` pins the Stripe `apiVersion` because period dates are read off subscription items.
-- **Rules**: Do not reorder, "simplify", or bypass any of the four. Pricing constants in `lib/subscription.ts` (the one area with real test coverage) and the public pricing page must move in the same release.
+- **Rules**: Do not reorder, "simplify", or bypass any of the four. Pricing constants in `lib/subscription.ts` (the one area with real test coverage) and the public pricing page (`Website/vantage_shadcn/components/landing-v2/plans.ts`) must move in the same release.
 
 #### Encryption at rest
 
@@ -186,7 +186,7 @@ The rest was scoped against the design canvas on 2026-12-03 and split into slice
 - [ ] SALT go-live: own-domain sending and a first real group email, bounces and complaints recorded, the Bloomerang move (people, gift history, past touchpoints, unsubscribes) rehearsed locally, sample data removed from SALT's live organisation, contract. On 2026-12-06 that organisation still held only sample data
 - [ ] Speed, release 2, one screen at a time: first data comes with the page, whole-table loops become database functions, visited screens are remembered. Step 1 (PR #63, live 2026-12-07): the request gate checks sign-in locally and remembers "let through" for five minutes; production first loads 3.6–5.6 s → 1.7–3.0 s. Step 2 (built 2026-12-07, not merged; migration `20261216000001_current_membership` local only): one database trip for the caller's organisation, role and switches in every server call (`getSessionContext`), and the frame sends no server call on page load (organisation, quick log and microphone come from the layout)
 - [ ] New look outside the frame: sign-in, sign-up, reset, invite, error pages, emails
-- [ ] Pricing from `founder/pricing-strategy.md` in `lib/subscription.ts`, billing, sign-up and Stripe, in the same release as the website's prices; plan gating of features comes later; a recorded way to hold an agreed price (SALT, AMI)
+- [ ] Pricing from `founder/pricing-strategy.md` in `lib/subscription.ts`, billing, sign-up and Stripe, in the same release as the website's prices (code done on `feat/new-prices`: $59/$149/$249 a month, $590/$1,490/$2,490 a year, 1,000/5,000/10,000 donors, Scout 300/1,500/3,000; ticks when merged with the live Stripe prices); plan gating of features comes later; a recorded way to hold an agreed price (SALT, AMI)
 - [ ] AMI to v2 (after SALT is live), then v2 for everyone and new sign-ups (needs a rule for group email on unpaid accounts first)
 
 Not started, in this order:

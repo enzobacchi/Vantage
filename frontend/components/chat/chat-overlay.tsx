@@ -736,7 +736,7 @@ export function ChatBody({
             )}
           >
             <p className="font-medium text-foreground">
-              You've used all {usage?.limit} AI chats this month.
+              You've used all {usage?.limit} Scout messages this month.
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               Upgrade your plan for more — or they reset{" "}

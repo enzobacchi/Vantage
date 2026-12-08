@@ -1047,9 +1047,9 @@ test("Add a person: a name is required; a new person is saved, confirmed and sel
 })
 
 test("Add a person: at the plan's donor limit the window says so and nothing is saved", async ({ page }) => {
-  // The 500-donor plan, for this test only. Needs an organisation already at or past 500.
+  // The 1,000-donor plan, for this test only. Needs an organisation already at or past 1,000.
   const before = await orgDonorCount()
-  test.skip(before < 500, `the sample organisation holds ${before} donors; the smallest plan allows 500`)
+  test.skip(before < 1_000, `the sample organisation holds ${before} donors; the smallest plan allows 1,000`)
   const { data: sub, error: subError } = await admin.from("subscriptions").select("plan_id").eq("org_id", orgId).single()
   if (subError || !sub) throw new Error(`subscriptions: ${subError?.message}`)
   const priorPlan = (sub as { plan_id: string }).plan_id

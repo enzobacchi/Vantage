@@ -12,6 +12,8 @@ import { admin, assertLocalStack, ensureReviewDir, reviewShot } from "./v2-helpe
  * then opens on Annual, and Subscribe asks for the yearly price (the request is
  * answered here and never reaches Stripe); `?interval=monthly` in the address
  * wins over the saved choice; a login with no saved choice opens on Monthly.
+ * The plan cards show the website's prices and limits ($590 / $1,490 / $2,490
+ * a year, 1,000 / 5,000 / 10,000 donors, Scout 300 / 1,500 / 3,000).
  *
  * Local stack only. Makes its own logins and organisations ("Zz Yearly <time>")
  * and removes them afterwards, also after a failure. Touches no sample data.
@@ -168,7 +170,20 @@ test.describe.serial("billing: remembering Yearly from the website", () => {
     const page = yearlyPage
     await openBilling(page)
     await expect(annualSwitch(page)).toHaveAttribute("aria-checked", "true")
-    await expect(page.getByText("billed annually").first()).toBeVisible()
+    // The new prices and limits, as the website shows them.
+    const growth = page.locator('[data-slot="card"]').filter({ hasText: "For growing organizations" })
+    await expect(growth).toContainText("$1,490")
+    await expect(growth).toContainText("a year")
+    await expect(growth).toContainText("Instead of $1,788 paid monthly")
+    await expect(growth).toContainText("Up to 5,000 donors")
+    await expect(growth).toContainText("Scout, up to 1,500 messages a month")
+    const starter = page.locator('[data-slot="card"]').filter({ hasText: "For small nonprofits" })
+    await expect(starter).toContainText("$590")
+    await expect(starter).toContainText("Up to 1,000 donors")
+    const pro = page.locator('[data-slot="card"]').filter({ hasText: "For large ministries" })
+    await expect(pro).toContainText("$2,490")
+    await expect(pro).toContainText("Scout, up to 3,000 messages a month")
+    await expect(page.getByText("2 months free")).toBeVisible()
 
     ensureReviewDir()
     for (const theme of ["light", "dark"] as const) {
@@ -198,7 +213,10 @@ test.describe.serial("billing: remembering Yearly from the website", () => {
     const page = yearlyPage
     await openBilling(page, "&interval=monthly")
     await expect(annualSwitch(page)).toHaveAttribute("aria-checked", "false")
-    await expect(page.getByText("billed monthly").first()).toBeVisible()
+    const growth = page.locator('[data-slot="card"]').filter({ hasText: "For growing organizations" })
+    await expect(growth).toContainText("$149")
+    await expect(growth).toContainText("a month")
+    await expect(growth).toContainText("or $1,490 a year")
   })
 
   test("a login with no saved choice opens on Monthly", async ({ browser }, testInfo) => {

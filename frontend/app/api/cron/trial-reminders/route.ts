@@ -3,6 +3,7 @@ import { Resend } from "resend"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { trialEndingEmailHtml } from "@/lib/email-templates"
 import { isAuthorizedCron } from "@/lib/cron-auth"
+import { SIGNUP_INTERVAL_KEY, billingPageUrl } from "@/lib/subscription"
 
 export const runtime = "nodejs"
 export const maxDuration = 120
@@ -90,7 +91,7 @@ export async function GET(request: Request) {
         html: trialEndingEmailHtml({
           firstName,
           trialEndsAt: sub.trial_ends_at,
-          upgradeUrl: `${appUrl}/settings?tab=billing`,
+          upgradeUrl: billingPageUrl(appUrl, userRes.user?.user_metadata?.[SIGNUP_INTERVAL_KEY]),
         }),
       })
 

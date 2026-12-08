@@ -79,7 +79,7 @@ export async function POST(request: Request) {
   if (rl.limited) return rateLimitResponse(rl.retryAfterMs)
 
   // Monthly per-plan chat cap (stacked on top of the minute-rate limit).
-  // Trial/Essentials = 200/mo, Growth = 1,000/mo, Pro/Enterprise = unlimited.
+  // Trial/Starter = 300/mo, Growth = 1,500/mo, Pro = 3,000/mo, Enterprise = unlimited (lib/subscription.ts).
   if (await isLimitExceeded(auth.orgId, "chat_messages")) {
     const usage = await getUsage(auth.orgId, "chat_messages")
     return NextResponse.json(

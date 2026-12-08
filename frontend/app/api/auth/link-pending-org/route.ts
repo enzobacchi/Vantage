@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decrypt } from "@/lib/encryption";
+import { startNewOrgFeatures } from "@/lib/org-features";
 
 export const runtime = "nodejs";
 
@@ -81,6 +82,13 @@ export async function POST() {
     // Already claimed — refuse and drop the cookie. (Legitimately re-running
     // this after a prior successful link is a no-op, which is fine.)
     return clearCookie({ linked: false });
+  }
+
+  // A QuickBooks-first sign-up: this is the organisation's first member, so it starts with the
+  // same features as any new organisation (see lib/first-organization.ts). Not fatal.
+  const features = await startNewOrgFeatures({ orgId: pendingOrgId, actorUserId: user.id }, admin);
+  if (!features.ok) {
+    console.error("[auth/link-pending-org] could not switch on the new organisation's features", features.error);
   }
 
   const { error } = await admin

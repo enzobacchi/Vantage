@@ -10,6 +10,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { encrypt } from "@/lib/encryption";
 import { encryptQbToken } from "@/lib/quickbooks/token-crypto";
 import { logAuditEvent } from "@/lib/audit";
+import { startNewOrgFeatures } from "@/lib/org-features";
 import { pickBestMembership } from "@/lib/auth";
 import {
   QB_FORBIDDEN_ROLE_PARAM,
@@ -222,6 +223,12 @@ export async function GET(request: Request) {
         }
 
         orgId = newOrg.id;
+
+        // Starts with the same features as any new organisation (see lib/first-organization.ts).
+        const features = await startNewOrgFeatures({ orgId: newOrg.id, actorUserId: user.id }, admin);
+        if (!features.ok) {
+          console.error("[QB callback] Could not switch on the new organisation's features:", features.error);
+        }
 
         await admin.from("organization_members").insert({
           user_id: user.id,

@@ -8,8 +8,10 @@ import {
   firstOrganizationId,
   type Clock,
 } from "./first-organization"
+import { NEW_ORG_FEATURE_KEYS } from "./org-features"
 
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => null }))
+vi.mock("@/lib/audit", () => ({ logAuditEvent: vi.fn(() => Promise.resolve()) }))
 
 /**
  * The database stood in for by two in-memory tables that keep the constraints the claim relies on:
@@ -18,6 +20,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => null }))
  */
 type Org = { id: string; name: string; created_at: string }
 type Member = { user_id: string; organization_id: string; role: string }
+type Feature = { org_id: string; feature_key: string; enabled: boolean }
 
 function fakeDb(
   opts: {
@@ -25,11 +28,14 @@ function fakeDb(
     insertError?: { code: string; message: string }
     /** Membership upserts to refuse, counted from the first. */
     failUpserts?: number
+    /** Refuse every write of feature switches. */
+    failFeatures?: boolean
   } = {}
 ) {
   let upsertsToFail = opts.failUpserts ?? 0
   const orgs = new Map<string, Org>()
   const members: Member[] = []
+  const features: Feature[] = []
   const now = opts.now ?? (() => Date.now())
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -44,9 +50,18 @@ function fakeDb(
         orgs.set(row.id, { ...row, created_at: new Date(now()).toISOString() })
         return { error: null }
       },
-      upsert: async (row: Member) => {
+      upsert: async (row: Member | Feature[]) => {
         await tick()
-        if (table !== "organization_members") throw new Error(`upsert into ${table}`)
+        if (table === "org_features" && Array.isArray(row)) {
+          if (opts.failFeatures) return { error: { code: "08006", message: "connection lost" } }
+          for (const f of row) {
+            const i = features.findIndex((x) => x.org_id === f.org_id && x.feature_key === f.feature_key)
+            if (i >= 0) features[i] = f
+            else features.push(f)
+          }
+          return { error: null }
+        }
+        if (table !== "organization_members" || Array.isArray(row)) throw new Error(`upsert into ${table}`)
         if (upsertsToFail > 0) {
           upsertsToFail -= 1
           return { error: { code: "08006", message: "connection lost" } }
@@ -62,8 +77,9 @@ function fakeDb(
           await tick()
           if (table !== "organizations" || column !== "id") throw new Error(`delete from ${table}`)
           orgs.delete(value)
-          // The membership and trial cascade with the organisation.
+          // The membership, trial and feature switches cascade with the organisation.
           for (let i = members.length - 1; i >= 0; i--) if (members[i].organization_id === value) members.splice(i, 1)
+          for (let i = features.length - 1; i >= 0; i--) if (features[i].org_id === value) features.splice(i, 1)
           return { error: null }
         },
       }),
@@ -82,7 +98,7 @@ function fakeDb(
     return chain
   }
 
-  return { admin: { from } as never, orgs, members }
+  return { admin: { from } as never, orgs, members, features }
 }
 
 const USER = "11111111-2222-4333-8444-555555555555"
@@ -255,5 +271,49 @@ describe("claimFirstOrganization", () => {
     const claim = await claimFirstOrganization(db.admin, USER, "Hope Church")
     expect(claim?.orgId).toBe(firstOrganizationId(USER, 1))
     expect(claim?.created).toBe(true)
+  })
+})
+
+describe("claimFirstOrganization: a new organisation's features", () => {
+  it("switches on every new-organisation feature once, for the organisation it made", async () => {
+    const db = fakeDb()
+    await Promise.all(Array.from({ length: 4 }, () => claimFirstOrganization(db.admin, USER, "Hope Church")))
+
+    const orgId = firstOrganizationId(USER, 0)
+    expect(db.features.map((f) => f.feature_key).sort()).toEqual([...NEW_ORG_FEATURE_KEYS].sort())
+    expect(db.features.every((f) => f.org_id === orgId && f.enabled)).toBe(true)
+    expect(NEW_ORG_FEATURE_KEYS).toContain("experience_v2")
+  })
+
+  it("adds no switches to an organisation the login is already in", async () => {
+    const db = fakeDb()
+    await claimFirstOrganization(db.admin, USER, "Hope Church")
+    db.features.length = 0
+
+    const again = await claimFirstOrganization(db.admin, USER, "Hope Church")
+    expect(again?.created).toBe(false)
+    expect(db.features).toEqual([])
+  })
+
+  it("still makes the organisation when the switches cannot be written", async () => {
+    const db = fakeDb({ failFeatures: true })
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const claim = await claimFirstOrganization(db.admin, USER, "Hope Church")
+    errors.mockRestore()
+
+    expect(claim).toMatchObject({ orgId: firstOrganizationId(USER, 0), created: true })
+    expect(db.members).toHaveLength(1)
+    expect(db.features).toEqual([])
+  })
+
+  it("removes the switches with the organisation when the membership cannot be added", async () => {
+    const db = fakeDb({ failUpserts: 1 })
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const claim = await claimFirstOrganization(db.admin, USER, "Hope Church")
+    errors.mockRestore()
+
+    expect(claim).toBeNull()
+    expect(db.orgs.size).toBe(0)
+    expect(db.features).toEqual([])
   })
 })

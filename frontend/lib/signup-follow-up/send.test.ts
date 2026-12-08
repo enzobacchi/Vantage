@@ -63,10 +63,24 @@ describe("welcomeNewSignup", () => {
     expect(sent[0].html).toContain('src="https://vantagedonorai.com/email/enzo.jpg"')
   })
 
-  it("sends nothing for a test address", async () => {
+  it("a test address gets only today's welcome, and Enzo hears nothing", async () => {
     const { send, sent } = fakeSend()
     await welcomeNewSignup({ ...signup, email: "owner@sample.local" }, { send, env: ON })
-    expect(sent).toHaveLength(0)
+    expect(sent).toHaveLength(1)
+    expect(sent[0].from).toBe("Vantage <notifications@vantagedonorai.com>")
+    expect(sent[0].subject).toBe("Welcome to Vantage — your free trial is active")
+  })
+
+  it("gives up on a send that hangs, without holding up the signup", async () => {
+    vi.useFakeTimers()
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const send: SendMail = vi.fn(() => new Promise<void>(() => {}))
+    const done = welcomeNewSignup(signup, { send, env: ON })
+    await vi.advanceTimersByTimeAsync(5_000)
+    await expect(done).resolves.toBeUndefined()
+    expect(errors).toHaveBeenCalledTimes(2)
+    errors.mockRestore()
+    vi.useRealTimers()
   })
 
   it("still tells Enzo when the login has no email", async () => {

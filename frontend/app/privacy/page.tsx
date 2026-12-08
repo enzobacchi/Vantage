@@ -37,7 +37,7 @@ export default function PrivacyPage() {
 
             <h3 className="mt-4 text-lg font-medium text-foreground">2a. Account Information</h3>
             <p>
-              When you create an account, we collect your name, email address, and password. If you join an organization, we also store your membership role and association.
+              When you create an account, we collect your name, email address, and password, plus a phone number if you choose to give one. If you join an organization, we also store your membership role and association.
             </p>
 
             <h3 className="mt-4 text-lg font-medium text-foreground">2b. Donor Data (Your Data)</h3>

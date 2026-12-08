@@ -25,6 +25,15 @@ const NOTIFICATIONS_FROM = "Vantage <notifications@vantagedonorai.com>"
 const DEFAULT_APP_URL = "https://vantagedonorai.com"
 /** Served from frontend/public; the proxy lets image files through without signing in. */
 const PHOTO_PATH = "/email/enzo.jpg"
+const SEND_TIMEOUT_MS = 5_000
+
+function withTimeout(work: Promise<void>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer after ${ms / 1000}s`)), ms)
+  })
+  return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
+}
 
 export type NewSignup = {
   email: string | null
@@ -47,7 +56,9 @@ export async function welcomeNewSignup(
   deps: { send: SendMail; env: SignupEnv }
 ): Promise<void> {
   const email = signup.email?.trim() || null
-  if (email && isTestAddress(email)) return
+  // Test and demo logins get neither of the new emails; while the switch is off they still get
+  // today's welcome, exactly as before.
+  const testLogin = email !== null && isTestAddress(email)
 
   const appUrl = (deps.env.NEXT_PUBLIC_APP_URL?.trim() || DEFAULT_APP_URL).replace(/\/+$/, "")
   const founderFrom = deps.env.FOUNDER_EMAIL_FROM?.trim()
@@ -60,7 +71,7 @@ export async function welcomeNewSignup(
     sends.push({
       label: "welcome",
       run: () => {
-        if (!founderFrom) {
+        if (!founderFrom || testLogin) {
           return deps.send({
             from: NOTIFICATIONS_FROM,
             to: email,
@@ -86,7 +97,7 @@ export async function welcomeNewSignup(
     })
   }
 
-  if (enzo) {
+  if (enzo && !testLogin) {
     sends.push({
       label: "heads-up",
       run: () => {
@@ -103,7 +114,8 @@ export async function welcomeNewSignup(
     })
   }
 
-  const results = await Promise.allSettled(sends.map((s) => s.run()))
+  // A stalled mail service must not hold up the new login's first page for long.
+  const results = await Promise.allSettled(sends.map((s) => withTimeout(s.run(), SEND_TIMEOUT_MS)))
   results.forEach((result, i) => {
     if (result.status === "rejected") {
       const reason = result.reason instanceof Error ? result.reason.message : String(result.reason)

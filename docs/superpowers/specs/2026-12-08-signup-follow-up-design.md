@@ -41,8 +41,10 @@ People who start a trial get stuck at the start and nobody notices. Riverside Fa
    - Signature: Enzo's headshot as a small round photo (from `Website/brand_assets/Enzo_Headshot.jpg`, served from the app's public folder), "Enzo", "Founder, Vantage".
    - A plain-text version alongside the HTML.
 3. **Heads-up to Enzo**, sent to `FEEDBACK_EMAIL_TO` at the same moment: their name, email, phone (tap to call) if given, organisation, the size they picked and the time. Plain, internal.
-4. **Who is left out**: test and demo addresses (ending `.local`, `.test`, `.example`, or at `example.com/.org/.net`) get neither email. People joining an existing team never reach this step.
-5. Both emails are best effort: a failure is logged and the signup carries on.
+4. **Who is left out**: test and demo addresses (ending `.local`, `.test`, `.example`, `.invalid`, or at `example.com/.org/.net`) get neither new email; they keep today's automatic welcome. People joining an existing team never reach this step.
+5. Both emails are best effort: a failure or a send with no answer after 5 seconds is logged and the signup carries on.
+
+The off switch covers only Enzo's welcome. The heads-up goes out whenever `FEEDBACK_EMAIL_TO` is set, which it already is in production (builder's call: Enzo wanted to hear about every signup).
 6. **Privacy policy**: the "When you create an account, we collect…" line adds "and, if you give one, a phone number".
 
 ## Builder's calls

@@ -156,6 +156,8 @@ Because a user with no membership gets a fresh org on next sign-in, anything tha
 
 Multi-step onboarding wizard (`frontend/components/onboarding-wizard.tsx`) with welcome, import, QuickBooks, and email steps. Onboarding checklist (`frontend/components/onboarding-checklist.tsx`) tracks 4 milestones: donors added, QB connected, emails sent, templates configured. Completion stored on `organizations.onboarding_completed_at`.
 
+When a signup makes a new organisation (`createFirstOrganization` in `lib/auth.ts`, the one request where `claim.created`), `welcomeNewSignup` (`frontend/lib/signup-follow-up/`) sends them a plain personal note from `FOUNDER_EMAIL_FROM` with Enzo's photo (`public/email/enzo.jpg`), or the old automatic welcome while that is unset, and sends `FEEDBACK_EMAIL_TO` a heads-up (name, organisation, email, the optional phone from signup kept in `user_metadata.phone`, size). Test addresses (`.local`, `.test`, `example.com` and the like) get neither; a failed send never blocks the signup. The pay-first signup (`/api/auth/link-stripe-checkout`) sends neither yet. Design: `docs/superpowers/specs/2026-12-08-signup-follow-up-design.md`.
+
 ## UI Conventions
 
 These describe the **shipped (v1) interface**. A new look and navigation, "Experience v2", was approved on 2026-11-30; **only the parts listed under "What is built" there exist, behind a per-organisation switch that is off by default, except that organisations made since 2026-12-08 start with it on** — see "Experience v2" below before starting any design work.
@@ -343,7 +345,8 @@ GOOGLE_OAUTH_CLIENT_SECRET    # Gmail integration OAuth
 GOOGLE_OAUTH_REDIRECT_URI     # Gmail integration OAuth
 UPSTASH_REDIS_REST_URL        # Rate limiting (optional; in-memory fallback if unset)
 UPSTASH_REDIS_REST_TOKEN      # Rate limiting
-FEEDBACK_EMAIL_TO             # Destination for in-app feedback
+FEEDBACK_EMAIL_TO             # Destination for in-app feedback, health alerts and the new-signup heads-up
+FOUNDER_EMAIL_FROM            # e.g. "Enzo Bacchiocchi <enzo@vantagedonorai.com>": sender of the welcome note to each new signup. Unset = the old automatic welcome email
 MAILINGS_FROM_DOMAIN          # Vantage's mail domain for group email (e.g. mail.vantagedonorai.com). Unset = group email refuses to send (the off switch)
 MAILINGS_TRANSPORT            # Local testing only: "capture" records mail instead of sending. Ignored in a production build and unless the database is local
 DEBUG_PII_REDACTION           # "true" logs PII-redaction diagnostics in the donor insights route (debug only)

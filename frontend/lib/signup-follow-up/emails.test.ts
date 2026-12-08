@@ -43,6 +43,8 @@ describe("cleanPhone", () => {
   it("strips stray characters and caps the length at 30", () => {
     expect(cleanPhone("269<script>5550100")).toBe("2695550100")
     expect(cleanPhone("1".repeat(40))).toHaveLength(30)
+    expect(cleanPhone("123456789012345678901234567 ext 1")).toBe("123456789012345678901234567")
+    expect(cleanPhone("123 x 4567")).toBeNull()
   })
 })
 

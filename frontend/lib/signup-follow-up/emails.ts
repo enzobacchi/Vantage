@@ -142,7 +142,7 @@ export function signupHeadsUpEmail(input: {
   const lead = "Someone just started a Vantage trial. A welcome email is on its way to them; reply to this one to write to them directly."
   const html = `<div style="max-width:560px;font-family:${EMAIL_SANS};color:${INK};">
 ${p(esc(lead))}
-${rows.map(([label, , value]) => p(`<strong>${esc(label)}:</strong> ${value}`)).join("\n")}
+${rows.map(([label, , value]) => `<div style="margin:0 0 6px;font-family:${EMAIL_SANS};font-size:16px;line-height:24px;color:${INK};"><strong>${esc(label)}:</strong> ${value}</div>`).join("\n")}
 </div>`
   const text = [lead, rows.map(([label, plain]) => `${label}: ${plain}`).join("\n")].join("\n\n")
 

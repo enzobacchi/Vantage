@@ -20,9 +20,11 @@ export function cleanPhone(raw: unknown): string | null {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, MAX_LENGTH)
+    // A cut can leave a dangling extension marker ("5551234567 ex").
+    .replace(/\s*(x|e|ex|ext)$/, "")
     .trim()
-  const digits = kept.replace(/\D/g, "")
-  return digits.length >= MIN_DIGITS ? kept : null
+  const mainDigits = (kept.split(/x|ext/)[0] ?? "").replace(/\D/g, "")
+  return mainDigits.length >= MIN_DIGITS ? kept : null
 }
 
 /** The number for a `tel:` link: a leading + and digits, without any extension. */

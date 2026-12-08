@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 
 import { pickBestMembership } from "@/lib/auth"
+import { GATE_COOKIE_NAME, GATE_COOKIE_TTL_MS, signGateCookie } from "@/lib/gate-cookie"
 import { admin, assertLocalStack } from "./v2-helpers"
 
 /**
@@ -138,4 +139,72 @@ test.describe("the gate on a production build", () => {
       expect(billingApi.status()).not.toBe(402)
     })
   }
+
+  // ---------------------------------------------------------------------------------------
+  // The five-minute memory (lib/gate-cookie.ts). The secret is the build's ENCRYPTION_KEY;
+  // the test needs the same value in its environment to forge-check with the real key.
+  // ---------------------------------------------------------------------------------------
+
+  const gateCookie = async (page: import("@playwright/test").Page) =>
+    (await page.context().cookies()).find((c) => c.name === GATE_COOKIE_NAME)
+
+  test("let through once: remembered for five minutes, then asked again without it", async ({ page }) => {
+    await setSub({ status: "active", trial_ends_at: null })
+    await page.goto("/dashboard")
+    const cookie = await gateCookie(page)
+    expect(cookie, "an allowed visit leaves the signed cookie").toBeTruthy()
+    expect(cookie?.httpOnly).toBe(true)
+
+    // The plan lapses: still let through while the cookie lasts (the accepted delay)...
+    await setSub({ status: "canceled", trial_ends_at: null })
+    expect((await page.request.get("/api/donors/states")).status()).not.toBe(402)
+
+    // ...and blocked as soon as it is gone.
+    await page.context().clearCookies({ name: GATE_COOKIE_NAME })
+    expect((await page.request.get("/api/donors/states")).status()).toBe(402)
+  })
+
+  test("a blocked answer is not remembered: paying unlocks on the next request", async ({ page }) => {
+    await setSub({ status: "canceled", trial_ends_at: null })
+    await page.goto("/dashboard")
+    await expect(page).toHaveURL(/\/settings\?tab=billing/)
+    expect(await gateCookie(page), "no cookie for a blocked person").toBeUndefined()
+
+    await setSub({ status: "active", trial_ends_at: null })
+    expect((await page.request.get("/api/donors/states")).status()).not.toBe(402)
+  })
+
+  test("a cookie we did not sign, for someone else, or expired, does not let anyone through", async ({ page, baseURL }) => {
+    const secret = process.env.ENCRYPTION_KEY
+    test.skip(!secret, "needs the build's ENCRYPTION_KEY in the test environment")
+    await setSub({ status: "active", trial_ends_at: null })
+    await page.goto("/dashboard")
+    const real = await gateCookie(page)
+    if (!real) throw new Error("expected the gate cookie after an allowed visit")
+    const userId = real.value.split(".")[1]
+    await setSub({ status: "canceled", trial_ends_at: null })
+
+    const url = baseURL ?? "http://localhost:3000"
+    const now = Date.now()
+
+    // Control: a cookie signed here with the same secret is honoured, so the test's key is the
+    // build's key and the refusals below are refusals of the forgery, not of a wrong key.
+    await page.context().clearCookies({ name: GATE_COOKIE_NAME })
+    await page.context().addCookies([{ name: GATE_COOKIE_NAME, value: await signGateCookie(userId, now, secret ?? ""), url }])
+    expect((await page.request.get("/api/donors/states")).status(), "control: our own signature").not.toBe(402)
+
+    const forgeries = [
+      { name: "garbage", value: "v1.not.a.cookie" },
+      { name: "another secret", value: await signGateCookie(userId, now, `${secret}-not-ours`) },
+      { name: "another person", value: await signGateCookie(randomUUID(), now, secret ?? "") },
+      { name: "expired", value: await signGateCookie(userId, now - GATE_COOKIE_TTL_MS - 1000, secret ?? "") },
+      // Shortened, so it stays within the limit and only the signature can refuse it.
+      { name: "edited expiry", value: real.value.replace(/\.(\d+)\./, (_, ms) => `.${Number(ms) - 1000}.`) },
+    ]
+    for (const forged of forgeries) {
+      await page.context().clearCookies({ name: GATE_COOKIE_NAME })
+      await page.context().addCookies([{ name: GATE_COOKIE_NAME, value: forged.value, url }])
+      expect((await page.request.get("/api/donors/states")).status(), forged.name).toBe(402)
+    }
+  })
 })

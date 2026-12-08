@@ -5,6 +5,8 @@ import {
   TRIAL_DURATION_DAYS,
   effectiveDonorCap,
   getStripePriceId,
+  initialBillingInterval,
+  parseBillingInterval,
   parseTrialTier,
   resolveTrialLimits,
 } from "./subscription"
@@ -51,6 +53,32 @@ describe("canonical pricing", () => {
     expect(PLANS.growth.maxAiInsightsPerMonth).toBe(100)
     expect(PLANS.pro.maxDonors).toBe(10_000)
     expect(PLANS.pro.maxAiInsightsPerMonth).toBe(0) // unlimited
+  })
+})
+
+describe("billing interval picked on the website", () => {
+  it("reads the website's words for monthly and yearly", () => {
+    expect(parseBillingInterval("annual")).toBe("annual")
+    expect(parseBillingInterval("yearly")).toBe("annual")
+    expect(parseBillingInterval("monthly")).toBe("monthly")
+  })
+
+  it("ignores anything else", () => {
+    expect(parseBillingInterval("Annual ")).toBeNull()
+    expect(parseBillingInterval("weekly")).toBeNull()
+    expect(parseBillingInterval("")).toBeNull()
+    expect(parseBillingInterval(null)).toBeNull()
+    expect(parseBillingInterval(undefined)).toBeNull()
+    expect(parseBillingInterval(12)).toBeNull()
+  })
+
+  it("opens the billing page on the address's choice, then the saved one, then monthly", () => {
+    expect(initialBillingInterval("monthly", "annual")).toBe("monthly")
+    expect(initialBillingInterval("annual", null)).toBe("annual")
+    expect(initialBillingInterval(null, "annual")).toBe("annual")
+    expect(initialBillingInterval("junk", "annual")).toBe("annual")
+    expect(initialBillingInterval(null, null)).toBe("monthly")
+    expect(initialBillingInterval(undefined, "junk")).toBe("monthly")
   })
 })
 

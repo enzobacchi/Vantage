@@ -7,6 +7,7 @@ import { updateTaskV2 } from "@/app/actions/task-owners"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { OwnerSelect } from "@/components/v2/tasks/owner-select"
+import { V2_WINDOW_TOP } from "@/components/v2/phone/window-fit"
 import { useReturnFocus } from "@/components/v2/return-focus"
 import { isUnchanged, TASK_TEXT_MAX, taskFormErrors, type EditTaskInput } from "@/lib/tasks/edit"
 import { choiceFromOwner, ownerFromChoice, type Teammate } from "@/lib/tasks/owners"
@@ -46,7 +47,7 @@ export function EditTaskDialog({ task, onClose, team, userId, showOwner, onSaved
       <DialogContent
         {...returnFocus}
         data-testid="edit-task-dialog"
-        className="max-h-[85dvh] overflow-y-auto sm:max-w-md"
+        className={`max-h-[85dvh] overflow-y-auto sm:max-w-md ${V2_WINDOW_TOP}`}
       >
         <DialogHeader>
           <DialogTitle className="text-xl leading-7 font-bold">Edit task</DialogTitle>

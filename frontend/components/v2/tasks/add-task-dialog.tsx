@@ -8,6 +8,7 @@ import { addTaskV2 } from "@/app/actions/tasks"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { OwnerSelect } from "@/components/v2/tasks/owner-select"
+import { V2_WINDOW_TOP } from "@/components/v2/phone/window-fit"
 import { formatCurrency } from "@/lib/format"
 import { defaultOwnerChoice, NO_OWNER, ownerFromChoice, type Teammate } from "@/lib/tasks/owners"
 import { cn } from "@/lib/utils"
@@ -51,7 +52,7 @@ export function AddTaskDialog({
 }: AddTaskDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="add-task-dialog" className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
+      <DialogContent data-testid="add-task-dialog" className={`max-h-[85dvh] overflow-y-auto sm:max-w-md ${V2_WINDOW_TOP}`}>
         <DialogHeader>
           <DialogTitle className="text-xl leading-7 font-bold">Add a task</DialogTitle>
           <DialogDescription className="text-base text-ink-2">

@@ -41,6 +41,7 @@ import {
 } from "@/components/ui/command"
 import { Spinner } from "@/components/ui/spinner"
 import { ScoutDot } from "@/components/v2/scout-dot"
+import { V2_WINDOW_TOP } from "@/components/v2/phone/window-fit"
 import { isQuestion } from "@/lib/capture/question"
 
 const CaptureWindow = dynamic(
@@ -292,6 +293,7 @@ export function CommandMenu() {
           onOpenChange={setOpen}
           title="Capture"
           description="Search donors, ask Scout, log a touchpoint or go somewhere"
+          className={V2_WINDOW_TOP}
           value={highlighted}
           onValueChange={setHighlighted}
           filter={() => 1}
@@ -313,7 +315,7 @@ export function CommandMenu() {
               }
             }}
           />
-          <CommandList className="max-h-[320px]">
+          <CommandList className="max-h-[320px] max-md:max-h-[min(320px,40dvh)]">
             <CommandEmpty>No results found.</CommandEmpty>
             {typed && (
               <>

@@ -3,9 +3,14 @@
 import { useState } from "react"
 import Link from "next/link"
 import { sendPasswordResetEmail } from "@/app/actions/auth"
-import { Button } from "@/components/ui/button"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
+import { FormMessage } from "@/components/v2/signed-out/form-message"
+import {
+  FIELD_INPUT,
+  FIELD_LABEL,
+  PRIMARY_BUTTON,
+  SignedOutTitle,
+  TEXT_LINK,
+} from "@/components/v2/signed-out/signed-out-shell"
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("")
@@ -31,63 +36,47 @@ export default function ForgotPasswordPage() {
 
   if (submitted) {
     return (
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col items-center gap-1 text-center">
-          <h1 className="text-2xl font-bold">Check your email</h1>
-          <p className="text-sm text-balance text-muted-foreground">
-            We sent a password reset link to <strong>{email}</strong>. Click it
-            to set a new password.
-          </p>
-        </div>
-        <Button asChild className="w-full">
-          <Link href="/login">Back to sign in</Link>
-        </Button>
+      <div className="flex flex-col">
+        <SignedOutTitle title="Check your email">
+          If there&apos;s a Vantage account for <strong className="font-semibold text-ink">{email}</strong>, a link is
+          on its way.
+        </SignedOutTitle>
+        <Link href="/login" className={PRIMARY_BUTTON}>
+          Back to sign in
+        </Link>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <form onSubmit={handleSubmit}>
-        <FieldGroup>
-          <div className="flex flex-col items-center gap-1 text-center">
-            <h1 className="text-2xl font-bold">Forgot your password?</h1>
-            <p className="text-sm text-balance text-muted-foreground">
-              Enter your email and we&apos;ll send you a reset link
-            </p>
-          </div>
-          <Field>
-            <FieldLabel htmlFor="email">Email</FieldLabel>
-            <Input
-              id="email"
-              type="email"
-              placeholder="m@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoComplete="email"
-            />
-          </Field>
-          {error && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
-          <Field>
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Sending…" : "Send reset link"}
-            </Button>
-            <FieldDescription className="text-center">
-              Remember your password?{" "}
-              <Link
-                href="/login"
-                className="underline hover:text-foreground"
-              >
-                Sign in
-              </Link>
-            </FieldDescription>
-          </Field>
-        </FieldGroup>
+    <div className="flex flex-col">
+      <SignedOutTitle title="Forgot your password?">
+        Enter your email and we&apos;ll send a link to set a new one.
+      </SignedOutTitle>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="email" className={FIELD_LABEL}>
+            Email
+          </label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoComplete="email"
+            className={FIELD_INPUT}
+          />
+        </div>
+        {error && <FormMessage tone="error">{error}</FormMessage>}
+        <button type="submit" className={PRIMARY_BUTTON} disabled={loading}>
+          {loading ? "Sending…" : "Send reset link"}
+        </button>
+        <p className="m-0 text-center text-sm leading-5">
+          <Link href="/login" className={TEXT_LINK}>
+            Back to sign in
+          </Link>
+        </p>
       </form>
     </div>
   )

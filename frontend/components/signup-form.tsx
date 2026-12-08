@@ -1,19 +1,28 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { Check } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
-import { Button } from "@/components/ui/button"
-import {
-  Field,
-  FieldDescription,
-  FieldGroup,
-  FieldLabel,
-} from "@/components/ui/field"
-import { Input } from "@/components/ui/input"
 import { safeNext } from "@/lib/safe-next"
 import { TRIAL_DURATION_DAYS } from "@/lib/subscription"
+import {
+  isExistingAccountError,
+  signUpErrorText,
+  signUpProblem,
+  type SignUpField,
+} from "@/lib/signed-out/messages"
+import { FormMessage } from "@/components/v2/signed-out/form-message"
+import { PasswordField } from "@/components/v2/signed-out/password-field"
+import {
+  FIELD_HELP,
+  FIELD_INPUT,
+  FIELD_LABEL,
+  PRIMARY_BUTTON,
+  SignedOutTitle,
+  TEXT_LINK,
+} from "@/components/v2/signed-out/signed-out-shell"
 
 type TrialSize = "essentials" | "growth" | "pro"
 
@@ -77,6 +86,7 @@ export function SignupForm({
     () => planParamToTrialSize(searchParams.get("plan")) ?? "essentials"
   )
   const [error, setError] = useState<string | null>(null)
+  const [problem, setProblem] = useState<{ field: SignUpField; text: string } | null>(null)
   const [loading, setLoading] = useState(false)
   const [emailConfirmRequired, setEmailConfirmRequired] = useState(false)
   const [existingAccount, setExistingAccount] = useState(false)
@@ -87,6 +97,9 @@ export function SignupForm({
   // Once the form is submitted, a slow initial lookup must not bring the
   // "signed in as" notice back after we've signed that account out.
   const submittedRef = useRef(false)
+  const orgNameRef = useRef<HTMLInputElement>(null)
+  const passwordRef = useRef<HTMLInputElement>(null)
+  const confirmPasswordRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -107,16 +120,13 @@ export function SignupForm({
     setExistingAccount(false)
     setEmailConfirmRequired(false)
 
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.")
-      return
-    }
-    if (password !== confirmPassword) {
-      setError("Passwords do not match.")
-      return
-    }
-    if (!isJoinFlow && !orgName.trim()) {
-      setError("Please enter your organization's name.")
+    setProblem(null)
+    const found = signUpProblem({ password, confirmPassword, orgName, needsOrgName: !isJoinFlow })
+    if (found) {
+      setProblem(found)
+      const target =
+        found.field === "password" ? passwordRef : found.field === "confirm-password" ? confirmPasswordRef : orgNameRef
+      target.current?.focus()
       return
     }
 
@@ -149,7 +159,7 @@ export function SignupForm({
         // signing up anyway would bring back the old account. Stop instead.
         const { data: after } = await supabase.auth.getSession()
         if (signOutError || after.session) {
-          setError("We couldn't sign you out of your current account. Please try again.")
+          setError("We couldn't sign you out of your current account. Try again.")
           return
         }
         setSignedInAs(null)
@@ -182,20 +192,11 @@ export function SignupForm({
       if (signUpError) {
         const msg = signUpError.message
         // Email confirmation off: Supabase rejects an email that's taken.
-        if (/already (been )?registered|already exists/i.test(msg)) {
+        if (isExistingAccountError(msg)) {
           setExistingAccount(true)
           return
         }
-        const isEmailError =
-          msg.toLowerCase().includes("email") ||
-          msg.toLowerCase().includes("confirmation") ||
-          msg.toLowerCase().includes("rate limit") ||
-          msg.toLowerCase().includes("500")
-        setError(
-          isEmailError
-            ? "We couldn't send the confirmation email. The app admin needs to set up email (SMTP) in Supabase. Try again later or ask them to fix it."
-            : msg
-        )
+        setError(signUpErrorText(msg))
         return
       }
       // Email confirmation on: for an email that's taken, Supabase returns a
@@ -238,205 +239,199 @@ export function SignupForm({
     }
   }
 
+  const loginHref = next ? `/login?next=${encodeURIComponent(next)}` : "/login"
+
   if (emailConfirmRequired) {
     return (
-      <div className="flex flex-col gap-6">
-        <div className="flex flex-col items-center gap-1 text-center">
-          <h1 className="text-2xl font-bold">Check your email</h1>
-          <p className="text-sm text-balance text-muted-foreground">
-            We sent a confirmation link to <strong>{email}</strong>. Click it to
-            activate your account, then sign in.
-          </p>
-        </div>
-        <Button asChild className="w-full">
-          <Link href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}>
-            Go to sign in
-          </Link>
-        </Button>
+      <div className="flex flex-col">
+        <SignedOutTitle title="Check your email">
+          We sent a link to <strong className="font-semibold text-ink">{email}</strong>. Open it to confirm your
+          address, then sign in.
+        </SignedOutTitle>
+        <Link href={loginHref} className={PRIMARY_BUTTON}>
+          Go to sign in
+        </Link>
       </div>
     )
   }
 
   return (
     <div className={className} {...props}>
-      <form onSubmit={handleSubmit}>
-        <FieldGroup>
-          <div className="flex flex-col items-center gap-1 text-center">
-            <h1 className="text-2xl font-bold">Create your account</h1>
-            <p className="text-sm text-balance text-muted-foreground">
-              {next && next.includes("/join")
-                ? "Create your account to join the team."
-                : `Start your ${TRIAL_DURATION_DAYS}-day free trial. No credit card required.`}
-            </p>
-          </div>
-          {signedInAs && (
-            <p
-              className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground"
-              role="status"
-            >
-              You&apos;re signed in as <strong className="text-foreground">{signedInAs}</strong>.
-              Creating a new account will sign you out of it on this device.{" "}
-              <Link
-                href={next && next !== "/dashboard" ? next : "/dashboard"}
-                className="underline hover:text-foreground"
-              >
-                Back to that account
-              </Link>
-            </p>
-          )}
-          <Field>
-            <FieldLabel htmlFor="name">Full Name</FieldLabel>
-            <Input
-              id="name"
+      <SignedOutTitle title={isJoinFlow ? "Create your account" : "Start your free trial"}>
+        {isJoinFlow ? "Then you can join the team." : `${TRIAL_DURATION_DAYS} days, every feature, no card needed.`}
+      </SignedOutTitle>
+      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        {signedInAs && (
+          <FormMessage tone="note">
+            You&apos;re signed in as <strong className="font-semibold text-ink">{signedInAs}</strong>. Creating a new
+            account will sign you out of it on this device.{" "}
+            <Link href={next && next !== "/dashboard" ? next : "/dashboard"} className={TEXT_LINK}>
+              Back to that account
+            </Link>
+          </FormMessage>
+        )}
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="name" className={FIELD_LABEL}>
+            Your name
+          </label>
+          <input
+            id="name"
+            type="text"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            autoComplete="name"
+            className={FIELD_INPUT}
+          />
+        </div>
+        {!isJoinFlow && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="org-name" className={FIELD_LABEL}>
+              Organisation or ministry name
+            </label>
+            <input
+              ref={orgNameRef}
+              id="org-name"
               type="text"
-              placeholder="John Doe"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoComplete="name"
-            />
-          </Field>
-          {!isJoinFlow && (
-            <Field>
-              <FieldLabel htmlFor="org-name">Organization / ministry name</FieldLabel>
-              <Input
-                id="org-name"
-                type="text"
-                placeholder="Grace Community Church"
-                value={orgName}
-                onChange={(e) => setOrgName(e.target.value)}
-                autoComplete="organization"
-                required
-              />
-              <FieldDescription>
-                This is your workspace name. You can change it later in settings.
-              </FieldDescription>
-            </Field>
-          )}
-          <Field>
-            <FieldLabel htmlFor="email">Email</FieldLabel>
-            <Input
-              id="email"
-              type="email"
-              placeholder="m@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={orgName}
+              onChange={(e) => setOrgName(e.target.value)}
+              autoComplete="organization"
               required
-              autoComplete="email"
+              aria-invalid={problem?.field === "org-name" ? true : undefined}
+              aria-describedby={problem?.field === "org-name" ? "org-name-error org-name-help" : "org-name-help"}
+              className={FIELD_INPUT}
             />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="password">Password</FieldLabel>
-            <Input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={8}
-              autoComplete="new-password"
-            />
-            <FieldDescription>
-              Must be at least 8 characters long.
-            </FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="confirm-password">Confirm Password</FieldLabel>
-            <Input
-              id="confirm-password"
-              type="password"
-              value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
-              required
-              minLength={8}
-              autoComplete="new-password"
-            />
-          </Field>
-          {!isJoinFlow && (
-            <Field>
-              <FieldLabel>About how many donors do you have?</FieldLabel>
-              <div className="grid grid-cols-1 gap-2">
-                {TRIAL_SIZES.map((size) => {
-                  const selected = trialSize === size.value
-                  return (
-                    <button
-                      key={size.value}
-                      type="button"
-                      onClick={() => setTrialSize(size.value)}
-                      className={`rounded-md border p-3 text-left transition-colors ${
-                        selected
-                          ? "border-foreground bg-accent"
-                          : "border-border hover:bg-accent/50"
-                      }`}
-                      aria-pressed={selected}
-                    >
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="font-medium">{size.label}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {size.donors}
-                        </span>
-                      </div>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        {size.description}
-                      </p>
-                    </button>
-                  )
-                })}
-              </div>
-              <FieldDescription>
-                More than 10,000 donors?{" "}
-                <a
-                  href="mailto:sales@vantagedonorai.com?subject=Vantage%20Enterprise%20inquiry"
-                  className="underline hover:text-foreground"
+            <p id="org-name-help" className={FIELD_HELP}>
+              You can change this later in Settings.
+            </p>
+            {problem?.field === "org-name" && <FormMessage tone="error" id="org-name-error">{problem.text}</FormMessage>}
+          </div>
+        )}
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="email" className={FIELD_LABEL}>
+            Email
+          </label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            autoComplete="email"
+            className={FIELD_INPUT}
+          />
+        </div>
+        <PasswordField
+          id="password"
+          label="Password"
+          value={password}
+          onChange={setPassword}
+          autoComplete="new-password"
+          help="At least 8 characters."
+          error={problem?.field === "password" ? problem.text : null}
+          required
+          inputRef={passwordRef}
+        />
+        <PasswordField
+          id="confirm-password"
+          label="Confirm password"
+          value={confirmPassword}
+          onChange={setConfirmPassword}
+          autoComplete="new-password"
+          error={problem?.field === "confirm-password" ? problem.text : null}
+          required
+          inputRef={confirmPasswordRef}
+        />
+        {!isJoinFlow && (
+          <fieldset role="radiogroup" className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+            <legend className={`${FIELD_LABEL} mb-1.5 p-0`}>About how many donors do you have?</legend>
+            {TRIAL_SIZES.map((size, index) => {
+              const selected = trialSize === size.value
+              return (
+                <button
+                  key={size.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  tabIndex={selected ? 0 : -1}
+                  onClick={() => setTrialSize(size.value)}
+                  onKeyDown={(event) => {
+                    // A radio group is one tab stop; the arrow keys move and choose.
+                    const step =
+                      event.key === "ArrowDown" || event.key === "ArrowRight"
+                        ? 1
+                        : event.key === "ArrowUp" || event.key === "ArrowLeft"
+                          ? -1
+                          : 0
+                    if (step === 0) return
+                    event.preventDefault()
+                    const radios = Array.from(
+                      event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="radio"]') ?? [],
+                    )
+                    const next = (index + step + TRIAL_SIZES.length) % TRIAL_SIZES.length
+                    setTrialSize(TRIAL_SIZES[next].value)
+                    radios[next]?.focus()
+                  }}
+                  className={`flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl border-[1.5px] p-3 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo motion-reduce:transition-none ${
+                    selected ? "border-indigo bg-indigo-soft" : "border-border-strong hover:bg-surface-2"
+                  }`}
                 >
-                  Contact us
-                </a>{" "}
-                — we'll get you set up.
-              </FieldDescription>
-            </Field>
-          )}
-          {error && (
-            <p className="text-sm text-destructive" role="alert">
-              {error}
-            </p>
-          )}
-          {existingAccount && (
-            <p className="text-sm text-destructive" role="alert">
-              An account with this email already exists.{" "}
-              <Link
-                href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}
-                className="underline"
-              >
-                Sign in instead
-              </Link>
-              {" "}or use a different email.
-            </p>
-          )}
-          <Field>
-            <p className="text-xs text-muted-foreground text-center">
-              By creating an account, you agree to our{" "}
-              <Link href="/terms" target="_blank" className="underline hover:text-foreground">
-                Terms of Service
-              </Link>{" "}
-              and{" "}
-              <Link href="/privacy" target="_blank" className="underline hover:text-foreground">
-                Privacy Policy
-              </Link>
-              .
-            </p>
-            <Button type="submit" className="w-full" disabled={loading}>
-              {loading ? "Creating account…" : "Create Account"}
-            </Button>
-            <FieldDescription className="text-center">
-              Already have an account?{" "}
-              <Link
-                href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}
-                className="underline hover:text-foreground"
-              >
-                Sign in
-              </Link>
-            </FieldDescription>
-          </Field>
-        </FieldGroup>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="flex flex-wrap items-baseline justify-between gap-x-2">
+                      <span className="text-base leading-6 font-semibold text-ink">{size.label}</span>
+                      <span className="text-sm leading-5 text-ink-2">{size.donors}</span>
+                    </span>
+                    <span className="text-sm leading-5 text-ink-2">{size.description}</span>
+                  </span>
+                  {selected && (
+                    <Check aria-hidden="true" size={18} strokeWidth={1.75} className="shrink-0 text-indigo-text" />
+                  )}
+                </button>
+              )
+            })}
+          </fieldset>
+        )}
+        {!isJoinFlow && (
+          <p className={FIELD_HELP}>
+            More than 10,000 donors?{" "}
+            <a
+              href="mailto:sales@vantagedonorai.com?subject=Vantage%20Enterprise%20inquiry"
+              className={TEXT_LINK}
+            >
+              Contact us
+            </a>{" "}
+            and we&apos;ll get you set up.
+          </p>
+        )}
+        {error && <FormMessage tone="error">{error}</FormMessage>}
+        {existingAccount && (
+          <FormMessage tone="error">
+            There&apos;s already an account with this email.{" "}
+            <Link href={loginHref} className={TEXT_LINK}>
+              Sign in instead
+            </Link>
+            , or use a different email.
+          </FormMessage>
+        )}
+        <p className="m-0 text-center text-sm leading-5 text-ink-2">
+          By creating an account, you agree to our{" "}
+          <Link href="/terms" target="_blank" className={TEXT_LINK}>
+            Terms of Service
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" target="_blank" className={TEXT_LINK}>
+            Privacy Policy
+          </Link>
+          .
+        </p>
+        <button type="submit" className={PRIMARY_BUTTON} disabled={loading}>
+          {loading ? "Creating account…" : "Create account"}
+        </button>
+        <p className="m-0 text-center text-sm leading-5 text-ink-2">
+          Already have an account?{" "}
+          <Link href={loginHref} className={TEXT_LINK}>
+            Sign in
+          </Link>
+        </p>
       </form>
     </div>
   )

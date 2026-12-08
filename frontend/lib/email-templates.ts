@@ -1,33 +1,27 @@
 /**
- * Notification email HTML templates.
- * Follows the same styling as team invite emails (Inter font, 520px max-width, gradient accent).
+ * Notification email HTML templates. The frame, type and colours live in
+ * `lib/signed-out/email-layout.ts`; this file holds the words.
  */
 
-function esc(str: string): string {
-  return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-}
+import {
+  EMAIL_SANS,
+  EMAIL_SERIF,
+  emailButton,
+  emailParagraph,
+  emailScoutBlock,
+  emailShell,
+  emailSmall,
+  esc,
+  passwordResetEmailBody,
+} from "@/lib/signed-out/email-layout"
 
-function wrapEmailTemplate(title: string, bodyHtml: string): string {
-  return `
-<div style="font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; max-width: 520px; margin: 0 auto; padding: 48px 24px;">
-  <div style="margin-bottom: 32px;">
-    <h1 style="font-size: 24px; font-weight: 600; color: #18181b; margin: 0 0 8px 0;">${esc(title)}</h1>
-    <div style="width: 48px; height: 3px; background: linear-gradient(to right, #007A3F, #21E0D6); border-radius: 2px;"></div>
-  </div>
-  ${bodyHtml}
-  <p style="color: #a1a1aa; font-size: 13px; margin: 32px 0 0 0;">
-    — The Vantage Team
-  </p>
-</div>
-  `.trim()
-}
+const INK = "#14132E"
+const INK_SOFT = "#55546E"
+const BORDER = "#E2E2EE"
 
-function linkButton(href: string, label: string): string {
-  return `<a href="${esc(href)}" style="display: inline-block; background: linear-gradient(to right, #007A3F, #21E0D6); color: #ffffff; font-size: 15px; font-weight: 600; text-decoration: none; padding: 12px 32px; border-radius: 8px;">${esc(label)}</a>`
-}
-
-function p(text: string): string {
-  return `<p style="color: #52525b; font-size: 15px; line-height: 1.7; margin: 0 0 16px 0;">${text}</p>`
+/** `title` is plain text: the shell escapes it. */
+function wrapEmailTemplate(title: string, bodyHtml: string, reason?: string): string {
+  return emailShell({ title, bodyHtml, reason })
 }
 
 function formatUSD(amount: number): string {
@@ -39,15 +33,7 @@ function formatUSD(amount: number): string {
 // ---------------------------------------------------------------------------
 
 export function passwordResetEmailHtml(resetLink: string): string {
-  return wrapEmailTemplate("Reset Your Password", `
-    ${p("We received a request to reset your password. Click the button below to set a new one.")}
-    <div style="margin: 24px 0;">
-      ${linkButton(resetLink, "Reset Password")}
-    </div>
-    <p style="color: #a1a1aa; font-size: 12px; margin: 16px 0 0 0;">
-      This link expires in 24 hours. If you didn't request this, you can safely ignore this email.
-    </p>
-  `)
+  return emailShell(passwordResetEmailBody(resetLink))
 }
 
 // ---------------------------------------------------------------------------
@@ -69,15 +55,20 @@ export function welcomeTrialEmailHtml(params: {
     ? `Welcome, ${esc(params.firstName.trim())}.`
     : "Welcome to Vantage."
   const endDate = formatTrialEndDate(params.trialEndsAt)
-  return wrapEmailTemplate("Your free trial is active", `
-    ${p(greeting)}
-    ${p(`Your <strong>${params.trialDurationDays}-day free trial</strong> has started. No credit card required — explore every feature of Vantage with full access.`)}
-    ${p(`You won't be charged unless you choose to subscribe on or before <strong>${esc(endDate)}</strong>.`)}
-    <div style="margin: 24px 0;">
-      ${linkButton(params.appUrl, "Open Vantage")}
-    </div>
-    ${p("A few things to try first: import your donors from QuickBooks or CSV, open the AI chat with Cmd+J, and check your donor map.")}
-  `)
+  return wrapEmailTemplate(
+    "Your free trial is active",
+    emailParagraph(greeting) +
+      emailParagraph(
+        `Your <strong>${params.trialDurationDays}-day free trial</strong> has started. No credit card required. Explore every feature of Vantage with full access.`,
+      ) +
+      emailParagraph(
+        `You won't be charged unless you choose to subscribe on or before <strong>${esc(endDate)}</strong>.`,
+      ) +
+      emailButton(params.appUrl, "Open Vantage") +
+      emailParagraph(
+        "A few things to try first: import your donors from QuickBooks or CSV, open the AI chat with Cmd+J, and check your donor map.",
+      ),
+  )
 }
 
 export function trialEndingEmailHtml(params: {
@@ -85,21 +76,20 @@ export function trialEndingEmailHtml(params: {
   trialEndsAt: string
   upgradeUrl: string
 }): string {
-  const greeting = params.firstName?.trim()
-    ? `Hi ${esc(params.firstName.trim())},`
-    : "Hi,"
+  const greeting = params.firstName?.trim() ? `Hi ${esc(params.firstName.trim())},` : "Hi,"
   const endDate = formatTrialEndDate(params.trialEndsAt)
-  return wrapEmailTemplate("Your trial ends in 7 days", `
-    ${p(greeting)}
-    ${p(`Your Vantage free trial ends on <strong>${esc(endDate)}</strong>. To keep access to your donors, reports, and AI features, add a payment method now.`)}
-    ${p("Plans start at $49/month. Cancel anytime from billing settings.")}
-    <div style="margin: 24px 0;">
-      ${linkButton(params.upgradeUrl, "Add payment method")}
-    </div>
-    <p style="color: #a1a1aa; font-size: 12px; margin: 16px 0 0 0;">
-      If you don't subscribe before the trial ends, your account will be paused until you add a payment method. Your data stays safe.
-    </p>
-  `)
+  return wrapEmailTemplate(
+    "Your trial ends in 7 days",
+    emailParagraph(greeting) +
+      emailParagraph(
+        `Your Vantage free trial ends on <strong>${esc(endDate)}</strong>. To keep access to your donors, reports, and AI features, add a payment method now.`,
+      ) +
+      emailParagraph("Plans start at $49/month. Cancel anytime from billing settings.") +
+      emailButton(params.upgradeUrl, "Add payment method") +
+      emailSmall(
+        "If you don't subscribe before the trial ends, your account will be paused until you add a payment method. Your data stays safe.",
+      ),
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -112,12 +102,12 @@ export function newDonationEmailHtml(
   date: string,
   profileUrl: string
 ): string {
-  return wrapEmailTemplate("New Donation Received", `
-    ${p(`<strong>${esc(donorName)}</strong> made a donation of <strong>${formatUSD(amount)}</strong> on ${esc(date)}.`)}
-    <div style="margin: 24px 0;">
-      ${linkButton(profileUrl, "View Donor Profile")}
-    </div>
-  `)
+  return wrapEmailTemplate(
+    "New gift received",
+    emailParagraph(
+      `<strong>${esc(donorName)}</strong> made a donation of <strong>${formatUSD(amount)}</strong> on ${esc(date)}.`,
+    ) + emailButton(profileUrl, "View donor profile"),
+  )
 }
 
 export function milestoneEmailHtml(
@@ -126,13 +116,14 @@ export function milestoneEmailHtml(
   totalGiving: number,
   profileUrl: string
 ): string {
-  return wrapEmailTemplate("Donor Milestone Reached", `
-    ${p(`<strong>${esc(donorName)}</strong> just crossed the <strong>${formatUSD(milestone)}</strong> lifetime giving milestone!`)}
-    ${p(`Their total lifetime giving is now <strong>${formatUSD(totalGiving)}</strong>.`)}
-    <div style="margin: 24px 0;">
-      ${linkButton(profileUrl, "View Donor Profile")}
-    </div>
-  `)
+  return wrapEmailTemplate(
+    "Donor milestone reached",
+    emailParagraph(
+      `<strong>${esc(donorName)}</strong> just crossed the <strong>${formatUSD(milestone)}</strong> lifetime giving milestone!`,
+    ) +
+      emailParagraph(`Their total lifetime giving is now <strong>${formatUSD(totalGiving)}</strong>.`) +
+      emailButton(profileUrl, "View donor profile"),
+  )
 }
 
 export function teamActivityEmailHtml(
@@ -140,22 +131,21 @@ export function teamActivityEmailHtml(
   action: string,
   detail: string
 ): string {
-  return wrapEmailTemplate("Team Activity", `
-    ${p(`<strong>${esc(actorName)}</strong> ${esc(action)}.`)}
-    ${detail ? p(`<span style="color: #71717a;">${esc(detail)}</span>`) : ""}
-  `)
+  return wrapEmailTemplate(
+    "Team activity",
+    emailParagraph(`<strong>${esc(actorName)}</strong> ${esc(action)}.`) +
+      (detail ? emailSmall(esc(detail)) : ""),
+  )
 }
 
 export function systemAlertEmailHtml(
   alertSubject: string,
   detail: string
 ): string {
-  return wrapEmailTemplate(alertSubject, `
-    ${p(esc(detail))}
-    <p style="color: #71717a; font-size: 13px; line-height: 1.6; margin: 16px 0 0 0;">
-      Check your Vantage settings for more details.
-    </p>
-  `)
+  return wrapEmailTemplate(
+    alertSubject,
+    emailParagraph(esc(detail)) + emailSmall("Check your Vantage settings for more details."),
+  )
 }
 
 export type DigestAISummaryEmail = {
@@ -165,31 +155,33 @@ export type DigestAISummaryEmail = {
   recommendedActions: string[]
 }
 
+const serifParagraph = (text: string) =>
+  `<p style="margin:0 0 16px;font-family:${EMAIL_SERIF};font-size:16px;line-height:26px;color:${INK};">${esc(text)}</p>`
+
 function aiSummarySection(ai: DigestAISummaryEmail): string {
   const bullets = (items: string[]) =>
     items.length > 0
-      ? `<ul style="margin: 0 0 16px 0; padding-left: 20px;">${items.map((item) => `<li style="color: #52525b; font-size: 14px; line-height: 1.7; margin-bottom: 6px;">${esc(item)}</li>`).join("")}</ul>`
+      ? `<ul style="margin:0 0 16px;padding-left:20px;">${items
+          .map(
+            (item) =>
+              `<li style="margin-bottom:6px;font-family:${EMAIL_SERIF};font-size:16px;line-height:26px;color:${INK};">${esc(item)}</li>`,
+          )
+          .join("")}</ul>`
       : ""
 
   const sectionLabel = (text: string) =>
-    `<p style="font-size: 13px; font-weight: 600; color: #18181b; margin: 16px 0 6px 0;">${text}</p>`
+    `<p style="margin:16px 0 6px;font-family:${EMAIL_SANS};font-size:14px;line-height:20px;font-weight:700;color:${INK};">${text}</p>`
 
-  return `
-    <div style="border: 1px solid #e4e4e7; border-radius: 12px; overflow: hidden; margin-bottom: 24px;">
-      <div style="height: 3px; background: linear-gradient(to right, #007A3F, #21E0D6);"></div>
-      <div style="padding: 20px 24px;">
-        <p style="font-size: 13px; font-weight: 600; color: #007A3F; text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 16px 0;">
-          &#10024; AI Weekly Summary
-        </p>
-        <p style="color: #52525b; font-size: 14px; line-height: 1.7; margin: 0 0 16px 0;">${esc(ai.givingOverview)}</p>
-        ${ai.notableActivity.length > 0 ? sectionLabel("Notable Activity") + bullets(ai.notableActivity) : ""}
-        ${sectionLabel("Donor Health")}
-        <p style="color: #52525b; font-size: 14px; line-height: 1.7; margin: 0 0 16px 0;">${esc(ai.donorHealth)}</p>
-        ${ai.recommendedActions.length > 0 ? sectionLabel("Recommended Actions") + bullets(ai.recommendedActions) : ""}
-        <p style="color: #a1a1aa; font-size: 11px; margin: 8px 0 0 0;">Powered by Vantage AI</p>
-      </div>
-    </div>
-  `
+  const inner =
+    serifParagraph(ai.givingOverview) +
+    (ai.notableActivity.length > 0 ? sectionLabel("Notable activity") + bullets(ai.notableActivity) : "") +
+    sectionLabel("Donor health") +
+    serifParagraph(ai.donorHealth) +
+    (ai.recommendedActions.length > 0
+      ? sectionLabel("Recommended actions") + bullets(ai.recommendedActions)
+      : "")
+
+  return emailScoutBlock("Scout's week in review", inner)
 }
 
 export function weeklyDigestEmailHtml(
@@ -209,30 +201,24 @@ export function weeklyDigestEmailHtml(
     rows.push(aiSummarySection(aiSummary))
   }
 
-  rows.push(`
-    <table style="width: 100%; border-collapse: collapse; margin: 0 0 24px 0;">
-      <tr>
-        <td style="padding: 12px 16px; border: 1px solid #e4e4e7; font-size: 14px; color: #52525b;">Donations received</td>
-        <td style="padding: 12px 16px; border: 1px solid #e4e4e7; font-size: 14px; font-weight: 600; color: #18181b; text-align: right;">${stats.donationCount}</td>
-      </tr>
-      <tr>
-        <td style="padding: 12px 16px; border: 1px solid #e4e4e7; font-size: 14px; color: #52525b;">Total amount</td>
-        <td style="padding: 12px 16px; border: 1px solid #e4e4e7; font-size: 14px; font-weight: 600; color: #18181b; text-align: right;">${formatUSD(stats.donationTotal)}</td>
-      </tr>
-      <tr>
-        <td style="padding: 12px 16px; border: 1px solid #e4e4e7; font-size: 14px; color: #52525b;">New donors</td>
-        <td style="padding: 12px 16px; border: 1px solid #e4e4e7; font-size: 14px; font-weight: 600; color: #18181b; text-align: right;">${stats.newDonorCount}</td>
-      </tr>
-    </table>
-  `)
+  const cell = `padding:12px 16px;border:1px solid ${BORDER};font-family:${EMAIL_SANS};font-size:14px;`
+  const statRow = (label: string, value: string) =>
+    `<tr><td style="${cell}color:${INK_SOFT};">${label}</td><td style="${cell}font-weight:700;color:${INK};text-align:right;">${value}</td></tr>`
+  rows.push(
+    `<table role="presentation" style="width:100%;border-collapse:collapse;margin:0 0 24px;">${
+      statRow("Gifts received", String(stats.donationCount)) +
+      statRow("Total amount", formatUSD(stats.donationTotal)) +
+      statRow("New donors", String(stats.newDonorCount))
+    }</table>`,
+  )
 
   if (stats.milestoneDonors.length > 0) {
-    rows.push(p(`<strong>Milestone donors:</strong> ${stats.milestoneDonors.map(esc).join(", ")}`))
+    rows.push(emailParagraph(`<strong>Milestone donors:</strong> ${stats.milestoneDonors.map(esc).join(", ")}`))
   }
 
   if (stats.donationCount === 0 && stats.newDonorCount === 0 && !aiSummary) {
-    rows.push(p("It was a quiet week — no new donations or donors."))
+    rows.push(emailParagraph("It was a quiet week. No new gifts or donors."))
   }
 
-  return wrapEmailTemplate(`Weekly Digest — ${esc(orgName)}`, rows.join("\n"))
+  return wrapEmailTemplate(`Weekly digest: ${orgName}`, rows.join("\n"))
 }

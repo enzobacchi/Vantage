@@ -7,8 +7,14 @@ import { toast } from "sonner"
 
 import { acceptInvitation, getInvitationPreview } from "@/app/actions/team"
 import { useAuthUser } from "@/hooks/use-auth-user"
-import { Button } from "@/components/ui/button"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
+import { FormMessage } from "@/components/v2/signed-out/form-message"
+import {
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  SignedOutSkeleton,
+  SignedOutTitle,
+} from "@/components/v2/signed-out/signed-out-shell"
 
 function JoinPageContent() {
   const searchParams = useSearchParams()
@@ -24,7 +30,7 @@ function JoinPageContent() {
 
   React.useEffect(() => {
     if (!token.trim()) {
-      setPreviewError("Missing invite token.")
+      setPreviewError("This link is missing its invitation code.")
       return
     }
     getInvitationPreview(token).then((r) => {
@@ -69,61 +75,47 @@ function JoinPageContent() {
     window.location.href = "/dashboard"
   }
 
+  const cannotUse = (reason: string) => (
+    <div className="flex flex-col">
+      <SignedOutTitle title="This invitation can't be used">
+        {/[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`} Ask whoever invited you for a new one.
+      </SignedOutTitle>
+      <button type="button" className={SECONDARY_BUTTON} onClick={() => router.push("/login")}>
+        Go to sign in
+      </button>
+    </div>
+  )
+
   if (!token) {
-    return (
-      <div className="flex min-h-svh w-full items-center justify-center p-6">
-        <div className="text-center space-y-4">
-          <h1 className="text-xl font-semibold">Invalid invite</h1>
-          <p className="text-sm text-muted-foreground">
-            This invite link is missing a token. Ask your admin for a new link.
-          </p>
-          <Button variant="outline" onClick={() => router.push("/login")}>
-            Go to sign in
-          </Button>
-        </div>
-      </div>
-    )
+    return cannotUse("This link is missing its invitation code.")
   }
 
   if (previewError) {
-    return (
-      <div className="flex min-h-svh w-full items-center justify-center p-6">
-        <div className="text-center space-y-4">
-          <h1 className="text-xl font-semibold">Invalid or expired invite</h1>
-          <p className="text-sm text-muted-foreground">{previewError}</p>
-          <Button variant="outline" onClick={() => router.push("/login")}>
-            Go to sign in
-          </Button>
-        </div>
-      </div>
-    )
+    return cannotUse(previewError)
   }
 
   if (authLoading) {
-    return (
-      <div className="flex min-h-svh w-full items-center justify-center p-6">
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      </div>
-    )
+    return <SignedOutSkeleton />
   }
+
+  const org = orgName ?? "the team"
 
   if (!user) {
     return (
-      <div className="flex min-h-svh w-full items-center justify-center p-6">
-        <div className="text-center space-y-4 max-w-sm">
-          <h1 className="text-xl font-semibold">Join {orgName ?? "the team"}</h1>
-          <p className="text-sm text-muted-foreground">
-            {inviteEmail ? (
-              <>This invitation is for <strong>{inviteEmail}</strong>. </>
-            ) : null}
-            Create an account to join, or sign in if you already have one.
-          </p>
-          <Button asChild className="w-full">
-            <a href={signupUrl}>Create account</a>
-          </Button>
-          <Button asChild variant="outline" className="w-full">
-            <a href={loginUrl}>I already have an account</a>
-          </Button>
+      <div className="flex flex-col">
+        <SignedOutTitle title={`Join ${org}`}>
+          {inviteEmail ? (
+            <>This invitation is for <strong className="font-semibold text-ink">{inviteEmail}</strong>. </>
+          ) : null}
+          Create an account to join, or sign in if you already have one.
+        </SignedOutTitle>
+        <div className="flex flex-col gap-3">
+          <a href={signupUrl} className={PRIMARY_BUTTON}>
+            Create account
+          </a>
+          <a href={loginUrl} className={SECONDARY_BUTTON}>
+            I already have an account
+          </a>
         </div>
       </div>
     )
@@ -135,57 +127,44 @@ function JoinPageContent() {
 
   if (wrongAccount) {
     return (
-      <div className="flex min-h-svh w-full items-center justify-center p-6">
-        <div className="text-center space-y-4 max-w-sm">
-          <h1 className="text-xl font-semibold">Wrong account</h1>
-          <p className="text-sm text-muted-foreground">
-            This invite was sent to <strong>{inviteEmail}</strong>. You're signed in as{" "}
-            <strong>{user.email}</strong>. Sign out and open this link again to sign in or create an
-            account with the invited email.
-          </p>
-          <Button
-            className="w-full"
-            disabled={signingOut}
-            onClick={async () => {
-              setSigningOut(true)
-              const supabase = createBrowserSupabaseClient()
-              await supabase.auth.signOut()
-              router.push(`/join?token=${encodeURIComponent(token)}`)
-              router.refresh()
-            }}
-          >
-            {signingOut ? "Signing out…" : "Sign out and use invite email"}
-          </Button>
-        </div>
+      <div className="flex flex-col">
+        <SignedOutTitle title="This invitation is for someone else">
+          It was sent to <strong className="font-semibold text-ink">{inviteEmail}</strong>. You&apos;re signed in as <strong className="font-semibold text-ink">{user.email}</strong>.
+        </SignedOutTitle>
+        <button
+          type="button"
+          className={PRIMARY_BUTTON}
+          disabled={signingOut}
+          onClick={async () => {
+            setSigningOut(true)
+            const supabase = createBrowserSupabaseClient()
+            await supabase.auth.signOut()
+            router.push(`/join?token=${encodeURIComponent(token)}`)
+            router.refresh()
+          }}
+        >
+          {signingOut ? "Signing out…" : "Sign out and use the invited email"}
+        </button>
       </div>
     )
   }
 
   return (
-    <div className="flex min-h-svh w-full items-center justify-center p-6">
-      <div className="w-full max-w-sm space-y-6 text-center">
-        <h1 className="text-xl font-semibold">
-          {joined ? "You’re in!" : "You’re invited"}
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          {joined ? (
-            <>
-              You joined <strong>{orgName ?? "the team"}</strong>. Redirecting to the app…
-            </>
-          ) : (
-            <>
-              You have been invited to join <strong>{orgName ?? "this organization"}</strong>.
-            </>
-          )}
-        </p>
-        <Button
-          className="w-full"
-          onClick={joined ? goToApp : handleJoin}
-          disabled={joining}
-        >
-          {joining ? "Joining…" : joined ? "Go to app" : "Join team"}
-        </Button>
-      </div>
+    <div className="flex flex-col gap-4">
+      <SignedOutTitle title={`Join ${org}`}>
+        {joined ? null : `You've been invited to join ${org} on Vantage.`}
+      </SignedOutTitle>
+      {joined && (
+        <FormMessage tone="good">You joined {org}. Taking you in…</FormMessage>
+      )}
+      <button
+        type="button"
+        className={PRIMARY_BUTTON}
+        onClick={joined ? goToApp : handleJoin}
+        disabled={joining}
+      >
+        {joining ? "Joining…" : joined ? "Go to app" : "Join team"}
+      </button>
     </div>
   )
 }
@@ -193,11 +172,7 @@ function JoinPageContent() {
 export default function JoinPage() {
   return (
     <Suspense
-      fallback={
-        <div className="flex min-h-svh w-full items-center justify-center p-6">
-          <p className="text-sm text-muted-foreground">Loading…</p>
-        </div>
-      }
+      fallback={<SignedOutSkeleton />}
     >
       <JoinPageContent />
     </Suspense>

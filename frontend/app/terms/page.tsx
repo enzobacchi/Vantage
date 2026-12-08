@@ -21,14 +21,14 @@ export default function TermsPage() {
           Terms of Service
         </h1>
         <p className="mb-10 text-sm text-muted-foreground">
-          Last updated: November 4, 2026
+          Last updated: December 8, 2026
         </p>
 
         <div className="prose prose-zinc dark:prose-invert max-w-none space-y-8 text-foreground/90">
           <section>
             <h2 className="text-xl font-semibold text-foreground">1. Acceptance of Terms</h2>
             <p>
-              By accessing or using Vantage (&quot;the Service&quot;), operated by Vantage Software, Inc. (&quot;we,&quot; &quot;us,&quot; or &quot;our&quot;), you agree to be bound by these Terms of Service. If you do not agree, you may not use the Service.
+              By accessing or using Vantage (&quot;the Service&quot;), a product of Bacchio Labs, LLC (&quot;we,&quot; &quot;us,&quot; or &quot;our&quot;), you agree to be bound by these Terms of Service. If you do not agree, you may not use the Service.
             </p>
             <p>
               By creating an account, you represent that you are at least 18 years old and have the legal authority to enter into this agreement on behalf of yourself or the organization you represent.
@@ -154,7 +154,7 @@ export default function TermsPage() {
 
         <div className="mt-16 border-t border-border pt-6">
           <p className="text-xs text-muted-foreground">
-            &copy; {new Date().getFullYear()} Vantage Software, Inc. All rights reserved. &middot;{" "}
+            &copy; {new Date().getFullYear()} Bacchio Labs, LLC. All rights reserved. &middot;{" "}
             <Link href="/privacy" className="underline hover:text-foreground">
               Privacy Policy
             </Link>

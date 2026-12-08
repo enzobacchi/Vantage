@@ -21,14 +21,14 @@ export default function PrivacyPage() {
           Privacy Policy
         </h1>
         <p className="mb-10 text-sm text-muted-foreground">
-          Last updated: December 4, 2026
+          Last updated: December 8, 2026
         </p>
 
         <div className="prose prose-zinc dark:prose-invert max-w-none space-y-8 text-foreground/90">
           <section>
             <h2 className="text-xl font-semibold text-foreground">1. Introduction</h2>
             <p>
-              Vantage Software, Inc. (&quot;we,&quot; &quot;us,&quot; or &quot;our&quot;) is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Vantage platform (&quot;the Service&quot;).
+              Vantage is a product of Bacchio Labs, LLC (&quot;we,&quot; &quot;us,&quot; or &quot;our&quot;). We are committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use the Vantage platform (&quot;the Service&quot;).
             </p>
           </section>
 
@@ -196,7 +196,7 @@ export default function PrivacyPage() {
               If you have questions or concerns about this Privacy Policy or our data practices, please contact us at:
             </p>
             <p>
-              Vantage Software, Inc.
+              Bacchio Labs, LLC
               <br />
               <a href="mailto:privacy@vantagedonorai.com" className="text-foreground underline hover:opacity-80">
                 privacy@vantagedonorai.com
@@ -207,7 +207,7 @@ export default function PrivacyPage() {
 
         <div className="mt-16 border-t border-border pt-6">
           <p className="text-xs text-muted-foreground">
-            &copy; {new Date().getFullYear()} Vantage Software, Inc. All rights reserved. &middot;{" "}
+            &copy; {new Date().getFullYear()} Bacchio Labs, LLC. All rights reserved. &middot;{" "}
             <Link href="/terms" className="underline hover:text-foreground">
               Terms of Service
             </Link>

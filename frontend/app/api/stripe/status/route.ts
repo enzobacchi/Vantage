@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server"
 import { requireUserOrg } from "@/lib/auth"
-import { effectiveDonorCap, getOrgSubscription, resolveTrialLimits } from "@/lib/subscription"
+import {
+  SIGNUP_INTERVAL_KEY,
+  effectiveDonorCap,
+  getOrgSubscription,
+  parseBillingInterval,
+  resolveTrialLimits,
+} from "@/lib/subscription"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -19,7 +25,7 @@ export async function GET() {
   const now = new Date()
   const periodStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
 
-  const [donorCount, aiUsage, chatUsage] = await Promise.all([
+  const [donorCount, aiUsage, chatUsage, preferredInterval] = await Promise.all([
     admin
       .from("donors")
       .select("id", { count: "exact", head: true })
@@ -41,6 +47,12 @@ export async function GET() {
       .gte("period_start", periodStart)
       .single()
       .then((r) => r.data?.count ?? 0),
+    // Monthly or yearly as this person picked on the website at signup, so
+    // the billing page opens on it. Only a nicety: any failure reads as none.
+    admin.auth.admin
+      .getUserById(auth.userId)
+      .then((r) => parseBillingInterval(r.data?.user?.user_metadata?.[SIGNUP_INTERVAL_KEY]))
+      .catch(() => null),
   ])
 
   // Check if org has a Stripe customer (can access portal)
@@ -78,5 +90,6 @@ export async function GET() {
       features: plan.features,
     },
     hasStripeCustomer: !!org?.stripe_customer_id,
+    preferredInterval,
   })
 }

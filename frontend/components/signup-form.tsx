@@ -6,7 +6,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
 import { safeNext } from "@/lib/safe-next"
-import { TRIAL_DURATION_DAYS } from "@/lib/subscription"
+import { SIGNUP_INTERVAL_KEY, TRIAL_DURATION_DAYS, parseBillingInterval } from "@/lib/subscription"
 import {
   isExistingAccountError,
   signUpErrorText,
@@ -85,6 +85,9 @@ export function SignupForm({
   const [trialSize, setTrialSize] = useState<TrialSize>(
     () => planParamToTrialSize(searchParams.get("plan")) ?? "essentials"
   )
+  // Monthly or yearly, as picked on the website's pricing page. Nothing is
+  // charged during the trial; the billing page opens on this choice later.
+  const billingInterval = parseBillingInterval(searchParams.get("interval"))
   const [error, setError] = useState<string | null>(null)
   const [problem, setProblem] = useState<{ field: SignUpField; text: string } | null>(null)
   const [loading, setLoading] = useState(false)
@@ -185,6 +188,8 @@ export function SignupForm({
             // (lib/auth.ts). Kept on the account so it survives email
             // confirmation in a different browser, where the cookie is absent.
             trial_tier: isJoinFlow ? undefined : trialSize,
+            // Read by /api/stripe/status so Settings → Billing opens on it.
+            [SIGNUP_INTERVAL_KEY]: isJoinFlow ? undefined : billingInterval ?? undefined,
           },
           emailRedirectTo: callbackUrl,
         },

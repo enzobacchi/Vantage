@@ -30,7 +30,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 
 import { SettingsDataExport } from "@/app/settings/settings-data-export"
-import { ENTERPRISE_DONOR_LABEL, PLANS, type BillingInterval } from "@/lib/subscription"
+import { ENTERPRISE_DONOR_LABEL, PLANS, initialBillingInterval, type BillingInterval } from "@/lib/subscription"
 import type { SubscriptionPlan } from "@/types/database"
 
 type SubStatus = {
@@ -57,6 +57,8 @@ type SubStatus = {
     features: string[]
   }
   hasStripeCustomer: boolean
+  /** Monthly or yearly as the viewer picked on the website at signup, if they did. */
+  preferredInterval?: BillingInterval | null
 }
 
 const STATUS_LABELS: Record<string, { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
@@ -73,9 +75,17 @@ export function SettingsBilling() {
   const [data, setData] = React.useState<SubStatus | null>(null)
   const [loading, setLoading] = React.useState(true)
   const [actionLoading, setActionLoading] = React.useState<string | null>(null)
-  const [billingInterval, setBillingInterval] = React.useState<BillingInterval>("monthly")
   const searchParams = useSearchParams()
   const router = useRouter()
+  // Starts on the address's ?interval= (the trial-ending email can link to
+  // it); otherwise on the choice saved at signup once the status arrives.
+  // Read once, as the page opens: the address changes later (back from
+  // checkout) and must not re-run the status request.
+  const [intervalFromAddress] = React.useState(() => searchParams.get("interval"))
+  const [billingInterval, setBillingInterval] = React.useState<BillingInterval>(() =>
+    initialBillingInterval(intervalFromAddress, null)
+  )
+  const intervalTouched = React.useRef(false)
 
   const fetchStatus = React.useCallback(async () => {
     try {
@@ -83,12 +93,15 @@ export function SettingsBilling() {
       if (!res.ok) throw new Error("Failed to load billing status")
       const json = (await res.json()) as SubStatus
       setData(json)
+      if (!intervalTouched.current) {
+        setBillingInterval(initialBillingInterval(intervalFromAddress, json.preferredInterval))
+      }
     } catch {
       toast.error("Could not load billing information")
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [intervalFromAddress])
 
   React.useEffect(() => {
     fetchStatus()
@@ -382,7 +395,10 @@ export function SettingsBilling() {
           </span>
           <Switch
             checked={billingInterval === "annual"}
-            onCheckedChange={(checked) => setBillingInterval(checked ? "annual" : "monthly")}
+            onCheckedChange={(checked) => {
+              intervalTouched.current = true
+              setBillingInterval(checked ? "annual" : "monthly")
+            }}
             aria-label="Toggle annual billing"
           />
           <span className={`text-sm ${billingInterval === "annual" ? "font-medium" : "text-muted-foreground"}`}>

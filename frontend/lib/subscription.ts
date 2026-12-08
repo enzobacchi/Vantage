@@ -19,6 +19,28 @@ export type PlanLimits = {
 export type BillingInterval = "monthly" | "annual"
 
 /**
+ * Narrow an untrusted value (the website's `?interval=`, a login's saved
+ * details) to a billing interval. The website says "annual"; "yearly" is
+ * accepted too.
+ */
+export function parseBillingInterval(raw: unknown): BillingInterval | null {
+  if (raw === "annual" || raw === "yearly") return "annual"
+  if (raw === "monthly") return "monthly"
+  return null
+}
+
+/**
+ * Where the billing page's Monthly/Annual switch starts: the address's
+ * `?interval=` first, then the choice saved at signup, then monthly.
+ */
+export function initialBillingInterval(fromAddress: unknown, saved: unknown): BillingInterval {
+  return parseBillingInterval(fromAddress) ?? parseBillingInterval(saved) ?? "monthly"
+}
+
+/** Key on a login's details (Supabase user metadata) holding the interval picked on the website. */
+export const SIGNUP_INTERVAL_KEY = "billing_interval"
+
+/**
  * Absolute ceiling on donors per org regardless of plan. Pro's nominal cap is
  * 10k; anything larger routes to Enterprise (contact sales) so we don't crash
  * the sync route at the Vercel 60s function limit.

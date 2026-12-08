@@ -13,6 +13,7 @@ import {
   type TrialTier,
 } from "@/lib/subscription";
 import { welcomeTrialEmailHtml } from "@/lib/email-templates";
+import { claimFirstOrganization } from "@/lib/first-organization";
 
 const FROM_EMAIL = "Vantage <notifications@vantagedonorai.com>";
 
@@ -256,63 +257,45 @@ async function createFirstOrganization(
 
   const orgName =
     (user.user_metadata?.org_name as string | undefined)?.trim() || "My Organization";
-  const admin = createAdminClient();
-  const { data: newOrg, error: orgError } = await admin
-    .from("organizations")
-    .insert({ name: orgName })
-    .select("id")
-    .single();
-
-  if (orgError || !newOrg?.id) {
-    return null;
-  }
-
-  const orgId = (newOrg as { id: string }).id;
-
-  const { error: linkError } = await admin
-    .from("organization_members")
-    .upsert(
-      { user_id: user.id, organization_id: orgId, role: "owner" },
-      { onConflict: "user_id,organization_id" }
-    );
-
-  if (linkError) {
-    return null;
-  }
-
   // The donor-count size picked at signup (Small/Medium/Large) sets the
   // trial's caps. Prefer the copy saved on the account — it survives email
   // confirmation in another browser — and fall back to the signup cookie.
   const trialTier =
     parseTrialTier(user.user_metadata?.trial_tier) ?? (await readPendingTrialTier());
-
-  await startFreeTrial({
-    orgId,
-    email: user.email ?? null,
-    fullName: (user.user_metadata?.full_name as string | undefined) ?? null,
-    trialTier,
-  });
-
-  return { orgId, orgName };
-}
-
-/**
- * Initialize a fresh org with a trial subscription and send the welcome email.
- * Idempotent via the unique org_id index on subscriptions — a repeat call won't
- * double-insert, but it will re-send the welcome email. In practice this only runs
- * once because getCurrentUserOrg only creates the org on the user's very first call.
- */
-async function startFreeTrial(opts: {
-  orgId: string
-  email: string | null
-  fullName: string | null
-  trialTier: TrialTier | null
-}): Promise<void> {
-  const admin = createAdminClient();
   const trialEnd = new Date();
   trialEnd.setDate(trialEnd.getDate() + TRIAL_DURATION_DAYS);
   const trialEndsAt = trialEnd.toISOString();
 
+  // Several first-load calls arrive here at once; only one of them makes the organisation and the
+  // rest get the same one (see lib/first-organization.ts). The trial is written before the
+  // membership, so a call that finds the organisation through the membership also finds the
+  // trial (and getOrgSubscription never writes a default one over the size picked at signup).
+  const claim = await claimFirstOrganization(createAdminClient(), user.id, orgName, {
+    beforeMembership: (orgId) => startTrialSubscription({ orgId, trialTier, trialEndsAt }),
+  });
+  if (!claim) {
+    return null;
+  }
+  if (claim.created) {
+    await sendWelcomeEmail({
+      email: user.email ?? null,
+      fullName: (user.user_metadata?.full_name as string | undefined) ?? null,
+      trialEndsAt,
+    });
+  }
+  return { orgId: claim.orgId, orgName: claim.orgName };
+}
+
+/**
+ * A fresh organisation's trial subscription. Idempotent via the unique org_id index on
+ * subscriptions. Only the request that made the first organisation calls it.
+ */
+async function startTrialSubscription(opts: {
+  orgId: string
+  trialTier: TrialTier | null
+  trialEndsAt: string
+}): Promise<void> {
+  const admin = createAdminClient();
   const { error: subError } = await admin
     .from("subscriptions")
     .upsert(
@@ -321,7 +304,7 @@ async function startFreeTrial(opts: {
         plan_id: "trial",
         trial_tier: opts.trialTier,
         status: "trialing",
-        trial_ends_at: trialEndsAt,
+        trial_ends_at: opts.trialEndsAt,
       },
       { onConflict: "org_id" }
     );
@@ -332,7 +315,14 @@ async function startFreeTrial(opts: {
   } else if (opts.trialTier) {
     await clearPendingTrialTier();
   }
+}
 
+/** The welcome email for a new trial; sent once, by the request that made the organisation. */
+async function sendWelcomeEmail(opts: {
+  email: string | null
+  fullName: string | null
+  trialEndsAt: string
+}): Promise<void> {
   if (!opts.email) return;
 
   const apiKey = process.env.RESEND_API_KEY;
@@ -348,7 +338,7 @@ async function startFreeTrial(opts: {
       subject: "Welcome to Vantage — your free trial is active",
       html: welcomeTrialEmailHtml({
         firstName: opts.fullName?.split(" ")[0] ?? null,
-        trialEndsAt,
+        trialEndsAt: opts.trialEndsAt,
         trialDurationDays: TRIAL_DURATION_DAYS,
         appUrl: `${appUrl}/dashboard`,
       }),

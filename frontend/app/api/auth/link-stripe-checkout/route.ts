@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createServerSupabaseClient } from "@/lib/supabase/server"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { claimFirstOrganization } from "@/lib/first-organization"
 import { readJsonObject } from "@/lib/http"
 import { getStripe } from "@/lib/stripe"
 import type { SubscriptionPlan, SubscriptionStatus } from "@/types/database"
@@ -116,25 +117,18 @@ export async function POST(req: NextRequest) {
       stripeCustomer.name ??
       "My Organization"
 
-    const { data: newOrg, error: orgError } = await admin
-      .from("organizations")
-      .insert({ name: orgName })
-      .select("id")
-      .single()
+    // The dashboard's first load may be making this login's first organisation at the same
+    // moment: both go through claimFirstOrganization, so only one is made.
+    const claim = await claimFirstOrganization(admin, user.id, orgName)
 
-    if (orgError || !newOrg?.id) {
+    if (!claim) {
       return NextResponse.json(
         { error: "Failed to create organization" },
         { status: 500 }
       )
     }
 
-    orgId = newOrg.id
-
-    await admin.from("organization_members").upsert(
-      { user_id: user.id, organization_id: orgId, role: "owner" },
-      { onConflict: "user_id,organization_id" }
-    )
+    orgId = claim.orgId
   }
 
   // 2.5. A checkout session can only be claimed once: if this Stripe

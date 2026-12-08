@@ -123,7 +123,7 @@ Generated TypeScript types: `frontend/types/database.ts` — regenerate via the 
 
 Supabase Auth with dual auth paths: cookie-based (web) and Bearer token (mobile).
 
-`getCurrentUserOrg()` looks up the user's `organization_members` row and returns `{ userId, orgId }`. If no membership exists, it auto-creates an org and links the user as owner. When a user belongs to multiple orgs, it prefers the shared org over a solo auto-created one.
+`getCurrentUserOrg()` looks up the user's `organization_members` row and returns `{ userId, orgId }`. If no membership exists, it auto-creates an org and links the user as owner. When a user belongs to multiple orgs, it prefers the shared org over a solo auto-created one. The auto-created first org goes through `claimFirstOrganization()` (`frontend/lib/first-organization.ts`), which `/api/auth/link-stripe-checkout` also uses: its id is a UUID worked out from the login's id, so the parallel calls of a first page load all insert the same row and the primary key lets exactly one through (before this, a new login could start in two orgs). Any new code that makes an org for a login with none must go through it. The trial is written before the membership, so a call that finds the org also finds its trial.
 
 Roles: `owner`, `admin`, `member` — checked via `getCurrentUserOrgWithRole()`.
 

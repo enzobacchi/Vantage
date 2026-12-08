@@ -29,7 +29,7 @@ Code where a plausible-looking change causes silent data loss, cross-tenant leak
 
 #### Multi-tenant org scoping
 
-- **Where**: `frontend/lib/auth.ts` (`requireUserOrg`, `getCurrentUserOrg`, `pickBestMembership`), `frontend/lib/supabase/` (`admin.ts` is the service-role client and bypasses RLS), `frontend/proxy.ts`.
+- **Where**: `frontend/lib/auth.ts` (`requireUserOrg`, `getCurrentUserOrg`, `pickBestMembership`), `frontend/lib/first-organization.ts` (a new login's first org: made once, by a deterministic id), `frontend/lib/supabase/` (`admin.ts` is the service-role client and bypasses RLS), `frontend/proxy.ts`.
 - **Why it bites**: RLS is deliberately deny-all with enforcement in application code — see the RLS-lockdown migration in `supabase/migrations/`. A dropped scope filter has **no second line of defense**; the query just succeeds across tenants and nothing errors.
 - **Rules**: Scope every query by org. `frontend/lib/supabase/scoped.ts` is column-inconsistent — the donors builder filters on `org_id`, the others on `organization_id`; check which you are using rather than "fixing" the mismatch. `pickBestMembership` is written four times: in `lib/auth.ts`, as `pickGatingOrgId` in `proxy.ts` (the fallback), as the database function `gate_org_subscription` that the request gate calls first, and as `current_membership`, the one-trip lookup behind `getSessionContext()` (see `CLAUDE.md` → Multi-Tenant Org Scoping); change all four or none, or data access and plan gating will disagree.
 

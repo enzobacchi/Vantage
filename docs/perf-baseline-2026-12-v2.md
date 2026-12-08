@@ -188,4 +188,23 @@ One database trip for the caller's organisation, role and switches in every serv
 | Reports | 2.20 s | 0.75 s | 4 → 1 | 0.89 s | 0.67 s |
 | Connections | 2.04 s | 0.43 s | 4 → 1 | 1.59 s | 0.48 s |
 
-Sign-in database requests per first load fell from 7–10 to 0–2. What is left on a click is each screen's own loader (steps 3–6). Production numbers go here after the deploy.
+Sign-in database requests per first load fell from 7–10 to 0–2. What is left on a click is each screen's own loader (steps 3–6). Production numbers are below.
+
+### Release 2, step 2 live (PR #65, 2026-12-08)
+
+Production function `current_membership` applied by hand first (it picks the same organisation as `gate_org_subscription` for all 14 logins). Demo Ministry on app.vantagedonorai.com, signed in as Enzo, East Coast browser, one try per screen, the same "shown" rule as `prod-timing.js`. First load:
+
+| Screen | Before release 2 | After step 1 | After step 2 |
+|---|---|---|---|
+| Home | 4.8 s | 3.0 s | 1.2 s |
+| Donors list | 4.8 s | 2.7 s | 1.1 s |
+| Donor profile | 4.1 s | 2.2 s | 1.5 s |
+| Tasks | 4.2 s | 1.9 s | 1.2 s |
+| Major gifts | 4.6 s | 2.3 s | 1.8 s |
+| Giving, all gifts | 5.6 s | 2.5 s | 1.3 s |
+| Campaigns | 4.0 s | 2.1 s | 1.3 s |
+| Mailings | 3.7 s | 1.7 s | 0.8 s |
+| Reports | 3.8 s | 2.3 s | 1.0 s |
+| Connections | 2.8 s | 1.7 s | 0.8 s |
+
+The page's own requests now start together, about 40 ms after the HTML arrives, instead of one after another behind the frame's: on Home three requests ran from 0.70 s to 0.71–1.26 s. The HTML itself arrives in 0.23–0.67 s. These were timed in the app's browser pane while it was not on screen, where the browser can run a page's timers more slowly, so they may be slightly high. Menu clicks were not re-timed. What is left is each screen's own loader (steps 3–6); Major gifts and the donor profile are the slowest.

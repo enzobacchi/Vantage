@@ -240,7 +240,7 @@ function buildSteps(planSummary: PlanSummary | undefined, ui: "v1" | "v2"): Onbo
                   • {formatLimit(planSummary.maxAiInsightsPerMonth, "AI insights / month")}
                 </li>
                 <li>
-                  • {formatLimit(planSummary.maxChatMessagesPerMonth, "AI chats / month")}
+                  • {formatLimit(planSummary.maxChatMessagesPerMonth, "Scout messages / month")}
                 </li>
               </ul>
             </div>

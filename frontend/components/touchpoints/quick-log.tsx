@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
+import { V2_WINDOW_FIT } from "@/components/v2/phone/window-fit"
 import { formatCurrency } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
@@ -93,7 +94,7 @@ export function QuickLogProvider({ children }: { children: React.ReactNode }) {
       {children}
       {config.enabled && (
         <Dialog open={dialog.open} onOpenChange={(next) => setDialog((d) => ({ ...d, open: next }))}>
-          <DialogContent className="sm:max-w-md">
+          <DialogContent className={`sm:max-w-md ${V2_WINDOW_FIT}`}>
             {dialog.open && (
               <QuickLogForm
                 key={dialog.session}

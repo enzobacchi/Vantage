@@ -11,6 +11,7 @@ import { QuickLogProvider } from "@/components/touchpoints/quick-log"
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppHeaderV2 } from "@/components/v2/app-header-v2"
 import { AppSidebarV2 } from "@/components/v2/app-sidebar-v2"
+import { PhoneBar } from "@/components/v2/phone/bottom-bar"
 import { ChatBar } from "@/components/chat/chat-bar"
 import { ChatOverlay } from "@/components/chat/chat-overlay"
 import { ChatProvider } from "@/components/chat/chat-provider"
@@ -103,16 +104,19 @@ export default function DashboardShell({
             <QuickBooksReconnectBanner />
             <UsageAlertBanner />
             {/* v2: `relative` so absolutely placed parts of a page (screen-reader-only labels) scroll and
-                clip with it instead of stretching the window. */}
+                clip with it instead of stretching the window. Under 768px it ends with 12px of extra room,
+                so a page's last row clears the Capture button, which stands 18px above the phone bar. */}
             <div
               data-slot={ui === "v2" ? "page-scroll" : undefined}
               className={cn(
                 "flex min-h-0 flex-1 flex-col overflow-auto bg-background",
-                ui === "v2" && "relative"
+                ui === "v2" && "relative max-md:after:h-3 max-md:after:shrink-0 max-md:after:content-['']"
               )}
             >
               <PageSlot>{children}</PageSlot>
             </div>
+            {/* v2 on a phone: the bar sits under the scrolling area, in the flow, so it never covers the page. */}
+            {ui === "v2" && <PhoneBar />}
           </SidebarInset>
           {ui !== "v2" && <ChatBar />}
           <ChatOverlay />

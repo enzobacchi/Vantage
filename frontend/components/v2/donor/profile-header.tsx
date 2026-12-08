@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { ChevronLeft, Mail, Phone, Plus } from "lucide-react"
+import { ChevronLeft, Mail, MessageSquare, Phone, Plus } from "lucide-react"
 
 import { EmailComposeDialog } from "@/components/email/email-compose-dialog"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
@@ -10,6 +10,11 @@ import { BTN_PRIMARY, BTN_SECONDARY, LINK_FOCUS } from "@/components/v2/home/hom
 import { viewHref } from "@/lib/app-shell"
 import { emailEnabled } from "@/lib/features"
 import type { ProfileDonor } from "@/lib/donor-profile/types"
+import { smsHref, telHref } from "@/lib/phone/contact-links"
+import { cn } from "@/lib/utils"
+
+/** Under 768px Call, Text and Write share one row in equal widths, with Log a touchpoint full width below. */
+const PHONE_SHARE = "max-md:min-w-0 max-md:flex-1 max-md:basis-0 max-md:px-3"
 
 function initialsOf(donor: ProfileDonor): string {
   const first = donor.firstName?.trim() ?? ""
@@ -36,7 +41,9 @@ export function ProfileHeader({
 }) {
   const quickLog = useQuickLog()
   const [composeOpen, setComposeOpen] = React.useState(false)
-  const phone = donor.phone?.trim() ?? ""
+  // Only a plain phone number gets a Call or Text button; anything else is shown as text on the Reach card.
+  const call = telHref(donor.phone)
+  const text = smsHref(donor.phone)
   const email = donor.email?.trim() ?? ""
 
   return (
@@ -69,11 +76,17 @@ export function ProfileHeader({
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-3 sm:ml-auto sm:justify-end">
-          {phone && (
-            <a data-testid="profile-call" href={`tel:${phone}`} className={BTN_SECONDARY}>
+        <div className="flex flex-wrap items-center gap-3 max-md:w-full md:ml-auto md:justify-end">
+          {call && (
+            <a data-testid="profile-call" href={call} className={cn(BTN_SECONDARY, PHONE_SHARE)}>
               <Phone aria-hidden="true" size={18} strokeWidth={1.75} />
               Call
+            </a>
+          )}
+          {text && (
+            <a data-testid="profile-text" href={text} className={cn(BTN_SECONDARY, PHONE_SHARE, "md:hidden")}>
+              <MessageSquare aria-hidden="true" size={18} strokeWidth={1.75} />
+              Text
             </a>
           )}
           {email &&
@@ -82,13 +95,13 @@ export function ProfileHeader({
                 type="button"
                 data-testid="profile-write"
                 onClick={() => setComposeOpen(true)}
-                className={BTN_SECONDARY}
+                className={cn(BTN_SECONDARY, PHONE_SHARE)}
               >
                 <Mail aria-hidden="true" size={18} strokeWidth={1.75} />
                 Write
               </button>
             ) : (
-              <a data-testid="profile-write" href={`mailto:${email}`} className={BTN_SECONDARY}>
+              <a data-testid="profile-write" href={`mailto:${email}`} className={cn(BTN_SECONDARY, PHONE_SHARE)}>
                 <Mail aria-hidden="true" size={18} strokeWidth={1.75} />
                 Write
               </a>
@@ -98,7 +111,7 @@ export function ProfileHeader({
               type="button"
               data-testid="profile-log"
               onClick={() => quickLog.open({ id: donor.id, name: donor.name })}
-              className={BTN_PRIMARY}
+              className={cn(BTN_PRIMARY, "max-md:basis-full")}
             >
               <Plus aria-hidden="true" size={18} strokeWidth={1.75} />
               Log a touchpoint

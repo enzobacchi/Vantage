@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { V2_WINDOW_FIT } from "@/components/v2/phone/window-fit"
 import { applyAskOutcome, type AskOutcome } from "@/lib/meter/rules"
 import type { DonorMeter } from "@/lib/meter/service"
 import { cn } from "@/lib/utils"
@@ -50,7 +51,7 @@ export type RecordAskProps = {
 export function RecordAskDialog(props: RecordAskProps) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="sm:max-w-md">{props.open && <RecordAskForm {...props} />}</DialogContent>
+      <DialogContent className={`sm:max-w-md ${V2_WINDOW_FIT}`}>{props.open && <RecordAskForm {...props} />}</DialogContent>
     </Dialog>
   )
 }

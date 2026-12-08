@@ -144,7 +144,7 @@ After an action, show a short green line in place ("Saved. …") with **Undo**. 
 
 ### Navigation
 
-Sidebar, in this order: Home · Donors, Major gifts · Giving, Campaigns, Grants · Mailings, Reports · (bottom) Connections, Settings. Items are 44px with icon and label; the current item is `--indigo-soft` with `--indigo-text` and weight 600. Phone: a bottom bar of five labelled items (Home, Donors, Capture, Giving, More).
+Sidebar, in this order: Home · Donors, Major gifts · Giving, Campaigns, Grants · Mailings, Reports · (bottom) Connections, Settings. Items are 44px with icon and label; the current item is `--indigo-soft` with `--indigo-text` and weight 600. Phone: a bottom bar of five labelled items (Home, Donors, Capture, Giving, More). Built for under 768px, where it replaces the sidebar and the top bar; More is a sheet with every other screen, then Connections and Settings, then the account. See `pages/phone.md`.
 
 ### Charts
 

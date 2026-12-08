@@ -230,6 +230,7 @@ const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]").
 const askScout = (page: Page) => page.getByTestId("header-ask-scout")
 const feedback = (page: Page) => page.getByTestId("header-feedback")
 const captureBar = (page: Page) => page.locator('button[aria-keyshortcuts="Meta+K Control+K"]')
+const phoneBar = (page: Page) => page.locator('[data-slot="phone-bar"]')
 const feedbackDialog = (page: Page) => page.getByRole("dialog", { name: "Help & Feedback" })
 const scoutDialog = (page: Page) => page.getByRole("dialog", { name: "Scout, the Vantage Agent" })
 const pointsDialog = (page: Page) => page.getByTestId("points-dialog")
@@ -241,7 +242,8 @@ async function openHome(page: Page, width = 1440) {
   await expect(page.getByTestId("home-v2")).toBeVisible()
   await expect(page.getByTestId("home-v2")).not.toHaveAttribute("aria-busy", "true")
   await expect(page.getByTestId("home-headline")).toBeVisible()
-  await expect(captureBar(page)).toBeVisible()
+  // Under 768px the top bar is not shown; the phone bar is on the page instead.
+  await expect(width < 768 ? phoneBar(page) : captureBar(page)).toBeVisible()
 }
 
 async function openMajorGifts(page: Page, width = 1440) {
@@ -289,7 +291,9 @@ test("header: both buttons with labels at 1440, icon only at 800, gone at 375", 
   await page.setViewportSize({ width: 375, height: 800 })
   await expect(askScout(page)).toBeHidden()
   await expect(feedback(page)).toBeHidden()
-  await expect(captureBar(page)).toBeVisible()
+  // The whole top bar is gone on a phone: the phone bar's Capture button opens the same window.
+  await expect(captureBar(page)).toBeHidden()
+  await expect(phoneBar(page).getByRole("button", { name: "Capture" })).toBeVisible()
 })
 
 /* ───────── 2. Search window row ───────── */

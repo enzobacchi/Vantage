@@ -51,11 +51,11 @@ export function GivingCard({ giving, onRetry }: { giving: Section<GivingView>; o
         </div>
       )}
       {g.giftCount > 0 && g.bars.length > 0 && (
-        <div role="img" aria-label={g.barsSummary ?? undefined} className="flex items-end gap-2">
+        <div role="img" aria-label={g.barsSummary ?? undefined} className="flex items-end gap-1.5 sm:gap-2">
           {g.bars.map((bar) => (
             <div key={bar.year} data-testid="giving-bar" aria-hidden="true" className="flex min-w-0 flex-1 flex-col">
               <span
-                className={`pb-1 text-center text-sm tabular-nums ${bar.current ? "font-bold text-ink" : "text-ink-2"}`}
+                className={`pb-1 text-center text-sm tabular-nums max-sm:text-xs ${bar.current ? "font-bold text-ink" : "text-ink-2"}`}
               >
                 {bar.label}
               </span>
@@ -66,7 +66,7 @@ export function GivingCard({ giving, onRetry }: { giving: Section<GivingView>; o
                 />
               </div>
               <span
-                className={`border-t border-border pt-1 text-center text-sm tabular-nums ${
+                className={`border-t border-border pt-1 text-center text-sm tabular-nums max-sm:text-xs ${
                   bar.current ? "font-semibold text-ink" : "text-ink-3"
                 }`}
               >
@@ -94,7 +94,12 @@ export function GivingCard({ giving, onRetry }: { giving: Section<GivingView>; o
             <div key={ask.id} className={ROW}>
               <dt className="text-ink-2">Open ask</dt>
               <dd className="m-0 text-right font-semibold">
-                <Link prefetch={false} href={MAJOR_GIFTS_HREF} className={`${LINK_FOCUS} text-indigo-text`}>
+                <Link
+                  prefetch={false}
+                  href={MAJOR_GIFTS_HREF}
+                  // Under 768px `after` gives the link a 44px-tall target.
+                  className={`${LINK_FOCUS} text-indigo-text max-md:relative max-md:inline-block max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-2.5 max-md:after:content-['']`}
+                >
                   {ask.label}
                 </Link>
               </dd>

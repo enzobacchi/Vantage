@@ -92,6 +92,9 @@ export function BulkBar({ selected, tags, owners, viewerId, today, onClear, mete
       <span data-testid="bulk-count" aria-live="polite" className="mr-3 font-semibold text-ink">
         {selected.length} selected
       </span>
+      {/* From 768px this wrapper is not there (`contents`). Under it the actions are one row that slides
+          sideways, below the count and Clear. */}
+      <div className="contents max-md:order-last max-md:-mx-4 max-md:flex max-md:basis-full max-md:gap-1 max-md:overflow-x-auto max-md:px-4 max-md:[scrollbar-width:none] max-md:[&>button]:shrink-0 max-md:[&>button]:whitespace-nowrap">
       <button type="button" data-testid="bulk-add-tag" className={BTN_TEXT} onClick={() => setOpen("add-tag")}>
         <Tag {...ICON} />
         Add tag
@@ -135,6 +138,7 @@ export function BulkBar({ selected, tags, owners, viewerId, today, onClear, mete
         <Trash2 {...ICON} />
         Delete
       </button>
+      </div>
       <button type="button" data-testid="bulk-clear" className={`${BTN_TEXT} ml-auto`} onClick={onClear}>
         <X {...ICON} />
         Clear

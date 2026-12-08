@@ -173,7 +173,7 @@ export function NeedsYouRow({ row, primary, resolved, quickLog, onResolve, onUnd
       >
         {initials(row.name)}
       </span>
-      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-2.5">
+      <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-2.5 max-md:flex-[1_1_200px]">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           <h3 className="m-0 text-lg leading-[26px] font-bold">
             <Link
@@ -190,7 +190,7 @@ export function NeedsYouRow({ row, primary, resolved, quickLog, onResolve, onUnd
         {row.detail && <p className="m-0 max-w-[58ch] text-base leading-6 text-ink-2">{row.detail}</p>}
         {row.meter && <MeterPill fill={row.meter.fill} capacity={row.meter.capacity} />}
       </div>
-      <div className="flex flex-wrap items-center gap-2 self-center">
+      <div className="flex flex-wrap items-center gap-2 self-center max-md:basis-full max-md:pl-[68px]">
         {ready && (
           <Link prefetch={false} href={profile} className={primary ? BTN_PRIMARY : BTN_SECONDARY}>
             Plan the ask

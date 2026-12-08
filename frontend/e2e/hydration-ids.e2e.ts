@@ -35,6 +35,9 @@ const addresses: [name: string, path: string, width: number][] = [
   ["donors at 768px", "/dashboard?view=donor-crm", 768],
   ["settings", "/settings?tab=team", 1440],
   ["connections", "/settings?tab=integrations", 1440],
+  // Phone width: in v2 the bottom bar is on the page and the sidebar leaves it after hydration.
+  ["home at 390px", "/dashboard", 390],
+  ["settings at 390px", "/settings?tab=team", 390],
   // A page of its own under the dashboard layout (not a view of /dashboard).
   ["mailings", "/dashboard/mailings", 1440],
 ]

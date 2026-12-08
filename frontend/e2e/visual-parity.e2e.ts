@@ -169,6 +169,17 @@ async function openMenu(page: Page, trigger: Locator) {
   return menu
 }
 
+/** Opens a window from its button; the button can be clicked before it has hydrated, so retry. */
+async function openWindow(page: Page, trigger: Locator, name?: string) {
+  const dialog = name ? page.getByRole("dialog", { name }) : page.getByRole("dialog")
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await trigger.click()
+    await expect(dialog).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+  await settle(page)
+  return dialog
+}
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} theme`, () => {
     test.use({ colorScheme: scheme, viewport: { width: 1440, height: 900 } })
@@ -264,6 +275,19 @@ for (const scheme of ["light", "dark"] as const) {
       await shot(page, `${scheme}-shell-search-box.png`)
     })
 
+    // Two windows v1 shares with v2; the v2 phone layout restyles them for v2 only.
+    test("Log a touchpoint window", async ({ page }) => {
+      await open(page, "/dashboard")
+      await openWindow(page, shellHeader(page).getByRole("button", { name: "Log touchpoint" }), "Log a touchpoint")
+      await shot(page, `${scheme}-quick-log-window.png`)
+    })
+
+    test("Record an ask window", async ({ page }) => {
+      await open(page, `/dashboard/donors/${donorId}`)
+      await openWindow(page, page.getByRole("button", { name: "Record ask" }))
+      await shot(page, `${scheme}-record-ask-window.png`)
+    })
+
     test("sidebar collapsed, and with both groups open", async ({ page }) => {
       await open(page, "/dashboard/pipeline")
       const sidebar = page.locator('[data-slot="sidebar-container"]')
@@ -289,6 +313,20 @@ for (const scheme of ["light", "dark"] as const) {
       await shot(page, `${scheme}-shell-phone-menu.png`)
       await openMenu(page, drawer.locator('[data-slot="sidebar-footer"]').getByRole("button"))
       await shot(page, `${scheme}-shell-phone-account-menu.png`)
+    })
+  })
+
+  test.describe(`${scheme} theme, phone width, shared windows`, () => {
+    test.use({ colorScheme: scheme, viewport: { width: 390, height: 844 } })
+    test("Record an ask and Log a touchpoint windows", async ({ page }) => {
+      await page.addInitScript((theme) => window.localStorage.setItem("theme", theme), scheme)
+      await open(page, `/dashboard/donors/${donorId}`)
+      const ask = await openWindow(page, page.getByRole("button", { name: "Record ask" }))
+      await shot(page, `${scheme}-phone-record-ask-window.png`)
+      await page.keyboard.press("Escape")
+      await expect(ask).toBeHidden()
+      await openWindow(page, page.getByRole("button", { name: "Log touchpoint" }).last(), "Log a touchpoint")
+      await shot(page, `${scheme}-phone-quick-log-window.png`)
     })
   })
 

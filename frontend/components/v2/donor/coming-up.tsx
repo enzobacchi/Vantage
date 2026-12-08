@@ -138,7 +138,7 @@ export function ComingUp({ donorId, followUps, onRetry, onChanged }: ComingUpPro
               data-testid="followup-item"
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-border py-3"
             >
-              <div className="min-w-0 flex-[1_1_220px]">
+              <div className="min-w-0 flex-[1_1_220px] max-md:flex-[1_1_160px]">
                 <p className="m-0 break-words text-ink">{item.text}</p>
                 <p className={cn("m-0 text-sm leading-5", item.overdue ? "text-red" : "text-ink-2")}>
                   {item.dueLabel}

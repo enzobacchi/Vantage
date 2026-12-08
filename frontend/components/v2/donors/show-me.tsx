@@ -3,7 +3,7 @@
 import type { ChipKey, FilterSuggestion } from "@/lib/donors-list/types"
 
 const PILL =
-  "relative inline-flex min-h-10 cursor-pointer items-center rounded-full border-[1.5px] px-4 text-[15px] font-semibold transition-colors duration-150 ease-out after:absolute after:inset-x-0 after:-inset-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+  "relative inline-flex min-h-10 cursor-pointer items-center rounded-full border-[1.5px] px-4 text-[15px] font-semibold max-md:shrink-0 max-md:whitespace-nowrap transition-colors duration-150 ease-out after:absolute after:inset-x-0 after:-inset-y-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
 const OFF = "border-border-strong bg-background text-ink hover:bg-surface-2"
 const ON = "border-indigo bg-indigo-soft text-indigo-text"
 
@@ -36,7 +36,12 @@ export function ShowMe({ q, onQ, chips, onChip, filters, onFilter }: ShowMeProps
           className="h-11 min-w-0 flex-1 border-0 bg-transparent text-ink outline-none placeholder:text-ink-3"
         />
       </div>
-      <div role="group" aria-label="Suggestions" className="flex flex-wrap gap-2">
+      {/* Under 768px the suggestions are one row that slides sideways, edge to edge, so the list starts sooner. */}
+      <div
+        role="group"
+        aria-label="Suggestions"
+        className="flex flex-wrap gap-2 max-md:-mx-4 max-md:flex-nowrap max-md:overflow-x-auto max-md:px-4 max-md:py-1 max-md:[scrollbar-width:none] sm:max-md:-mx-6 sm:max-md:px-6"
+      >
         {chips.map((chip) => (
           <button
             key={chip.key}

@@ -7,10 +7,13 @@ import { useTheme } from "next-themes"
 import {
   Banknote,
   ChartColumn,
+  CheckSquare,
   Flag,
   House,
+  Landmark,
   Link2,
   Mail,
+  Plus,
   Settings,
   Target,
   Users,
@@ -43,11 +46,19 @@ import {
 } from "@/components/ui/sidebar"
 import { V2_MENU, v2ActiveItem, viewHref, type V2MenuItem } from "@/lib/app-shell"
 
-const ICONS: Record<string, LucideIcon> = {
+/**
+ * One icon per v2 menu item, by id. The phone bar and its More sheet read it too
+ * (`components/v2/phone/`); the sidebar draws the sub-items (Tasks, Log a gift, Grants)
+ * without their icon.
+ */
+export const ICONS: Record<string, LucideIcon> = {
   home: House,
   donors: Users,
+  tasks: CheckSquare,
   "major-gifts": Target,
   giving: Banknote,
+  "log-gift": Plus,
+  grants: Landmark,
   campaigns: Flag,
   mailings: Mail,
   reports: ChartColumn,
@@ -78,6 +89,10 @@ export function AppSidebarV2(props: React.ComponentProps<typeof Sidebar>) {
     if (item.view) setActiveViewOnly(item.view)
     if (isMobile) setOpenMobile(false)
   }
+
+  // Under 768px the phone bar and its More sheet are the menu, so there is no drawer to open
+  // (not even with the sidebar's keyboard shortcut).
+  if (isMobile) return null
 
   const renderItem = (item: V2MenuItem) => {
     const Icon = ICONS[item.id]

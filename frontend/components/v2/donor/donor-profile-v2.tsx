@@ -124,7 +124,7 @@ export function DonorProfileV2({ donorId }: { donorId: string }) {
       </div>
       <div className="flex flex-wrap items-start gap-10">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-10">
-          <ComingUp donorId={data.donor.id} followUps={data.followUps} onRetry={reload} onChanged={reload} />
+          <ComingUp donorId={data.donor.id} followUps={data.followUps} form={data.followUpForm} onRetry={reload} onChanged={reload} />
           <TimelineSection
             timeline={data.timeline}
             meterOn={data.features.meter}

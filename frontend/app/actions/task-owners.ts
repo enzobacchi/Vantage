@@ -1,10 +1,12 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { after } from "next/server"
 
 import { logAuditEvent } from "@/lib/audit"
 import { getCurrentUserOrg } from "@/lib/auth"
 import { safeTimeZone } from "@/lib/home/week"
+import { notifyTaskAssigned } from "@/lib/notifications"
 import { getOrgFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { deleteTaskSchema, editTaskSchema, type DeleteTaskInput, type EditTaskInput } from "@/lib/tasks/edit"
@@ -71,8 +73,20 @@ export async function updateTaskV2(
     if (result.status !== "ok") return { ok: false, reason: result.status }
 
     const notifyOwner = shouldNotifyOwner({ actorId: userId, before: result.ownerBefore, after: result.ownerAfter })
-    // Next stage: when `notifyOwner`, email result.ownerAfter about edit.text, result.donorName and edit.due.
-    void notifyOwner
+    // The email goes after the save, is not waited for, and can never make the save fail.
+    if (notifyOwner && result.ownersAvailable && result.ownerAfter) {
+      const ownerId = result.ownerAfter
+      // after(): the server keeps running until the email has gone, without the save waiting for it.
+      after(() =>
+        notifyTaskAssigned(orgId, {
+          actorId: userId,
+          ownerId,
+          text: edit.text,
+          donorName: result.donorName,
+          dueDay: edit.due,
+        }).catch((e) => console.error(`${LOG} assignment email failed`, e))
+      )
+    }
 
     revalidatePath("/dashboard")
     return { ok: true, ownersAvailable: result.ownersAvailable }

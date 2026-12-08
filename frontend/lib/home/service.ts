@@ -3,6 +3,8 @@ import { listReadyToAsk } from "@/lib/meter/service"
 import type { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 import { dueDay } from "@/lib/tasks/due"
+import { isForViewer } from "@/lib/tasks/owners"
+import { isMissingOwnerColumn } from "@/lib/tasks/owners-service"
 
 import {
   buildSlippingInputs,
@@ -152,7 +154,13 @@ async function loadReady(
  * zone — the Tasks screen shows `date` the same way (toLocaleString in the
  * browser's zone), so a chat-written task at noon UTC lands on the same day.
  */
-async function loadTasks(admin: Admin, orgId: string, today: string, timeZone: string): Promise<TaskCandidate[]> {
+async function loadTasks(
+  admin: Admin,
+  orgId: string,
+  today: string,
+  timeZone: string,
+  viewerId: string
+): Promise<TaskCandidate[]> {
   const endOfToday = startOfLocalDayUtc(addDays(today, 1), timeZone).toISOString()
   type Row = {
     id: string
@@ -160,13 +168,19 @@ async function loadTasks(admin: Admin, orgId: string, today: string, timeZone: s
     date: string
     subject: string | null
     content: string | null
+    assigned_to?: string | null
     donors: { display_name: string | null } | null
   }
-  const rows = await fetchAllRows<Row>(
+  const readRows = (withOwner: boolean) =>
+    fetchAllRows<Row>(
     (from, to) =>
       admin
         .from("interactions")
-        .select("id, donor_id, date, subject, content, donors!inner(display_name, org_id)")
+        .select(
+          withOwner
+            ? "id, donor_id, date, subject, content, assigned_to, donors!inner(display_name, org_id)"
+            : "id, donor_id, date, subject, content, donors!inner(display_name, org_id)"
+        )
         .eq("org_id", orgId)
         .eq("donors.org_id", orgId)
         .eq("type", "task")
@@ -176,10 +190,20 @@ async function loadTasks(admin: Admin, orgId: string, today: string, timeZone: s
         .order("date", { ascending: false })
         .order("id")
         .range(from, to) as unknown as PageResult<Row>
-  )
+    )
+  // Decided once for the whole read: without the owner column every follow-up has no owner.
+  let rows: Row[]
+  try {
+    rows = await readRows(true)
+  } catch (e) {
+    if (!(e instanceof Error) || !isMissingOwnerColumn({ message: e.message })) throw e
+    rows = await readRows(false)
+  }
 
   // The due day comes from the one rule Tasks uses too (`lib/tasks/due.ts`).
+  // Home shows the viewer's follow-ups and those with no owner.
   return rows.flatMap((r) => {
+    if (!isForViewer(r.assigned_to ?? null, viewerId)) return []
     const day = dueDay(r.date, timeZone)
     if (day === null) return []
     return [
@@ -276,11 +300,11 @@ async function loadSlipping(admin: Admin, orgId: string, today: string): Promise
 export async function loadNeedsYou(
   admin: Admin,
   orgId: string,
-  opts: { today: string; timeZone: string; meterEnabled: boolean }
+  opts: { today: string; timeZone: string; meterEnabled: boolean; userId: string }
 ): Promise<NeedsYou> {
   const [readyResult, tasks, thanks, slipping] = await Promise.all([
     opts.meterEnabled ? loadReady(admin, orgId) : Promise.resolve({ ready: [], meters: {} }),
-    loadTasks(admin, orgId, opts.today, opts.timeZone),
+    loadTasks(admin, orgId, opts.today, opts.timeZone, opts.userId),
     loadThanks(admin, orgId, opts.today),
     loadSlipping(admin, orgId, opts.today),
   ])

@@ -12,7 +12,9 @@ import {
   milestoneEmailHtml,
   teamActivityEmailHtml,
   systemAlertEmailHtml,
+  taskAssignedEmailHtml,
 } from "@/lib/email-templates"
+import { buildTaskAssignedEmail } from "@/lib/tasks/assigned-email"
 
 const FROM_EMAIL = "Vantage <notifications@vantagedonorai.com>"
 
@@ -207,4 +209,48 @@ export async function notifySystemAlert(
       await sendEmail(m.email, `Vantage alert: ${alertSubject}`, html)
     }
   }
+}
+
+/**
+ * Tell a teammate a task was given to them. Sent only to the owner, and only if
+ * the owner is a member of the organisation with an email on file (the last
+ * check that this mail goes to someone on the team). There is no preference
+ * gate: it cannot be switched off yet (owner's decision). Callers fire and
+ * forget it; a failure must never fail the save.
+ */
+export async function notifyTaskAssigned(
+  orgId: string,
+  input: { actorId: string; ownerId: string; text: string; donorName: string | null; dueDay: string }
+): Promise<void> {
+  const admin = createAdminClient()
+  // Only the two people involved are looked up; preferences are not read (or created).
+  const { data: membership } = await admin
+    .from("organization_members")
+    .select("user_id")
+    .eq("organization_id", orgId)
+    .eq("user_id", input.ownerId)
+    .maybeSingle()
+  if (!membership) return
+
+  const [ownerUser, actorUser] = await Promise.all([
+    admin.auth.admin.getUserById(input.ownerId),
+    admin.auth.admin.getUserById(input.actorId),
+  ])
+  const ownerEmail = ownerUser.data?.user?.email
+  if (!ownerEmail) return
+  const actor = actorUser.data?.user
+  const actorName =
+    (actor?.user_metadata?.full_name as string | undefined) ??
+    (actor?.user_metadata?.name as string | undefined) ??
+    actor?.email?.split("@")[0] ??
+    null
+
+  const email = buildTaskAssignedEmail({
+    actorName,
+    text: input.text,
+    donorName: input.donorName,
+    dueDay: input.dueDay,
+    appUrl: getAppUrl(),
+  })
+  await sendEmail(ownerEmail, email.subject, taskAssignedEmailHtml(email))
 }

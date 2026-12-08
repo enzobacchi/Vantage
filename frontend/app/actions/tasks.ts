@@ -1,15 +1,20 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { after } from "next/server"
 import { z } from "zod"
 
 import { listOrgAssignees } from "@/lib/org-assignees"
 import { getCurrentUserOrg } from "@/lib/auth"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import { logTouchpoint } from "@/lib/meter/log-touchpoint"
+import { notifyTaskAssigned } from "@/lib/notifications"
 import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { ownerIdSchema } from "@/lib/tasks/edit"
 import { DONE_LIMIT, mergeDone } from "@/lib/tasks/list"
+import { shouldNotifyOwner, type Teammate } from "@/lib/tasks/owners"
+import { isMissingOwnerColumn, isOrgMember, isOwnerNotMember, setFollowUpOwner } from "@/lib/tasks/owners-service"
 import { isMissingTodosTable, loadDone, loadOpenFollowUps, loadOpenTodos } from "@/lib/tasks/service"
 import type { DoneItem, TaskItem } from "@/lib/tasks/types"
 
@@ -42,6 +47,10 @@ export interface TasksV2Data {
   teamSize: number
   /** User id → name. */
   people: Record<string, string>
+  /** The team as ids and names only (never emails), for the "Who will do it" list. */
+  team: Teammate[]
+  /** False when the owner column does not exist, in any read that succeeded. */
+  ownersAvailable: boolean
   /** features.quick_log */
   quickLog: boolean
   todosAvailable: boolean
@@ -120,9 +129,13 @@ export async function getTasksV2(
         userId,
         teamSize: Math.max(1, members.length),
         people: Object.fromEntries(members.map((m) => [m.user_id, m.name])),
+        team: members.map((m) => ({ userId: m.user_id, name: m.name })),
+        ownersAvailable:
+          (followUps.status !== "fulfilled" || followUps.value.ownersAvailable) &&
+          (todos.status !== "fulfilled" || !todos.value.available || todos.value.ownersAvailable),
         quickLog: features.quick_log,
         todosAvailable: todos.status === "fulfilled" && todos.value.available,
-        followUps: followUps.status === "fulfilled" ? { ok: true, data: followUps.value } : { ok: false },
+        followUps: followUps.status === "fulfilled" ? { ok: true, data: followUps.value.items } : { ok: false },
         todos: todos.status === "fulfilled" ? { ok: true, data: todos.value.items } : { ok: false },
       },
     }
@@ -150,15 +163,54 @@ export async function getDoneTasksV2(
 // ── Writes ──────────────────────────────────────────────────────────────────
 
 /**
+ * Tell the new owner about a task, after the response is sent. Never awaited by the caller
+ * and never able to fail the save: every error is logged and dropped. For a
+ * follow-up the donor's name is read here, pinned by id and organisation.
+ */
+function tellOwner(
+  admin: Admin,
+  input: { orgId: string; actorId: string; ownerId: string; text: string; due: string; donorId: string | null }
+): void {
+  // after(): the server keeps running until the email has gone, without the save waiting for it.
+  after(() => (async () => {
+    let donorName: string | null = null
+    if (input.donorId) {
+      const { data } = await admin
+        .from("donors")
+        .select("display_name")
+        .eq("id", input.donorId)
+        .eq("org_id", input.orgId)
+        .maybeSingle()
+      donorName = (data as { display_name: string | null } | null)?.display_name?.trim() || null
+    }
+    await notifyTaskAssigned(input.orgId, {
+      actorId: input.actorId,
+      ownerId: input.ownerId,
+      text: input.text,
+      donorName,
+      dueDay: input.due,
+    })
+  })().catch((e) => console.error(`${LOG} assignment email failed`, e)))
+}
+
+/**
  * Add a task. With a donor it is a follow-up, written through `logTouchpoint()`
  * exactly as the donor profile's "Add a follow-up" (type "task", pending, the
  * chosen day at noon UTC); without one it is a to-do in `org_todos`.
+ *
+ * `ownerId`: left out means the signed-in user (a task with no choice made is
+ * mine), null means no one, an id must be a member of the organisation (checked
+ * before anything is written). `ownerSaved` is false when the task was saved
+ * but the owner could not be (owner column missing, or the person just left).
  */
 export async function addTaskV2(input: {
   donorId: string | null
   text: string
   due: string
-}): Promise<{ ok: true; kind: "follow_up" | "todo" } | { ok: false; reason: TasksRefusal }> {
+  ownerId?: string | null
+}): Promise<
+  { ok: true; kind: "follow_up" | "todo"; ownerSaved: boolean } | { ok: false; reason: TasksRefusal | "not_member" }
+> {
   try {
     const ctx = await v2Context()
     if (!ctx.ok) return ctx
@@ -167,6 +219,16 @@ export async function addTaskV2(input: {
     const parsed = addTaskSchema.safeParse(input)
     if (!parsed.success) return { ok: false, reason: "invalid" }
     const { donorId, text, due } = parsed.data
+
+    const parsedOwner = ownerIdSchema.optional().safeParse(input.ownerId)
+    if (!parsedOwner.success) return { ok: false, reason: "invalid" }
+    const ownerId = parsedOwner.data === undefined ? userId : parsedOwner.data
+    if (ownerId !== null && ownerId !== userId && !(await isOrgMember(admin, orgId, ownerId))) {
+      return { ok: false, reason: "not_member" }
+    }
+
+    let kind: "follow_up" | "todo"
+    let ownerSaved = ownerId === null
 
     if (donorId) {
       const result = await logTouchpoint(admin, {
@@ -184,20 +246,38 @@ export async function addTaskV2(input: {
         console.error(`${LOG} add follow-up failed`, result.reason, result.message)
         return { ok: false, reason: result.reason === "invalid" ? "invalid" : "error" }
       }
-      revalidatePath("/dashboard")
-      return { ok: true, kind: "follow_up" }
+      kind = "follow_up"
+      if (ownerId !== null) {
+        try {
+          ownerSaved = (await setFollowUpOwner(admin, orgId, result.interaction.id, ownerId)) === "ok"
+        } catch (e) {
+          console.error(`${LOG} set follow-up owner failed`, e)
+        }
+      }
+    } else {
+      kind = "todo"
+      const row = { org_id: orgId, title: text, due_on: due, created_by: userId }
+      const first = await admin.from("org_todos").insert(ownerId === null ? row : { ...row, assigned_to: ownerId })
+      let error = first.error
+      if (!error) {
+        ownerSaved = true
+      } else if (ownerId !== null && isMissingOwnerColumn(error)) {
+        // No owner column yet: save the to-do without an owner.
+        error = (await admin.from("org_todos").insert(row)).error
+      }
+      if (error) {
+        if (isMissingTodosTable(error)) return { ok: false, reason: "unavailable" }
+        if (isOwnerNotMember(error)) return { ok: false, reason: "not_member" }
+        console.error(`${LOG} add to-do failed`, error.message)
+        return { ok: false, reason: "error" }
+      }
     }
 
-    const { error } = await admin
-      .from("org_todos")
-      .insert({ org_id: orgId, title: text, due_on: due, created_by: userId })
-    if (error) {
-      if (isMissingTodosTable(error)) return { ok: false, reason: "unavailable" }
-      console.error(`${LOG} add to-do failed`, error.message)
-      return { ok: false, reason: "error" }
+    if (ownerId !== null && ownerSaved && shouldNotifyOwner({ actorId: userId, before: null, after: ownerId })) {
+      tellOwner(admin, { orgId, actorId: userId, ownerId, text, due, donorId })
     }
     revalidatePath("/dashboard")
-    return { ok: true, kind: "todo" }
+    return { ok: true, kind, ownerSaved }
   } catch (e) {
     console.error(`${LOG} add task failed`, e)
     return { ok: false, reason: "error" }

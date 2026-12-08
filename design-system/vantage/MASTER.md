@@ -18,6 +18,7 @@
 > - Reports (`pages/reports-v2.md`)
 > - Connections (`pages/connections.md`)
 > - Capture, sentence capture and voice (`pages/capture.md`)
+> - Tasks (`pages/tasks.md`)
 > - signed-out pages and Vantage's own emails (`pages/signed-out.md`): for everyone, not behind the switch
 > - frame extras: top-bar Ask Scout and Feedback, the icon, points per touchpoint (`pages/frame-extras.md`)
 

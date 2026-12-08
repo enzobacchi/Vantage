@@ -4,12 +4,14 @@ import * as React from "react"
 import { Check } from "lucide-react"
 import { toast } from "sonner"
 
-import { logInteraction } from "@/app/actions/crm"
 import { setTaskDone, type Section } from "@/app/actions/home"
+import { addTaskV2 } from "@/app/actions/tasks"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
+import { OwnerSelect } from "@/components/v2/tasks/owner-select"
 import type { FollowUp } from "@/lib/donor-profile/types"
+import { defaultOwnerChoice, ownerFromChoice, type Teammate } from "@/lib/tasks/owners"
 import { cn } from "@/lib/utils"
 
 const UNDO_MS = 8000
@@ -29,11 +31,13 @@ function tomorrowLocal(): string {
 interface ComingUpProps {
   donorId: string
   followUps: Section<FollowUp[]>
+  /** What the add form needs; `showOwner` is false when owners are not available or the team is one person. */
+  form: { team: Teammate[]; userId: string; showOwner: boolean }
   onRetry: () => void
   onChanged: () => void
 }
 
-export function ComingUp({ donorId, followUps, onRetry, onChanged }: ComingUpProps) {
+export function ComingUp({ donorId, followUps, form, onRetry, onChanged }: ComingUpProps) {
   const [addOpen, setAddOpen] = React.useState(false)
   // Ids marked done and still inside their undo window.
   const [resolved, setResolved] = React.useState<ReadonlySet<string>>(new Set())
@@ -140,8 +144,9 @@ export function ComingUp({ donorId, followUps, onRetry, onChanged }: ComingUpPro
             >
               <div className="min-w-0 flex-[1_1_220px]">
                 <p className="m-0 break-words text-ink">{item.text}</p>
-                <p className={cn("m-0 text-sm leading-5", item.overdue ? "text-red" : "text-ink-2")}>
-                  {item.dueLabel}
+                <p className="m-0 flex flex-wrap gap-x-4 text-sm leading-5 text-ink-2">
+                  <span className={item.overdue ? "text-red" : undefined}>{item.dueLabel}</span>
+                  {item.ownerLabel && <span>{item.ownerLabel}</span>}
                 </p>
               </div>
               <button
@@ -176,17 +181,28 @@ export function ComingUp({ donorId, followUps, onRetry, onChanged }: ComingUpPro
             <DialogTitle className="text-xl leading-7 font-bold">Add a follow-up</DialogTitle>
             <DialogDescription className="text-base text-ink-2">It stays under Coming up until it is marked done.</DialogDescription>
           </DialogHeader>
-          <AddFollowUpForm donorId={donorId} onClose={() => setAddOpen(false)} onSaved={onChanged} />
+          <AddFollowUpForm donorId={donorId} form={form} onClose={() => setAddOpen(false)} onSaved={onChanged} />
         </DialogContent>
       </Dialog>
     </section>
   )
 }
 
-function AddFollowUpForm({ donorId, onClose, onSaved }: { donorId: string; onClose: () => void; onSaved: () => void }) {
+function AddFollowUpForm({
+  donorId,
+  form,
+  onClose,
+  onSaved,
+}: {
+  donorId: string
+  form: ComingUpProps["form"]
+  onClose: () => void
+  onSaved: () => void
+}) {
   const [text, setText] = React.useState("")
   const [due, setDue] = React.useState(tomorrowLocal)
-  const [errors, setErrors] = React.useState<{ text?: string; due?: string; form?: string }>({})
+  const [owner, setOwner] = React.useState(() => defaultOwnerChoice(form.userId))
+  const [errors, setErrors] = React.useState<{ text?: string; due?: string; owner?: string; form?: string }>({})
   const [saving, setSaving] = React.useState(false)
   const textRef = React.useRef<HTMLInputElement>(null)
   const dueRef = React.useRef<HTMLInputElement>(null)
@@ -205,21 +221,27 @@ function AddFollowUpForm({ donorId, onClose, onSaved }: { donorId: string; onClo
     setErrors({})
     setSaving(true)
     try {
-      // Same action and shape as the v1 "Add Task"; the chosen day is stored at noon UTC
-      // (as Scout's tools store dates) so it reads as the same day across US time zones.
-      await logInteraction({
-        donor_id: donorId,
-        type: "task",
-        subject,
-        content: subject,
-        status: "pending",
-        date: `${due}T12:00:00.000Z`,
-      })
-      toast.success("Follow-up added")
+      // The chosen day is stored at noon UTC (as Scout's tools store dates) so it reads as the
+      // same day across US time zones. The follow-up is written through logTouchpoint().
+      const ownerId = form.showOwner ? ownerFromChoice(owner) : undefined
+      const result = await addTaskV2({ donorId, text: subject, due, ownerId })
+      if (!result.ok) {
+        if (result.reason === "not_member") {
+          setErrors({ owner: "They are no longer on the team." })
+        } else {
+          setErrors({ form: "Couldn't add the follow-up. Try again." })
+        }
+        return
+      }
+      if (form.showOwner && ownerId && !result.ownerSaved) {
+        toast.success("Follow-up added, but we couldn't set who it's for.")
+      } else {
+        toast.success("Follow-up added")
+      }
       onClose()
       onSaved()
-    } catch (err) {
-      setErrors({ form: err instanceof Error && err.message ? err.message : "Couldn't add the follow-up. Try again." })
+    } catch {
+      setErrors({ form: "Couldn't add the follow-up. Try again." })
     } finally {
       setSaving(false)
     }
@@ -270,6 +292,19 @@ function AddFollowUpForm({ donorId, onClose, onSaved }: { donorId: string; onClo
           </p>
         )}
       </div>
+      {form.showOwner && (
+        <OwnerSelect
+          id="followup-owner"
+          team={form.team}
+          userId={form.userId}
+          value={owner}
+          onChange={(value) => {
+            setOwner(value)
+            setErrors((prev) => ({ ...prev, owner: undefined }))
+          }}
+          error={errors.owner}
+        />
+      )}
       {errors.form && (
         <p role="alert" className="m-0 text-base text-red">
           {errors.form}

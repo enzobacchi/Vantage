@@ -3,6 +3,7 @@ import type { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllRows } from "@/lib/supabase/fetch-all"
 
 import { dueDay } from "./due"
+import { isMissingOwnerColumn } from "./owners-service"
 import type { DoneItem, TaskItem } from "./types"
 
 /**
@@ -39,6 +40,8 @@ type FollowUpRow = {
   subject: string | null
   content: string | null
   created_by: string | null
+  /** Absent when the column does not exist. */
+  assigned_to?: string | null
   donors: { display_name: string | null } | null
 }
 
@@ -48,6 +51,8 @@ type TodoRow = {
   due_on: string
   done_at: string | null
   created_by: string | null
+  /** Absent when the column does not exist. */
+  assigned_to?: string | null
 }
 
 /**
@@ -79,13 +84,31 @@ async function todosTableExists(admin: Admin, orgId: string): Promise<boolean> {
   throw errorOf(error, "org_todos probe failed")
 }
 
-/** Every pending follow-up in the organisation. */
-export async function loadOpenFollowUps(admin: Admin, orgId: string, timeZone: string): Promise<TaskItem[]> {
+/**
+ * Whether `assigned_to` exists on a table, by a one-row read filtered by the
+ * organisation. Decided once per load, never per page of a long list.
+ */
+async function ownerColumnExists(admin: Admin, table: "interactions" | "org_todos", orgId: string): Promise<boolean> {
+  const { error } = await admin.from(table).select("assigned_to").eq("org_id", orgId).limit(1)
+  if (!error) return true
+  if (isMissingOwnerColumn(error)) return false
+  throw errorOf(error, "owner column probe failed")
+}
+
+/** Every pending follow-up in the organisation. `ownersAvailable` is false when the owner column does not exist. */
+export async function loadOpenFollowUps(
+  admin: Admin,
+  orgId: string,
+  timeZone: string
+): Promise<{ ownersAvailable: boolean; items: TaskItem[] }> {
+  const ownersAvailable = await ownerColumnExists(admin, "interactions", orgId)
+  const columns = "id, donor_id, date, subject, content, created_by, donors!inner(display_name, org_id)"
+
   const rows = await fetchAllRows<FollowUpRow>(
     (from, to) =>
       admin
         .from("interactions")
-        .select("id, donor_id, date, subject, content, created_by, donors!inner(display_name, org_id)")
+        .select(ownersAvailable ? `${columns}, assigned_to` : columns)
         .eq("org_id", orgId)
         .eq("donors.org_id", orgId)
         .eq("type", "task")
@@ -96,7 +119,7 @@ export async function loadOpenFollowUps(admin: Admin, orgId: string, timeZone: s
         .range(from, to) as unknown as PageResult<FollowUpRow>
   )
 
-  return rows.flatMap((r): TaskItem[] => {
+  const items = rows.flatMap((r): TaskItem[] => {
     const day = dueDay(r.date, timeZone)
     if (!day) return []
     return [
@@ -108,28 +131,40 @@ export async function loadOpenFollowUps(admin: Admin, orgId: string, timeZone: s
         dueDay: day,
         donor: { id: r.donor_id, name: nameOf(r.donors?.display_name) },
         addedBy: r.created_by,
+        ownerId: r.assigned_to ?? null,
       },
     ]
   })
+  return { ownersAvailable, items }
 }
 
-/** Every open to-do. `available` is false when the org_todos table does not exist (migration not applied). */
-export async function loadOpenTodos(admin: Admin, orgId: string): Promise<{ available: boolean; items: TaskItem[] }> {
-  if (!(await todosTableExists(admin, orgId))) return { available: false, items: [] }
+/**
+ * Every open to-do. `available` is false when the org_todos table does not
+ * exist (migration not applied); `ownersAvailable` is false when its owner column does not.
+ */
+export async function loadOpenTodos(
+  admin: Admin,
+  orgId: string
+): Promise<{ available: boolean; ownersAvailable: boolean; items: TaskItem[] }> {
+  if (!(await todosTableExists(admin, orgId))) return { available: false, ownersAvailable: false, items: [] }
+  const ownersAvailable = await ownerColumnExists(admin, "org_todos", orgId)
+  const columns = "id, title, due_on, done_at, created_by"
 
-  const rows = await fetchAllRows<TodoRow>((from, to) =>
-    admin
-      .from("org_todos")
-      .select("id, title, due_on, done_at, created_by")
-      .eq("org_id", orgId)
-      .is("done_at", null)
-      .order("due_on")
-      .order("id")
-      .range(from, to)
+  const rows = await fetchAllRows<TodoRow>(
+    (from, to) =>
+      admin
+        .from("org_todos")
+        .select(ownersAvailable ? `${columns}, assigned_to` : columns)
+        .eq("org_id", orgId)
+        .is("done_at", null)
+        .order("due_on")
+        .order("id")
+        .range(from, to) as unknown as PageResult<TodoRow>
   )
 
   return {
     available: true,
+    ownersAvailable,
     items: rows.map((r) => ({
       key: `todo:${r.id}`,
       kind: "todo",
@@ -138,6 +173,7 @@ export async function loadOpenTodos(admin: Admin, orgId: string): Promise<{ avai
       dueDay: r.due_on,
       donor: null,
       addedBy: r.created_by,
+      ownerId: r.assigned_to ?? null,
     })),
   }
 }
@@ -209,19 +245,35 @@ export async function loadDone(
   return { items, total }
 }
 
-/** How many open to-dos are due today or earlier. 0 when the table does not exist. */
-export async function countTodosDue(admin: Admin, orgId: string, today: string): Promise<number> {
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+/**
+ * How many open to-dos are due today or earlier. 0 when the table does not
+ * exist. With `viewerId` (a UUID from the session) only to-dos with no owner or
+ * owned by the viewer count; without the owner column, or with an id that is not
+ * a UUID, every due to-do counts.
+ */
+export async function countTodosDue(admin: Admin, orgId: string, today: string, viewerId?: string): Promise<number> {
+  const forViewer = viewerId !== undefined && UUID.test(viewerId)
+
   // A GET with a one-row limit, not `head: true`: a HEAD against a missing table reports no error.
-  const { count, error } = await admin
-    .from("org_todos")
-    .select("id", { count: "exact" })
-    .eq("org_id", orgId)
-    .is("done_at", null)
-    .lte("due_on", today)
-    .limit(1)
+  const count = async (filterOwner: boolean) => {
+    let query = admin
+      .from("org_todos")
+      .select("id", { count: "exact" })
+      .eq("org_id", orgId)
+      .is("done_at", null)
+      .lte("due_on", today)
+    if (filterOwner) query = query.or(`assigned_to.is.null,assigned_to.eq.${viewerId}`)
+    return query.limit(1)
+  }
+
+  let result = await count(forViewer)
+  if (result.error && forViewer && isMissingOwnerColumn(result.error)) result = await count(false)
+  const { count: total, error } = result
   if (error) {
     if (isMissingTodosTable(error)) return 0
     throw errorOf(error, "to-dos due count failed")
   }
-  return count ?? 0
+  return total ?? 0
 }

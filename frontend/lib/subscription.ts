@@ -12,7 +12,7 @@ export type PlanLimits = {
   maxAiInsightsPerMonth: number // 0 = unlimited
   maxChatMessagesPerMonth: number // 0 = unlimited
   monthlyPrice: number // USD, 0 = free
-  annualMonthlyPrice: number // USD per month when billed annually (20% off), 0 = n/a
+  annualPrice: number // USD for a whole year billed annually (ten months: two months free), 0 = n/a
   features: string[]
 }
 
@@ -39,6 +39,15 @@ export function initialBillingInterval(fromAddress: unknown, saved: unknown): Bi
 
 /** Key on a login's details (Supabase user metadata) holding the interval picked on the website. */
 export const SIGNUP_INTERVAL_KEY = "billing_interval"
+
+/**
+ * The billing page address used in emails: it opens on Yearly when the owner
+ * chose Yearly on the website (`saved` is their `billing_interval` metadata).
+ */
+export function billingPageUrl(appUrl: string, saved: unknown): string {
+  const base = `${appUrl}/settings?tab=billing`
+  return parseBillingInterval(saved) === "annual" ? `${base}&interval=annual` : base
+}
 
 /**
  * Absolute ceiling on donors per org regardless of plan. Pro's nominal cap is
@@ -75,64 +84,89 @@ const SHARED_FEATURES = [
   "AI chat assistant",
 ]
 
+/** "Up to 1,000 donors" — the same words as the website's plan cards. */
+export function donorLimitLabel(maxDonors: number): string {
+  return maxDonors === 0 ? ENTERPRISE_DONOR_LABEL : `Up to ${maxDonors.toLocaleString("en-US")} donors`
+}
+
+/** "Scout, up to 300 messages a month" — the same words as the website's plan cards. */
+export function scoutLimitLabel(maxChatMessagesPerMonth: number): string {
+  return maxChatMessagesPerMonth === 0
+    ? "Unlimited Scout messages"
+    : `Scout, up to ${maxChatMessagesPerMonth.toLocaleString("en-US")} messages a month`
+}
+
+function insightsLabel(maxAiInsightsPerMonth: number): string {
+  return maxAiInsightsPerMonth === 0 ? "Unlimited AI insights" : `${maxAiInsightsPerMonth} AI insights per month`
+}
+
+/** Builds a plan row; the feature lines come from the numbers so they cannot drift. */
+function plan(
+  name: string,
+  description: string,
+  limits: Omit<PlanLimits, "features">
+): { name: string; description: string } & PlanLimits {
+  return {
+    name,
+    description,
+    ...limits,
+    features: [
+      donorLimitLabel(limits.maxDonors),
+      insightsLabel(limits.maxAiInsightsPerMonth),
+      scoutLimitLabel(limits.maxChatMessagesPerMonth),
+      ...SHARED_FEATURES,
+    ],
+  }
+}
+
+// Prices and limits must match the website's plan table
+// (Website/vantage_shadcn/components/landing-v2/plans.ts) in the same release.
 export const PLANS: Record<SubscriptionPlan, { name: string; description: string } & PlanLimits> = {
-  trial: {
-    name: "Free Trial",
-    description: `${TRIAL_DURATION_DAYS}-day trial with full access`,
-    maxDonors: 500,
+  // A trial with no size picked (older rows) gets Starter's limits.
+  trial: plan("Free Trial", `${TRIAL_DURATION_DAYS}-day trial with full access`, {
+    maxDonors: 1_000,
     maxAiInsightsPerMonth: 30,
-    maxChatMessagesPerMonth: 200,
+    maxChatMessagesPerMonth: 300,
     monthlyPrice: 0,
-    annualMonthlyPrice: 0,
-    features: ["Up to 500 donors", "30 AI insights per month", "200 AI chats per month", ...SHARED_FEATURES],
-  },
-  essentials: {
-    name: "Starter",
-    description: "For small nonprofits & ministries",
-    maxDonors: 500,
+    annualPrice: 0,
+  }),
+  essentials: plan("Starter", "For small nonprofits & ministries", {
+    maxDonors: 1_000,
     maxAiInsightsPerMonth: 30,
-    maxChatMessagesPerMonth: 200,
-    monthlyPrice: 49,
-    annualMonthlyPrice: 39,
-    features: ["Up to 500 donors", "30 AI insights per month", "200 AI chats per month", ...SHARED_FEATURES],
-  },
-  growth: {
-    name: "Growth",
-    description: "For growing organizations",
-    maxDonors: 2_500,
+    maxChatMessagesPerMonth: 300,
+    monthlyPrice: 59,
+    annualPrice: 590,
+  }),
+  growth: plan("Growth", "For growing organizations", {
+    maxDonors: 5_000,
     maxAiInsightsPerMonth: 100,
-    maxChatMessagesPerMonth: 1_000,
-    monthlyPrice: 99,
-    annualMonthlyPrice: 79,
-    features: ["Up to 2,500 donors", "100 AI insights per month", "1,000 AI chats per month", ...SHARED_FEATURES],
-  },
-  pro: {
-    name: "Pro",
-    description: "For large ministries & nonprofits",
+    maxChatMessagesPerMonth: 1_500,
+    monthlyPrice: 149,
+    annualPrice: 1_490,
+  }),
+  pro: plan("Pro", "For large ministries & nonprofits", {
     maxDonors: 10_000,
     maxAiInsightsPerMonth: 0,
-    maxChatMessagesPerMonth: 0,
-    monthlyPrice: 179,
-    annualMonthlyPrice: 143,
-    features: ["Up to 10,000 donors", "Unlimited AI insights", "Unlimited AI chats", ...SHARED_FEATURES],
-  },
-  enterprise: {
-    name: "Enterprise",
-    description: "For large-scale organizations",
-    maxDonors: 0, // custom; effectively ABSOLUTE_DONOR_CEILING (see effectiveDonorCap)
+    maxChatMessagesPerMonth: 3_000,
+    monthlyPrice: 249,
+    annualPrice: 2_490,
+  }),
+  // Custom terms billed by hand. maxDonors 0 = custom; effectively
+  // ABSOLUTE_DONOR_CEILING (see effectiveDonorCap).
+  enterprise: plan("Enterprise", "For large-scale organizations", {
+    maxDonors: 0,
     maxAiInsightsPerMonth: 0,
     maxChatMessagesPerMonth: 0,
     monthlyPrice: 0,
-    annualMonthlyPrice: 0,
-    features: [ENTERPRISE_DONOR_LABEL, "Unlimited AI insights", "Unlimited AI chats", ...SHARED_FEATURES],
-  },
+    annualPrice: 0,
+  }),
 }
 
 /**
  * Resolve the effective plan limits for an org. When `plan_id === "trial"`,
- * the trial_tier picked at signup determines the donor/AI caps (an Essentials-tier
- * trial is capped at 500; a Pro-tier trial at 10,000). Falls back to the base
- * "trial" plan (500) if no tier was picked — legacy rows.
+ * the trial_tier picked at signup determines the donor/AI caps (a Starter-size
+ * trial is capped at 1,000 donors; a Pro-size trial at 10,000). Falls back to
+ * the base "trial" plan (Starter's limits) if no tier was picked — older rows.
  *
  * Callers must use this instead of reading PLANS[planId] directly.
  */
@@ -147,6 +181,7 @@ export function resolveTrialLimits(
       name: `${tier.name} Trial`,
       description: `${TRIAL_DURATION_DAYS}-day trial with ${tier.name} limits`,
       monthlyPrice: 0,
+      annualPrice: 0,
     }
   }
   return PLANS[planId]

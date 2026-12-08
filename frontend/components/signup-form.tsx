@@ -50,19 +50,19 @@ const TRIAL_SIZES: Array<{
   {
     value: "essentials",
     label: "Small",
-    donors: "Up to 500 donors",
+    donors: "Up to 1,000 donors",
     description: "Most small ministries and startups",
   },
   {
     value: "growth",
     label: "Medium",
-    donors: "500 – 2,500 donors",
+    donors: "1,000 – 5,000 donors",
     description: "Growing nonprofits",
   },
   {
     value: "pro",
     label: "Large",
-    donors: "2,500 – 10,000 donors",
+    donors: "5,000 – 10,000 donors",
     description: "Established ministries",
   },
 ]

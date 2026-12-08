@@ -14,6 +14,7 @@ import {
   esc,
   passwordResetEmailBody,
 } from "@/lib/signed-out/email-layout"
+import { PLANS } from "@/lib/subscription"
 import type { TaskAssignedEmail } from "@/lib/tasks/assigned-email"
 
 const INK = "#14132E"
@@ -72,6 +73,13 @@ export function welcomeTrialEmailHtml(params: {
   )
 }
 
+/** "Plans start at $59 a month, or $590 a year." — read from the plan table so it never goes stale. */
+function startingPriceLine(): string {
+  const starter = PLANS.essentials
+  const usd = (n: number) => `$${n.toLocaleString("en-US")}`
+  return `Plans start at ${usd(starter.monthlyPrice)} a month, or ${usd(starter.annualPrice)} a year.`
+}
+
 export function trialEndingEmailHtml(params: {
   firstName: string | null | undefined
   trialEndsAt: string
@@ -85,7 +93,7 @@ export function trialEndingEmailHtml(params: {
       emailParagraph(
         `Your Vantage free trial ends on <strong>${esc(endDate)}</strong>. To keep access to your donors, reports, and AI features, add a payment method now.`,
       ) +
-      emailParagraph("Plans start at $49/month. Cancel anytime from billing settings.") +
+      emailParagraph(`${startingPriceLine()} Cancel anytime from billing settings.`) +
       emailButton(params.upgradeUrl, "Add payment method") +
       emailSmall(
         "If you don't subscribe before the trial ends, your account will be paused until you add a payment method. Your data stays safe.",

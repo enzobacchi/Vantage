@@ -9,6 +9,7 @@ import {
   Mail,
   Sparkles,
   Database,
+  MessageSquare,
   Crown,
   AlertCircle,
   AlertTriangle,
@@ -30,8 +31,17 @@ import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 
 import { SettingsDataExport } from "@/app/settings/settings-data-export"
-import { ENTERPRISE_DONOR_LABEL, PLANS, initialBillingInterval, type BillingInterval } from "@/lib/subscription"
+import {
+  ENTERPRISE_DONOR_LABEL,
+  PLANS,
+  donorLimitLabel,
+  initialBillingInterval,
+  scoutLimitLabel,
+  type BillingInterval,
+} from "@/lib/subscription"
 import type { SubscriptionPlan } from "@/types/database"
+
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 })
 
 type SubStatus = {
   subscription: {
@@ -404,7 +414,7 @@ export function SettingsBilling() {
           <span className={`text-sm ${billingInterval === "annual" ? "font-medium" : "text-muted-foreground"}`}>
             Annual
           </span>
-          <Badge variant="secondary" className="text-xs">Save 20%</Badge>
+          <Badge variant="secondary" className="text-xs">2 months free</Badge>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {(["essentials", "growth", "pro"] as const).map((planKey) => {
@@ -434,11 +444,15 @@ export function SettingsBilling() {
                   <CardDescription>{plan.description}</CardDescription>
                   <div className="pt-2">
                     <span className="text-3xl font-bold">
-                      ${billingInterval === "annual" ? plan.annualMonthlyPrice : plan.monthlyPrice}
+                      {usd.format(billingInterval === "annual" ? plan.annualPrice : plan.monthlyPrice)}
                     </span>
-                    <span className="text-sm text-muted-foreground">/month</span>
+                    <span className="text-sm text-muted-foreground">
+                      {billingInterval === "annual" ? " a year" : " a month"}
+                    </span>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {billingInterval === "annual" ? "billed annually" : "billed monthly"}
+                      {billingInterval === "annual"
+                        ? `Instead of ${usd.format(plan.monthlyPrice * 12)} paid monthly`
+                        : `or ${usd.format(plan.annualPrice)} a year`}
                     </p>
                   </div>
                 </CardHeader>
@@ -447,11 +461,11 @@ export function SettingsBilling() {
                   <div className="space-y-2">
                     <div className="flex items-center gap-2 text-sm font-medium">
                       <Database className="size-4 shrink-0 text-success-500" strokeWidth={1.5} />
-                      <span>
-                        {plan.maxDonors === 0
-                          ? ENTERPRISE_DONOR_LABEL
-                          : `Up to ${plan.maxDonors.toLocaleString()} donors`}
-                      </span>
+                      <span>{donorLimitLabel(plan.maxDonors)}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-sm font-medium">
+                      <MessageSquare className="size-4 shrink-0 text-success-500" strokeWidth={1.5} />
+                      <span>{scoutLimitLabel(plan.maxChatMessagesPerMonth)}</span>
                     </div>
                     <div className="flex items-center gap-2 text-sm font-medium">
                       <Sparkles className="size-4 shrink-0 text-success-500" strokeWidth={1.5} />

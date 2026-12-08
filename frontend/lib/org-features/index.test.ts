@@ -5,10 +5,12 @@ vi.mock("@/lib/audit", () => ({ logAuditEvent: vi.fn(() => Promise.resolve()) })
 import { logAuditEvent } from "@/lib/audit"
 
 import {
+  NEW_ORG_FEATURE_KEYS,
   getOrgFeatures,
   isFeatureEnabled,
   resolveFeatures,
   setOrgFeature,
+  startNewOrgFeatures,
   type FeaturesAdmin,
 } from "./index"
 import { ORG_FEATURES, isOrgFeatureKey } from "./registry"
@@ -30,11 +32,13 @@ function fakeAdmin(opts: { rows?: Row[]; failRead?: boolean; failWrite?: boolean
             },
           }
         },
-        upsert(row: Row) {
+        upsert(input: Row | Row[]) {
           if (opts.failWrite) return Promise.resolve({ error: { message: "write failed" } })
-          const i = rows.findIndex((r) => r.org_id === row.org_id && r.feature_key === row.feature_key)
-          if (i >= 0) rows[i] = row
-          else rows.push(row)
+          for (const row of Array.isArray(input) ? input : [input]) {
+            const i = rows.findIndex((r) => r.org_id === row.org_id && r.feature_key === row.feature_key)
+            if (i >= 0) rows[i] = row
+            else rows.push(row)
+          }
           return Promise.resolve({ error: null })
         },
       }
@@ -131,6 +135,38 @@ describe("setOrgFeature", () => {
       admin
     )
     expect(result.ok).toBe(false)
+    expect(logAuditEvent).not.toHaveBeenCalled()
+  })
+})
+
+describe("startNewOrgFeatures", () => {
+  it("starts a new organisation with the same switches the design partners have", () => {
+    expect([...NEW_ORG_FEATURE_KEYS].sort()).toEqual(
+      ["capture_voice", "experience_v2", "giving_pacing", "quick_log", "touchpoint_meter"].sort()
+    )
+  })
+
+  it("switches each one on for that organisation only and writes one audit entry", async () => {
+    vi.mocked(logAuditEvent).mockClear()
+    const { admin, rows } = fakeAdmin({ rows: [{ org_id: "ami", feature_key: "quick_log", enabled: false }] })
+    const result = await startNewOrgFeatures({ orgId: "new-org", actorUserId: "owner" }, admin)
+
+    expect(result).toEqual({ ok: true })
+    const features = await getOrgFeatures("new-org", admin)
+    for (const key of NEW_ORG_FEATURE_KEYS) expect(features[key]).toBe(true)
+    expect(await isFeatureEnabled("ami", "experience_v2", admin)).toBe(false)
+    expect(rows.find((r) => r.org_id === "ami")).toMatchObject({ feature_key: "quick_log", enabled: false })
+    expect(logAuditEvent).toHaveBeenCalledTimes(1)
+    expect(logAuditEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ orgId: "new-org", userId: "owner", action: "org_feature.enabled" })
+    )
+  })
+
+  it("reports a failed write without throwing or auditing", async () => {
+    vi.mocked(logAuditEvent).mockClear()
+    const { admin } = fakeAdmin({ failWrite: true })
+    const result = await startNewOrgFeatures({ orgId: "new-org", actorUserId: "owner" }, admin)
+    expect(result).toEqual({ ok: false, error: "write failed" })
     expect(logAuditEvent).not.toHaveBeenCalled()
   })
 })

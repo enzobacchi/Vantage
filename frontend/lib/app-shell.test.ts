@@ -119,11 +119,11 @@ describe("V2_MENU", () => {
     expect(V2_MENU.setup.map((item) => item.id)).toEqual(["connections", "settings"])
   })
 
-  it("nests Tasks under Donors and Log a gift under Giving; the map is not a menu item", () => {
+  it("nests Tasks under Donors, and Log a gift and Grants under Giving; the map is not a menu item", () => {
     const donors = V2_MENU.main[1][0]
     const giving = V2_MENU.main[2][0]
     expect(donors.children?.map((c) => c.id)).toEqual(["tasks"])
-    expect(giving.children?.map((c) => c.id)).toEqual(["log-gift"])
+    expect(giving.children?.map((c) => c.id)).toEqual(["log-gift", "grants"])
   })
 
   it("labels and targets each item as agreed", () => {
@@ -137,11 +137,12 @@ describe("V2_MENU", () => {
     expect(byId.giving).toMatchObject({ label: "Giving", view: "donations" })
     expect(byId["log-gift"]).toMatchObject({ label: "Log a gift", href: "/dashboard/donations/entry" })
     expect(byId.campaigns).toMatchObject({ label: "Campaigns", href: "/dashboard/campaigns" })
+    expect(byId.grants).toMatchObject({ label: "Grants", href: "/dashboard/grants" })
     expect(byId.mailings).toMatchObject({ label: "Mailings", href: "/dashboard/mailings" })
     expect(byId.reports).toMatchObject({ label: "Reports", view: "saved-reports" })
     expect(byId.connections).toMatchObject({ label: "Connections", href: "/settings?tab=integrations" })
     expect(byId.settings).toMatchObject({ label: "Settings", href: "/settings" })
-    expect(flat).toHaveLength(11)
+    expect(flat).toHaveLength(12)
   })
 
   it("gives every item exactly one target", () => {
@@ -150,10 +151,6 @@ describe("V2_MENU", () => {
     }
   })
 
-  it("has no entry for screens that do not exist yet", () => {
-    const labels = allItems([...V2_MENU.main.flat(), ...V2_MENU.setup]).map((item) => item.label)
-    for (const missing of ["Grants"]) expect(labels).not.toContain(missing)
-  })
 })
 
 describe("v2ActiveItem", () => {
@@ -170,6 +167,8 @@ describe("v2ActiveItem", () => {
     ["/dashboard/pipeline/anything", "", "major-gifts"],
     ["/dashboard/campaigns", "", "campaigns"],
     ["/dashboard/campaigns", "?campaign=abc", "campaigns"],
+    ["/dashboard/grants", "", "grants"],
+    ["/dashboard/grantsmanship", "", null],
     ["/dashboard/mailings", "", "mailings"],
     ["/dashboard/mailings/3f2758aa-0000-4000-8000-000000000000", "", "mailings"],
     ["/dashboard/donations/entry", "", "log-gift"],

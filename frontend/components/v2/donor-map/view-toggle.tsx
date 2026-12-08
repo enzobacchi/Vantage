@@ -28,6 +28,7 @@ export function ViewToggle({ current }: { current: "list" | "map" }) {
         const on = current === id
         return (
           <Link
+            prefetch={false}
             key={id}
             href={viewHref(view)}
             data-testid={`view-toggle-${id}`}

@@ -133,6 +133,7 @@ export function PriorYearList({ campaignId, list, features, onRetry }: PriorYear
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {isDonorId(p.donorId) ? (
                   <Link
+                    prefetch={false}
                     href={`/dashboard/donors/${p.donorId}`}
                     className={cn(LINK_FOCUS, "inline-flex min-h-11 min-w-0 items-center font-semibold break-words hover:underline")}
                   >

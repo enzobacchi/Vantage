@@ -32,6 +32,7 @@ export function TaskRow({ row, resolved, busy, team, quickLog, onDone, onUndo }:
   if (row.donor) {
     parts.push(
       <Link
+        prefetch={false}
         key="who"
         href={`/dashboard/donors/${row.donor.id}`}
         className={cn(LINK_FOCUS, "inline-flex min-h-11 items-center text-indigo-text hover:underline")}

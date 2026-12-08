@@ -85,6 +85,7 @@ export function AppSidebarV2(props: React.ComponentProps<typeof Sidebar>) {
       <SidebarMenuItem key={item.id}>
         <SidebarMenuButton asChild isActive={current === item.id} className={ROW}>
           <Link
+            prefetch={false}
             href={hrefOf(item)}
             onClick={onNavigate(item)}
             aria-current={current === item.id ? "page" : undefined}
@@ -99,6 +100,7 @@ export function AppSidebarV2(props: React.ComponentProps<typeof Sidebar>) {
               <SidebarMenuSubItem key={child.id}>
                 <SidebarMenuSubButton asChild isActive={current === child.id} className={SUB_ROW}>
                   <Link
+                    prefetch={false}
                     href={hrefOf(child)}
                     onClick={onNavigate(child)}
                     aria-current={current === child.id ? "page" : undefined}
@@ -118,6 +120,7 @@ export function AppSidebarV2(props: React.ComponentProps<typeof Sidebar>) {
     <Sidebar collapsible="offcanvas" {...props}>
       <SidebarHeader className="px-3.5 pt-5 pb-0">
         <Link
+          prefetch={false}
           href="/dashboard"
           onClick={onNavigate({ id: "home", label: "Home", view: "dashboard" })}
           className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-1 outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"

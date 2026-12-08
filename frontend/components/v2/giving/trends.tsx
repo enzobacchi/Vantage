@@ -174,7 +174,7 @@ export function Trends({ shell, year, onYearChange, onShowNoFund, active, refres
         <section className="flex flex-col items-start gap-3 rounded-[20px] bg-surface p-6 md:p-7">
           <h2 className="m-0 text-lg leading-[26px] font-bold">No gifts yet.</h2>
           <p className="m-0 text-ink-2">Connect QuickBooks and they arrive on their own, or add one by hand.</p>
-          <Link href="/dashboard/donations/entry" className={BTN_SECONDARY}>
+          <Link prefetch={false} href="/dashboard/donations/entry" className={BTN_SECONDARY}>
             Add a gift by hand
           </Link>
         </section>

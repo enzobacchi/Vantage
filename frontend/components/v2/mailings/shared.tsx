@@ -108,7 +108,7 @@ export function Skel({ className }: { className: string }) {
 
 export function BackLink() {
   return (
-    <Link href="/dashboard/mailings" className={`${LINK_FOCUS} inline-flex min-h-11 items-center gap-2 font-semibold text-indigo-text`}>
+    <Link prefetch={false} href="/dashboard/mailings" className={`${LINK_FOCUS} inline-flex min-h-11 items-center gap-2 font-semibold text-indigo-text`}>
       <ArrowLeft aria-hidden="true" className="size-[18px]" strokeWidth={1.75} />
       All mailings
     </Link>
@@ -119,7 +119,7 @@ export function NotFound({ message, backLabel = "All mailings" }: { message: str
   return (
     <div className="mx-auto flex w-full max-w-[720px] flex-col items-start gap-4 px-4 py-16 text-ink sm:px-6 md:px-10">
       <p className="m-0 text-lg">{message}</p>
-      <Link href="/dashboard/mailings" className={`${LINK_FOCUS} inline-flex min-h-11 items-center font-semibold text-indigo-text`}>
+      <Link prefetch={false} href="/dashboard/mailings" className={`${LINK_FOCUS} inline-flex min-h-11 items-center font-semibold text-indigo-text`}>
         {backLabel}
       </Link>
     </div>

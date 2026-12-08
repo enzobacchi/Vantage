@@ -2,6 +2,8 @@
 
 import { useEffect } from "react"
 
+import { fetchQuickBooksStatus } from "@/lib/quickbooks-status-client"
+
 const SESSION_KEY = "qb_auto_sync_done"
 
 /**
@@ -16,9 +18,7 @@ export function useAutoSync() {
 
     async function attemptSync() {
       try {
-        const statusRes = await fetch("/api/quickbooks/status")
-        if (!statusRes.ok) return
-        const status = (await statusRes.json()) as { connected?: boolean }
+        const status = await fetchQuickBooksStatus()
         if (!status?.connected) return
 
         // Mark done before fetch so concurrent navigations don't double-sync

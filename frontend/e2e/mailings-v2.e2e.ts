@@ -733,6 +733,9 @@ test.describe("Mailings v2", () => {
     page.on("pageerror", (e) => problems.push(`pageerror: ${e.message.split("\n")[0]}`))
     page.on("console", (m) => {
       const text = m.text()
+      // The browser's note that the test's own start-up script was not run inside the
+      // preview frame, which allows no scripts at all. That is the frame doing its job.
+      if (text.startsWith("Blocked script execution in 'about:srcdoc'")) return
       if (m.type() === "error" && !text.startsWith("Failed to load resource")) {
         problems.push(`console.error: ${text.slice(0, 600)}`)
       } else if (/hydrat/i.test(text)) {

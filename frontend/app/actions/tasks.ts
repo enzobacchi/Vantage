@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
-import { getOrgAssignees } from "@/app/actions/team"
+import { listOrgAssignees } from "@/lib/org-assignees"
 import { getCurrentUserOrg } from "@/lib/auth"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import { logTouchpoint } from "@/lib/meter/log-touchpoint"
@@ -103,7 +103,7 @@ export async function getTasksV2(
     const [followUps, todos, team] = await Promise.allSettled([
       loadOpenFollowUps(admin, orgId, timeZone),
       loadOpenTodos(admin, orgId),
-      getOrgAssignees(),
+      listOrgAssignees(orgId),
     ])
 
     if (followUps.status === "rejected") console.error(`${LOG} follow-ups failed`, followUps.reason)

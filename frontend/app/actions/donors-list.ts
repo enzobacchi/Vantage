@@ -6,7 +6,7 @@ import { createDonor, type CreateDonorInput } from "@/app/actions/donors"
 import { getCustomFieldDefinitions } from "@/app/actions/custom-fields"
 import type { Section } from "@/app/actions/home"
 import { getOrganizationTags } from "@/app/actions/tags"
-import { getOrgAssignees } from "@/app/actions/team"
+import { listOrgAssignees } from "@/lib/org-assignees"
 import { getCurrentUserOrg } from "@/lib/auth"
 import { shortDate } from "@/lib/donor-profile/format"
 import { loadGifts, loadInteractions, loadNotes, loadProfileDonor } from "@/lib/donor-profile/service"
@@ -140,7 +140,7 @@ export async function getDonorsListV2(input: { timeZone?: string }): Promise<Don
       loadMonthlyStopped(admin, orgId, rows, today),
       meterOn ? loadMeters(admin, orgId) : Promise.resolve<Record<string, MeterReading> | null>(null),
       getOrganizationTags(),
-      getOrgAssignees(),
+      listOrgAssignees(orgId),
     ])
 
     let standing: Section<Standing>
@@ -303,7 +303,7 @@ export async function getDonorPreviewV2(input: { donorId: string; timeZone?: str
       loadNotes(admin, orgId, donorId),
       loadTouchpointKinds(admin, orgId),
       meterOn ? listMeterFills(admin, orgId, { donorIds: [donorId] }) : Promise.resolve(null),
-      getOrgAssignees().catch((e: unknown) => {
+      listOrgAssignees(orgId).catch((e: unknown) => {
         console.error(`${LOG} preview assignees failed`, e)
         return []
       }),

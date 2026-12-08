@@ -122,7 +122,7 @@ function AddForm({ onOpenChange, onAdded }: AddPersonDialogProps) {
             {error.message}
           </p>
           {error.limit && (
-            <Link href="/settings?tab=billing" className={`${LINK_FOCUS} w-fit font-semibold text-indigo-text underline`}>
+            <Link prefetch={false} href="/settings?tab=billing" className={`${LINK_FOCUS} w-fit font-semibold text-indigo-text underline`}>
               Open billing
             </Link>
           )}

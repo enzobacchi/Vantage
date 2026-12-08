@@ -85,7 +85,7 @@ export function DonorProfileV2({ donorId }: { donorId: string }) {
         {failure === "not_found" ? (
           <>
             <p className="m-0 text-lg">We couldn&apos;t find this donor.</p>
-            <Link href={viewHref("donor-crm")} className={BTN_TEXT}>
+            <Link prefetch={false} href={viewHref("donor-crm")} className={BTN_TEXT}>
               All donors
             </Link>
           </>

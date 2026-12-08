@@ -31,7 +31,7 @@ Code where a plausible-looking change causes silent data loss, cross-tenant leak
 
 - **Where**: `frontend/lib/auth.ts` (`requireUserOrg`, `getCurrentUserOrg`, `pickBestMembership`), `frontend/lib/supabase/` (`admin.ts` is the service-role client and bypasses RLS), `frontend/proxy.ts`.
 - **Why it bites**: RLS is deliberately deny-all with enforcement in application code — see the RLS-lockdown migration in `supabase/migrations/`. A dropped scope filter has **no second line of defense**; the query just succeeds across tenants and nothing errors.
-- **Rules**: Scope every query by org. `frontend/lib/supabase/scoped.ts` is column-inconsistent — the donors builder filters on `org_id`, the others on `organization_id`; check which you are using rather than "fixing" the mismatch. `pickBestMembership` is duplicated as `pickGatingOrgId` in `proxy.ts`; change both or neither, or data access and plan gating will disagree.
+- **Rules**: Scope every query by org. `frontend/lib/supabase/scoped.ts` is column-inconsistent — the donors builder filters on `org_id`, the others on `organization_id`; check which you are using rather than "fixing" the mismatch. `pickBestMembership` is written three times: in `lib/auth.ts`, as `pickGatingOrgId` in `proxy.ts` (the fallback), and as the database function `gate_org_subscription` that the request gate calls first (see `CLAUDE.md` → Multi-Tenant Org Scoping); change all three or none, or data access and plan gating will disagree.
 
 #### Database migrations
 
@@ -172,6 +172,17 @@ The rest was scoped against the design canvas on 2026-12-03 and split into slice
 - [ ] Slice 15 — Phone layout: bottom bar, and the built screens at phone width
 - [x] Slice 16 — v2 Tasks screen: follow-ups about a person and to-dos about no one in one list (Overdue · Today · Coming up), one due rule shared with Home, a "to-dos are due too" line on Home (2026-12-06, PR #53). Migration `20261214000000_org_todos` (table `org_todos`, service role only) **applied to production by hand** on 2026-12-06 before merge, with no migration-history entry.
 - [x] Slice 17 — Choose who has a meter: per organisation "everyone" (default) or "only people we switch on", a switch on the v2 profile, a bulk Meter action on the v2 donors list, the window on Major gifts (2026-12-06, PR #49). Migration `20261215000000_meter_choice` was applied to production by hand on 2026-12-06, with no migration-history entry; every organisation's fills were checked unchanged. SALT was set to "only people we switch on" the same day: 663 of 3,000 keep a meter, nearly all because of touchpoints from the 2026-12-01 history import, so Eric may want to switch many off. See `CLAUDE.md` → Touchpoint meter and `design-system/vantage/pages/meter-toggle.md`
+
+**To SALT's switch and launch** (order agreed 2026-12-06 after Eric's Dec 4 call; each line is one workstream with its own plan and owner go-ahead; tick your own line only):
+
+- [ ] Speed, release 1 (built and checked on branch `claude/speed-release-1` 2026-12-07; not merged; migration `20261216000000_request_gate` on the local database only): a timing test for every v2 screen, servers next to the database (`pdx1`), the request gate down to one database question, no background link requests, the asked-for screen opened first, old-interface code loaded only when used. First load 2.7–6.6 s → 0.5–0.7 s measured with the servers next to the database (`docs/perf-baseline-2026-12-v2.md`). Sharing the sign-in lookup inside a render was taken out (hydration fault on Mailings) and moves to release 2
+- [ ] Task owners: assign a follow-up or to-do to a teammate, "Mine", edit, re-date, delete (one of Eric's two conditions; needs an owner column on `interactions` tasks and `org_todos`)
+- [ ] Visible Feedback and Ask Scout buttons in the v2 frame, the browser tab icon in the new mark, a "Points per touchpoint" window over `org_touchpoint_kinds`
+- [ ] SALT go-live: own-domain sending and a first real group email, bounces and complaints recorded, the Bloomerang move (people, gift history, past touchpoints, unsubscribes) rehearsed locally, sample data removed from SALT's live organisation, contract. On 2026-12-06 that organisation still held only sample data
+- [ ] Speed, release 2, one screen at a time: first data comes with the page, whole-table loops become database functions, visited screens are remembered
+- [ ] New look outside the frame: sign-in, sign-up, reset, invite, error pages, emails
+- [ ] Pricing from `founder/pricing-strategy.md` in `lib/subscription.ts`, billing, sign-up and Stripe, in the same release as the website's prices; plan gating of features comes later; a recorded way to hold an agreed price (SALT, AMI)
+- [ ] AMI to v2 (after SALT is live), then v2 for everyone and new sign-ups (needs a rule for group email on unpaid accounts first)
 
 Not started, in this order:
 

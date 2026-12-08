@@ -11,13 +11,40 @@ import { GivingSkeleton } from "@/components/v2/giving/giving-skeleton"
 import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
 import { ReportsSkeleton } from "@/components/v2/reports-v2/reports-skeleton"
 import { TasksSkeleton } from "@/components/v2/tasks/tasks-skeleton"
-import { SettingsView } from "@/components/views/settings-view"
-import { DashboardView } from "@/components/views/dashboard-view"
-import { DonationsView } from "@/components/views/donations-view"
-import { DonorCRMView } from "@/components/views/donor-crm-view"
-import { DonorMapView } from "@/components/views/donor-map-view"
-import { SavedReportsView } from "@/components/views/saved-reports-view"
-import { TasksView } from "@/components/views/tasks-view"
+
+// The v1 screens, each loaded on demand, so a v2 organisation never downloads them (they
+// bring the chart, PDF, drag-and-drop and map libraries with them). The server still renders
+// the one in use, so a v1 organisation's HTML is what it always was; `loading` gives each its
+// own Suspense boundary, as for the v2 screens below. V1Preload fetches the rest for a v1
+// organisation as soon as the page is up, so switching between them stays immediate.
+const V1_VIEWS = {
+  dashboard: () => import("@/components/views/dashboard-view").then((m) => m.DashboardView),
+  "donor-crm": () => import("@/components/views/donor-crm-view").then((m) => m.DonorCRMView),
+  donations: () => import("@/components/views/donations-view").then((m) => m.DonationsView),
+  "donor-map": () => import("@/components/views/donor-map-view").then((m) => m.DonorMapView),
+  "saved-reports": () => import("@/components/views/saved-reports-view").then((m) => m.SavedReportsView),
+  settings: () => import("@/components/views/settings-view").then((m) => m.SettingsView),
+  tasks: () => import("@/components/views/tasks-view").then((m) => m.TasksView),
+} as const
+
+const nothing = () => null
+const DashboardView = dynamic(V1_VIEWS.dashboard, { loading: nothing })
+const DonorCRMView = dynamic(V1_VIEWS["donor-crm"], { loading: nothing })
+const DonationsView = dynamic(V1_VIEWS.donations, { loading: nothing })
+const DonorMapView = dynamic(V1_VIEWS["donor-map"], { loading: nothing })
+const SavedReportsView = dynamic(V1_VIEWS["saved-reports"], { loading: nothing })
+const SettingsView = dynamic(V1_VIEWS.settings, { loading: nothing })
+const TasksView = dynamic(V1_VIEWS.tasks, { loading: nothing })
+
+/** For a v1 organisation: fetch every v1 screen's code once the page is up. Renders nothing. */
+function V1Preload() {
+  const { ui } = useAppShell()
+  useEffect(() => {
+    if (ui !== "v1") return
+    for (const load of Object.values(V1_VIEWS)) void load().catch(() => {})
+  }, [ui])
+  return null
+}
 
 // Experience v2 Home, loaded on demand so v1 organisations download only its small skeleton.
 // `loading` gives it its own Suspense boundary: if its code arrives after the page starts
@@ -116,6 +143,7 @@ function MainContent() {
 
   return (
     <>
+      <V1Preload />
       {(Object.entries(VIEWS) as [ViewKey, React.ComponentType][]).map(([key, View]) =>
         mounted.has(key) ? (
           <div key={key} style={{ display: activeView === key ? undefined : "none" }}>
@@ -128,10 +156,5 @@ function MainContent() {
 }
 
 export default function Page() {
-  // If user signed in after "Sign in with QuickBooks", link the pending org once
-  useEffect(() => {
-    fetch("/api/auth/link-pending-org", { method: "POST", credentials: "include" }).catch(() => {})
-  }, [])
-
   return <MainContent />
 }

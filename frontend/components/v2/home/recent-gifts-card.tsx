@@ -41,11 +41,11 @@ export function RecentGiftsCard({ gifts, onRetry, quickBooksConnected, canConnec
           {quickBooksConnected === false && (
             <div className="flex flex-wrap gap-2">
               {canConnectQuickBooks && (
-                <Link href={CONNECTIONS_HREF} className={BTN_SECONDARY}>
+                <Link prefetch={false} href={CONNECTIONS_HREF} className={BTN_SECONDARY}>
                   Connect QuickBooks
                 </Link>
               )}
-              <Link href={LOG_GIFT_HREF} className={BTN_SECONDARY}>
+              <Link prefetch={false} href={LOG_GIFT_HREF} className={BTN_SECONDARY}>
                 Log a gift
               </Link>
             </div>
@@ -58,6 +58,7 @@ export function RecentGiftsCard({ gifts, onRetry, quickBooksConnected, canConnec
               <div className="min-w-0">
                 {g.donorId ? (
                   <Link
+                    prefetch={false}
                     href={`/dashboard/donors/${g.donorId}`}
                     className={cn(LINK_FOCUS, "inline-flex min-h-11 items-center font-semibold hover:underline")}
                   >

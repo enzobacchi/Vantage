@@ -21,6 +21,7 @@ import {
 import { DonorPopupProvider } from "@/components/donors/donor-popup"
 import { NavProvider } from "@/components/nav-context"
 import { OnboardingWizard } from "@/components/onboarding-wizard"
+import { PendingOrgLinker } from "@/components/pending-org-linker"
 import { TosAcceptanceDialog } from "@/components/tos-acceptance-dialog"
 import { StripeCheckoutLinker } from "@/components/stripe-checkout-linker"
 import { QuickBooksReconnectBanner } from "@/components/quickbooks-reconnect-banner"
@@ -61,16 +62,20 @@ export default function DashboardShell({
   onboardingDone = true,
   planSummary,
   ui = "v1",
+  pendingOrg = false,
 }: {
   children: React.ReactNode
   tosAccepted?: boolean
   onboardingDone?: boolean
   planSummary?: PlanSummary
   ui?: ShellUi
+  /** A QuickBooks organisation is waiting to be linked to this user (dashboard layout). */
+  pendingOrg?: boolean
 }) {
   return (
     <UiScope ui={ui}>
       <AutoSyncTrigger />
+      {pendingOrg && <PendingOrgLinker />}
       <StripeCheckoutLinker />
       <TosAcceptanceDialog open={!tosAccepted} />
       <NavProvider>

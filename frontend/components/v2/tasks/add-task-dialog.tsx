@@ -7,7 +7,9 @@ import { searchDonors, type SearchDonorResult } from "@/app/actions/search"
 import { addTaskV2 } from "@/app/actions/tasks"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
+import { OwnerSelect } from "@/components/v2/tasks/owner-select"
 import { formatCurrency } from "@/lib/format"
+import { defaultOwnerChoice, NO_OWNER, ownerFromChoice, type Teammate } from "@/lib/tasks/owners"
 import { cn } from "@/lib/utils"
 
 const INPUT =
@@ -31,10 +33,22 @@ interface AddTaskDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   todosAvailable: boolean
+  team: readonly Teammate[]
+  userId: string
+  /** Owners are available and the team has two or more people. */
+  showOwner: boolean
   onSaved: () => void
 }
 
-export function AddTaskDialog({ open, onOpenChange, todosAvailable, onSaved }: AddTaskDialogProps) {
+export function AddTaskDialog({
+  open,
+  onOpenChange,
+  todosAvailable,
+  team,
+  userId,
+  showOwner,
+  onSaved,
+}: AddTaskDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent data-testid="add-task-dialog" className="max-h-[85dvh] overflow-y-auto sm:max-w-md">
@@ -44,7 +58,14 @@ export function AddTaskDialog({ open, onOpenChange, todosAvailable, onSaved }: A
             It stays on Tasks until it is marked done.
           </DialogDescription>
         </DialogHeader>
-        <AddTaskForm todosAvailable={todosAvailable} onClose={() => onOpenChange(false)} onSaved={onSaved} />
+        <AddTaskForm
+          todosAvailable={todosAvailable}
+          team={team}
+          userId={userId}
+          showOwner={showOwner}
+          onClose={() => onOpenChange(false)}
+          onSaved={onSaved}
+        />
       </DialogContent>
     </Dialog>
   )
@@ -59,15 +80,22 @@ interface Errors {
   person?: string
   text?: string
   due?: string
+  owner?: string
   form?: string
 }
 
 function AddTaskForm({
   todosAvailable,
+  team,
+  userId,
+  showOwner,
   onClose,
   onSaved,
 }: {
   todosAvailable: boolean
+  team: readonly Teammate[]
+  userId: string
+  showOwner: boolean
   onClose: () => void
   onSaved: () => void
 }) {
@@ -77,12 +105,14 @@ function AddTaskForm({
   const [person, setPerson] = React.useState<Person | null>(null)
   const [text, setText] = React.useState("")
   const [due, setDue] = React.useState(tomorrowLocal)
+  const [owner, setOwner] = React.useState(() => defaultOwnerChoice(userId))
   const [errors, setErrors] = React.useState<Errors>({})
   const [saving, setSaving] = React.useState(false)
 
   const searchRef = React.useRef<HTMLInputElement>(null)
   const textRef = React.useRef<HTMLInputElement>(null)
   const dueRef = React.useRef<HTMLInputElement>(null)
+  const ownerRef = React.useRef<HTMLButtonElement>(null)
   const searchId = React.useRef(0)
   const radioRefs = React.useRef<Record<"person" | "none", HTMLButtonElement | null>>({ person: null, none: null })
 
@@ -149,11 +179,25 @@ function AddTaskForm({
     setErrors({})
     setSaving(true)
     try {
-      const result = await addTaskV2({ donorId: needsPerson && person ? person.id : null, text: subject, due })
+      const result = await addTaskV2({
+        donorId: needsPerson && person ? person.id : null,
+        text: subject,
+        due,
+        ownerId: showOwner ? ownerFromChoice(owner) : undefined,
+      })
       if (result.ok) {
-        toast.success("Task added")
+        if (!result.ownerSaved && showOwner && owner !== NO_OWNER) {
+          toast("Task added, but we couldn't set who it's for.")
+        } else {
+          toast.success("Task added")
+        }
         onClose()
         onSaved()
+        return
+      }
+      if (result.reason === "not_member") {
+        setErrors({ owner: "They are no longer on the team." })
+        ownerRef.current?.focus()
         return
       }
       setErrors({
@@ -323,6 +367,21 @@ function AddTaskForm({
           </p>
         )}
       </div>
+
+      {showOwner && (
+        <OwnerSelect
+          ref={ownerRef}
+          id="add-task-owner"
+          team={team}
+          userId={userId}
+          value={owner}
+          onChange={(v) => {
+            setOwner(v)
+            setErrors((prev) => ({ ...prev, owner: undefined }))
+          }}
+          error={errors.owner}
+        />
+      )}
 
       {errors.form && (
         <p role="alert" className="m-0 text-base text-red">

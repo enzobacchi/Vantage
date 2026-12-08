@@ -6,6 +6,7 @@
 import { daysBetween, localDate } from "@/lib/home/week"
 import { paymentMethodLabel,touchpointLabel } from "@/lib/home/derive"
 import type { TouchpointKind } from "@/lib/meter/rules"
+import { ownerWording } from "@/lib/tasks/owners"
 
 import { longDate, money, shortDate, yearOf } from "./format"
 import type {
@@ -272,7 +273,14 @@ function dueLabel(dueDate: string, today: string): string {
 
 export function buildFollowUps(
   interactions: readonly InteractionInput[],
-  opts: { today: string; timeZone: string }
+  opts: {
+    today: string
+    timeZone: string
+    /** The owner wording is built only when `showOwner` is true, and then needs `userId` and `people`. */
+    userId?: string
+    people?: Readonly<Record<string, string>>
+    showOwner?: boolean
+  }
 ): FollowUp[] {
   const out: FollowUp[] = []
   for (const i of interactions) {
@@ -285,6 +293,14 @@ export function buildFollowUps(
       dueDate,
       dueLabel: dueLabel(dueDate, opts.today),
       overdue: dueDate < opts.today,
+      ownerId: i.assignedTo ?? null,
+      ownerLabel:
+        opts.showOwner && opts.userId
+          ? ownerWording(
+              { ownerId: i.assignedTo ?? null, addedBy: i.createdBy },
+              { userId: opts.userId, people: opts.people ?? {} }
+            )
+          : null,
     })
   }
   return out.sort((a, b) => (a.dueDate < b.dueDate ? -1 : a.dueDate > b.dueDate ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0))

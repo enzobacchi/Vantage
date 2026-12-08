@@ -95,7 +95,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
   const [[firstName, needsYou, touchpoints, gifts, setup, todosDue], givingSettled] = await Promise.all([
     Promise.allSettled([
       loadFirstName(admin, org.userId),
-      loadNeedsYou(admin, orgId, { today, timeZone, meterEnabled: features.touchpoint_meter }),
+      loadNeedsYou(admin, orgId, { today, timeZone, meterEnabled: features.touchpoint_meter, userId: org.userId }),
       listOrgAssignees(orgId).then((members) =>
         loadWeekTouchpoints(admin, orgId, {
           today,
@@ -105,7 +105,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
       ),
       loadRecentGifts(admin, orgId, { today }),
       loadSetupState(admin, orgId, org.userId),
-      countTodosDue(admin, orgId, today),
+      countTodosDue(admin, orgId, today, org.userId),
     ]),
     features.giving_pacing ? Promise.allSettled([loadGivingPacing(admin, orgId)]) : Promise.resolve(null),
   ])

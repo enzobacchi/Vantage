@@ -1,6 +1,7 @@
 import { toDay, UNNAMED_DONOR } from "@/lib/home/derive"
 import type { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
+import { isMissingOwnerColumn } from "@/lib/tasks/owners-service"
 
 import type {
   AskInput,
@@ -185,7 +186,17 @@ export async function loadGifts(admin: Admin, orgId: string, donorId: string): P
 
 // ── Interactions ────────────────────────────────────────────────────────────
 
+/** The donors list reads interactions without caring about owners. */
 export async function loadInteractions(admin: Admin, orgId: string, donorId: string): Promise<InteractionInput[]> {
+  return (await loadInteractionsWithOwners(admin, orgId, donorId)).rows
+}
+
+/** `ownersAvailable` is false when the owner column is missing: every `assignedTo` is then null. */
+export async function loadInteractionsWithOwners(
+  admin: Admin,
+  orgId: string,
+  donorId: string
+): Promise<{ rows: InteractionInput[]; ownersAvailable: boolean }> {
   type Row = {
     id: string
     type: string
@@ -196,20 +207,36 @@ export async function loadInteractions(admin: Admin, orgId: string, donorId: str
     status: string | null
     points: unknown
     created_by: string | null
+    assigned_to?: string | null
   }
   // Scoped through the donor: interactions.org_id can be null on older rows.
-  const rows = await fetchAllRows<Row>(
+  const readRows = (withOwner: boolean) =>
+    fetchAllRows<Row>(
     (from, to) =>
       admin
         .from("interactions")
-        .select("id, type, touchpoint_type, subject, content, date, status, points, created_by, donors!inner(org_id)")
+        .select(
+          withOwner
+            ? "id, type, touchpoint_type, subject, content, date, status, points, created_by, assigned_to, donors!inner(org_id)"
+            : "id, type, touchpoint_type, subject, content, date, status, points, created_by, donors!inner(org_id)"
+        )
         .eq("donor_id", donorId)
         .eq("donors.org_id", orgId)
         .order("date", { ascending: false })
         .order("id")
         .range(from, to) as unknown as PageResult<Row>
-  )
-  return rows.map((r) => ({
+    )
+  // Decided once for the whole read: without the owner column every owner is null.
+  let rows: Row[]
+  let ownersAvailable = true
+  try {
+    rows = await readRows(true)
+  } catch (e) {
+    if (!(e instanceof Error) || !isMissingOwnerColumn({ message: e.message })) throw e
+    ownersAvailable = false
+    rows = await readRows(false)
+  }
+  const mapped: InteractionInput[] = rows.map((r) => ({
     id: r.id,
     type: r.type,
     touchpointType: r.touchpoint_type,
@@ -219,7 +246,9 @@ export async function loadInteractions(admin: Admin, orgId: string, donorId: str
     status: r.status,
     points: num(r.points),
     createdBy: r.created_by,
+    assignedTo: r.assigned_to ?? null,
   }))
+  return { rows: mapped, ownersAvailable }
 }
 
 // ── Asks ────────────────────────────────────────────────────────────────────

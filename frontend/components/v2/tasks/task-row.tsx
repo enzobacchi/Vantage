@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react"
 import { Check } from "lucide-react"
 
 import { BTN_SECONDARY, BTN_TEXT, LINK_FOCUS } from "@/components/v2/home/home-utils"
+import { TaskMenu } from "@/components/v2/tasks/task-menu"
 import type { TaskRow as TaskRowData } from "@/lib/tasks/types"
 import { cn } from "@/lib/utils"
 
@@ -23,9 +24,11 @@ interface TaskRowProps {
   quickLog: RowQuickLog
   onDone: (row: TaskRowData) => void
   onUndo: (row: TaskRowData) => void
+  onEdit: (row: TaskRowData) => void
+  onDelete: (row: TaskRowData) => void
 }
 
-export function TaskRow({ row, resolved, busy, team, quickLog, onDone, onUndo }: TaskRowProps) {
+export function TaskRow({ row, resolved, busy, team, quickLog, onDone, onUndo, onEdit, onDelete }: TaskRowProps) {
   if (resolved) return <ResolvedRow row={row} busy={busy} onUndo={onUndo} />
 
   const parts: React.ReactNode[] = []
@@ -48,7 +51,7 @@ export function TaskRow({ row, resolved, busy, team, quickLog, onDone, onUndo }:
       {row.dueLabel}
     </span>
   )
-  if (team && row.addedByName) parts.push(<span key="by">Added by {row.addedByName}</span>)
+  if (team && row.ownerLabel) parts.push(<span key="by">{row.ownerLabel}</span>)
 
   return (
     <li
@@ -82,17 +85,22 @@ export function TaskRow({ row, resolved, busy, team, quickLog, onDone, onUndo }:
           ))}
         </p>
       </div>
-      {row.donor && quickLog.enabled && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => row.donor && quickLog.open({ id: row.donor.id, name: row.donor.name })}
-          // On a phone it drops under the row; the margin lines it up with the text (44px button + 16px gap).
-          className={cn(BTN_SECONDARY, "max-sm:ml-[60px]")}
-        >
-          Log it
-        </button>
-      )}
+      {/* The buttons stay together; on a phone they drop under the text, lined up with it (44px button + 16px gap). */}
+      <div className="flex items-center gap-2 max-sm:ml-[60px]">
+        {row.donor && quickLog.enabled && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => row.donor && quickLog.open({ id: row.donor.id, name: row.donor.name })}
+            className={BTN_SECONDARY}
+          >
+            Log it
+          </button>
+        )}
+        <span data-more-key={row.key} className="inline-flex">
+          <TaskMenu taskText={row.text} disabled={busy} onEdit={() => onEdit(row)} onDelete={() => onDelete(row)} />
+        </span>
+      </div>
     </li>
   )
 }

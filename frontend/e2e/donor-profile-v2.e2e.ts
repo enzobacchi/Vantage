@@ -265,6 +265,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   try {
+    await removeProfileTeammate()
     await cleanup()
   } finally {
     await restoreFeatures()
@@ -452,6 +453,8 @@ test("Follow-ups: due tomorrow; add one; done with Undo; done again and gone", a
   await page.getByTestId("followup-add").click()
   const dialog = page.getByRole("dialog", { name: "Add a follow-up" })
   await dialog.getByLabel("What needs doing").fill(NEW_FOLLOW_UP)
+  // The owner is the whole team: nobody to choose.
+  await expect(dialog.getByText("Who will do it")).toHaveCount(0)
   await dialog.getByRole("button", { name: "Save", exact: true }).click()
   await expect(dialog).toBeHidden()
   const added = items.filter({ hasText: NEW_FOLLOW_UP })
@@ -471,6 +474,78 @@ test("Follow-ups: due tomorrow; add one; done with Undo; done again and gone", a
   await expect(added).toHaveCount(0, { timeout: 12_000 })
   await expect(resolved).toHaveCount(0)
   await expect(fixture).toHaveCount(1)
+})
+
+const PROFILE_TEAMMATE_EMAIL = "e2e-profile-teammate@example.test"
+const PROFILE_TEAMMATE_NAME = "E2E Profile Teammate"
+const TEAM_FOLLOW_UP = `${PREFIX} visit with the teammate`
+
+/** Removes the teammate login this file makes (its membership first; leaving clears its task owners). */
+async function removeProfileTeammate() {
+  const { data, error } = await admin.auth.admin.listUsers({ perPage: 1000 })
+  if (error) throw new Error(error.message)
+  const user = data.users.find((u) => u.email?.toLowerCase() === PROFILE_TEAMMATE_EMAIL)
+  if (!user) return
+  await admin.from("organization_members").delete().eq("user_id", user.id)
+  await admin.from("interactions").update({ created_by: null }).eq("created_by", user.id)
+  const r = await admin.auth.admin.deleteUser(user.id)
+  if (r.error) throw new Error(r.error.message)
+}
+
+test("Follow-ups: with a teammate, Add a follow-up asks who will do it and the row says whose it is", async ({ page }) => {
+  await removeProfileTeammate()
+  try {
+    const created = await admin.auth.admin.createUser({
+      email: PROFILE_TEAMMATE_EMAIL,
+      password: `E2E-${crypto.randomUUID()}`,
+      email_confirm: true,
+      user_metadata: { full_name: PROFILE_TEAMMATE_NAME },
+    })
+    if (created.error || !created.data.user) throw new Error(created.error?.message ?? "teammate not created")
+    const mateId = created.data.user.id
+    const member = await admin.from("organization_members").insert({ user_id: mateId, organization_id: orgId, role: "member" })
+    if (member.error) throw new Error(`organization_members: ${member.error.message}`)
+
+    await openProfile(page, ids.vanessa)
+    await page.getByTestId("followup-add").click()
+    const dialog = page.getByRole("dialog", { name: "Add a follow-up" })
+    const owner = dialog.getByLabel("Who will do it")
+    await expect(owner).toHaveText("Me")
+    await dialog.getByLabel("What needs doing").fill(TEAM_FOLLOW_UP)
+    await owner.click()
+    await page.getByRole("option", { name: PROFILE_TEAMMATE_NAME, exact: true }).click()
+    await expect(owner).toHaveText(PROFILE_TEAMMATE_NAME)
+    await dialog.getByRole("button", { name: "Save", exact: true }).click()
+    await expect(dialog).toBeHidden()
+
+    const added = page.getByTestId("followup-item").filter({ hasText: TEAM_FOLLOW_UP })
+    await expect(added).toHaveCount(1)
+    await expect(added).toContainText(`For ${PROFILE_TEAMMATE_NAME}`)
+
+    const { data } = await admin
+      .from("interactions")
+      .select("assigned_to, created_by, touchpoint_type, type, status, donor_id")
+      .eq("org_id", orgId)
+      .eq("subject", TEAM_FOLLOW_UP)
+    expect(data ?? []).toHaveLength(1)
+    const row = (data ?? [])[0] as {
+      assigned_to: string | null
+      created_by: string | null
+      touchpoint_type: string | null
+      type: string
+      status: string
+      donor_id: string
+    }
+    expect(row.assigned_to).toBe(mateId)
+    expect(row.donor_id).toBe(ids.vanessa)
+    // Written through logTouchpoint(): the signed-in owner, with a kind.
+    expect(row.created_by).toBe(ownerId)
+    expect(row.touchpoint_type).not.toBeNull()
+    expect([row.type, row.status]).toEqual(["task", "pending"])
+  } finally {
+    await removeProfileTeammate()
+    await admin.from("interactions").delete().eq("org_id", orgId).eq("subject", TEAM_FOLLOW_UP)
+  }
 })
 
 test("Edit contact details: a new phone shows in Reach; no first name saves nothing", async ({ page }) => {

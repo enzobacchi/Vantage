@@ -3,6 +3,7 @@
  */
 
 import { dueLabel, dueState } from "./due"
+import { isMine, ownerWording } from "./owners"
 import type {
   DoneItem,
   DueState,
@@ -21,22 +22,23 @@ export function taskKey(kind: TaskKind, id: string): string {
   return `${kind}:${id}`
 }
 
-/** Adds state, wording and the adder's name. `people` maps user id → name. */
+/** Adds state, wording, the adder's name and whose it is. `people` maps user id → name. */
 export function buildTaskRows(
   items: readonly TaskItem[],
-  opts: { today: string; people: Record<string, string> }
+  opts: { today: string; people: Record<string, string>; userId: string }
 ): TaskRow[] {
   return items.map((item) => ({
     ...item,
     state: dueState(item.dueDay, opts.today),
     dueLabel: dueLabel(item.dueDay, opts.today),
     addedByName: item.addedBy === null ? null : (opts.people[item.addedBy] ?? null),
+    ownerLabel: ownerWording(item, { userId: opts.userId, people: opts.people }),
   }))
 }
 
-/** "mine" keeps rows whose addedBy is the viewer. */
+/** "mine" keeps rows assigned to the viewer, and rows the viewer added that have no owner. */
 export function filterTasks(rows: readonly TaskRow[], filter: TaskFilter, userId: string): TaskRow[] {
-  return filter === "mine" ? rows.filter((r) => r.addedBy === userId) : [...rows]
+  return filter === "mine" ? rows.filter((r) => isMine(r, userId)) : [...rows]
 }
 
 function cmp(a: string, b: string): number {

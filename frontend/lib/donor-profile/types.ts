@@ -68,6 +68,8 @@ export interface InteractionInput {
   status: string | null
   points: number
   createdBy: string | null
+  /** Who a follow-up is for; null for no one, or when the owner column does not exist yet. */
+  assignedTo?: string | null
 }
 
 export interface AskInput {
@@ -146,6 +148,10 @@ export interface FollowUp {
   /** "Due today", "Due tomorrow", "Due December 12", "Was due November 4". */
   dueLabel: string
   overdue: boolean
+  /** The user id the follow-up is for, or null. */
+  ownerId: string | null
+  /** "For you", "For Seho", "Added by Sam", or null when nothing should show. */
+  ownerLabel: string | null
 }
 
 export interface YearBar {

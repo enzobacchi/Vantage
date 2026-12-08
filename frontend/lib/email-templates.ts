@@ -14,6 +14,7 @@ import {
   esc,
   passwordResetEmailBody,
 } from "@/lib/signed-out/email-layout"
+import type { TaskAssignedEmail } from "@/lib/tasks/assigned-email"
 
 const INK = "#14132E"
 const INK_SOFT = "#55546E"
@@ -221,4 +222,17 @@ export function weeklyDigestEmailHtml(
   }
 
   return wrapEmailTemplate(`Weekly digest: ${orgName}`, rows.join("\n"))
+}
+
+/** "Eric gave you a task": the task, who it is about, when it is due, and a button to Tasks. */
+export function taskAssignedEmailHtml(email: TaskAssignedEmail): string {
+  return wrapEmailTemplate(
+    email.heading,
+    [
+      emailParagraph(`<strong>${esc(email.task)}</strong>`),
+      email.about ? emailParagraph(esc(email.about)) : "",
+      email.due ? emailSmall(esc(email.due)) : "",
+      emailButton(email.link, "Open Tasks"),
+    ].join("\n"),
+  )
 }

@@ -109,6 +109,7 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
+  await removeHomeTeammate()
   await cleanup()
   await setFeature(orgId, "experience_v2", false)
 })
@@ -428,6 +429,84 @@ test("the team panel counts this week's touchpoints and moves when one is logged
 
   await expect(week(page)).toContainText(count(before + 1)) // no reload
   expect(await ownerWeekCount()).toBe(before + 1)
+})
+
+const HOME_TEAMMATE_EMAIL = "e2e-home-teammate@example.test"
+
+/** Removes the teammate login this file makes (its membership first; leaving clears its task owners). */
+async function removeHomeTeammate() {
+  const { data, error } = await admin.auth.admin.listUsers({ perPage: 1000 })
+  if (error) throw new Error(error.message)
+  const user = data.users.find((u) => u.email?.toLowerCase() === HOME_TEAMMATE_EMAIL)
+  if (!user) return
+  await admin.from("organization_members").delete().eq("user_id", user.id)
+  await admin.from("interactions").update({ created_by: null }).eq("created_by", user.id)
+  const r = await admin.auth.admin.deleteUser(user.id)
+  if (r.error) throw new Error(r.error.message)
+}
+
+test("with a teammate, Needs you leaves out a follow-up that is theirs and keeps mine and nobody's", async ({ page }) => {
+  test.setTimeout(90_000)
+  // Same due moment for all three: Needs you orders follow-ups by due day, then name, so the
+  // teammate's sits between the other two and cannot be missing for being past a cap.
+  const names = { mine: `${PREFIX} Owner A Mine`, mate: `${PREFIX} Owner B Mate`, nobody: `${PREFIX} Owner C Nobody` }
+  const donorIds: string[] = []
+  await removeHomeTeammate()
+  try {
+    const created = await admin.auth.admin.createUser({
+      email: HOME_TEAMMATE_EMAIL,
+      password: `E2E-${crypto.randomUUID()}`,
+      email_confirm: true,
+      user_metadata: { full_name: "E2E Home Teammate" },
+    })
+    if (created.error || !created.data.user) throw new Error(created.error?.message ?? "teammate not created")
+    const mateId = created.data.user.id
+    const member = await admin.from("organization_members").insert({ user_id: mateId, organization_id: orgId, role: "member" })
+    if (member.error) throw new Error(`organization_members: ${member.error.message}`)
+
+    const due = new Date().toISOString()
+    for (const [key, assignedTo] of [
+      ["mine", ownerId],
+      ["mate", mateId],
+      ["nobody", null],
+    ] as const) {
+      const donorId = await insertDonor(names[key])
+      donorIds.push(donorId)
+      const task = await logTouchpoint(admin, {
+        orgId,
+        userId: ownerId,
+        donorId,
+        type: "task",
+        subject: `${PREFIX} owner follow-up ${key}`,
+        content: "",
+        date: due,
+      })
+      if (!task.ok) throw new Error(task.message)
+      if (assignedTo) {
+        const { error } = await admin.from("interactions").update({ assigned_to: assignedTo }).eq("id", task.interaction.id)
+        if (error) throw new Error(error.message)
+      }
+    }
+
+    await openHome(page)
+    const mine = await findRow(page, names.mine)
+    await expect(mine).toHaveAttribute("data-reason", "follow_up_due")
+    const nobody = await findRow(page, names.nobody)
+    await expect(nobody).toHaveAttribute("data-reason", "follow_up_due")
+    // Every "more" list is open by now (findRow opened them looking for the rows above, or they were not needed);
+    // open any still closed, then the teammate's follow-up is nowhere.
+    for (const button of await needs(page).locator("button[aria-expanded]").all()) {
+      if ((await button.getAttribute("aria-expanded")) === "false") await button.click()
+    }
+    await expect(needs(page).getByTestId("need-row").filter({ hasText: names.mate })).toHaveCount(0)
+    await expect(home(page).getByText(`${PREFIX} owner follow-up mate`)).toHaveCount(0)
+  } finally {
+    await removeHomeTeammate()
+    if (donorIds.length) {
+      await admin.from("interactions").delete().in("donor_id", donorIds)
+      await admin.from("donors").delete().in("id", donorIds)
+    }
+  }
 })
 
 test("with the switch off the old Home is back", async ({ page }) => {

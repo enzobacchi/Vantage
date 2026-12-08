@@ -334,7 +334,9 @@ describe("filterTimeline", () => {
 describe("buildFollowUps", () => {
   const task = (id: string, date: string, over: Partial<InteractionInput> = {}) =>
     touch({ id, type: "task", touchpointType: null, status: "pending", date, points: 0, ...over })
-  const run2 = (items: InteractionInput[]) => buildFollowUps(items, { today: TODAY, timeZone: TZ })
+  const team = { ...people, me: "Sam", u3: "Seho" }
+  const run2 = (items: InteractionInput[], showOwner = false) =>
+    buildFollowUps(items, { today: TODAY, timeZone: TZ, userId: "me", people: team, showOwner })
 
   it("labels by distance", () => {
     const out = run2([
@@ -363,6 +365,28 @@ describe("buildFollowUps", () => {
       touch({ id: "note", date: "2026-12-04T17:00:00Z" }),
     ])
     expect(out.map((f) => f.id)).toEqual(["first", "a", "b"])
+  })
+
+  it("words the owner: for you, for a teammate, or who added it", () => {
+    const out = run2(
+      [
+        task("mine", "2026-12-04T17:00:00Z", { assignedTo: "me", createdBy: "u1" }),
+        task("theirs", "2026-12-05T17:00:00Z", { assignedTo: "u3", createdBy: "u1" }),
+        task("nobody", "2026-12-06T17:00:00Z", { assignedTo: null, createdBy: "u1" }),
+        task("unknown", "2026-12-07T17:00:00Z", { assignedTo: null, createdBy: null }),
+      ],
+      true
+    )
+    const by = Object.fromEntries(out.map((f) => [f.id, f]))
+    expect(by.mine).toMatchObject({ ownerId: "me", ownerLabel: "For you" })
+    expect(by.theirs).toMatchObject({ ownerId: "u3", ownerLabel: "For Seho" })
+    expect(by.nobody).toMatchObject({ ownerId: null, ownerLabel: "Added by Dan" })
+    expect(by.unknown.ownerLabel).toBeNull()
+  })
+
+  it("shows no owner wording when the owner column is not shown", () => {
+    const out = run2([task("a", "2026-12-04T17:00:00Z", { assignedTo: "u3" })], false)
+    expect(out[0].ownerLabel).toBeNull()
   })
 
   it("uses the local day", () => {

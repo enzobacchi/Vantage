@@ -9,7 +9,7 @@ import { buildGiving } from "@/lib/donor-profile/giving"
 import {
   loadAsks,
   loadGifts,
-  loadInteractions,
+  loadInteractionsWithOwners,
   loadNotes,
   loadOpenAsks,
   loadPledges,
@@ -34,6 +34,7 @@ import { hasMeter, switchedByLine, type MeterMode } from "@/lib/meter-toggle/rul
 import { loadDonorSwitch, loadMeterMode, meterChoiceReady } from "@/lib/meter-toggle/service"
 import { getOrgFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
+import type { Teammate } from "@/lib/tasks/owners"
 
 /**
  * Experience v2 donor profile. The organisation and user always come from the
@@ -55,6 +56,8 @@ export interface DonorProfileV2Data {
   standing: Section<StandingView>
   notes: Section<NoteView[]>
   followUps: Section<FollowUp[]>
+  /** What the "Add a follow-up" form needs: ids and names only, never emails. */
+  followUpForm: { team: Teammate[]; userId: string; showOwner: boolean }
   timeline: Section<Timeline>
   giving: Section<GivingView>
   /**
@@ -163,10 +166,16 @@ export async function getDonorProfileV2(input: { donorId: string; timeZone?: str
   }
   const meterOn = meterFeature && (meterChoice?.hasMeter ?? true)
 
+  // Whether follow-ups can have an owner here (the column exists), set when the interactions are read.
+  let ownersAvailable = false
+
   // allSettled never rejects, so one failing read cannot take down the others.
   const [gifts, interactions, asks, notes, openAsks, pledges, meter, kinds, assignees] = await Promise.allSettled([
     loadGifts(admin, orgId, donorId),
-    loadInteractions(admin, orgId, donorId),
+    loadInteractionsWithOwners(admin, orgId, donorId).then((read) => {
+      ownersAvailable = read.ownersAvailable
+      return read.rows
+    }),
     meterOn ? loadAsks(admin, orgId, donorId) : Promise.resolve<AskInput[]>([]),
     loadNotes(admin, orgId, donorId),
     loadOpenAsks(admin, orgId, donorId),
@@ -207,7 +216,10 @@ export async function getDonorProfileV2(input: { donorId: string; timeZone?: str
   const notesSection = section("notes", [notes], () =>
     buildNotes({ recordNotes: donor.recordNotes, notes: value(notes), timeZone, today })
   )
-  const followUps = section("followUps", [interactions], () => buildFollowUps(value(interactions), { today, timeZone }))
+  const showOwner = ownersAvailable && members.length >= 2
+  const followUps = section("followUps", [interactions], () =>
+    buildFollowUps(value(interactions), { today, timeZone, userId, people, showOwner })
+  )
   const timeline = section("timeline", [gifts, interactions, asks, kinds], () =>
     buildTimeline({
       interactions: value(interactions),
@@ -258,6 +270,7 @@ export async function getDonorProfileV2(input: { donorId: string; timeZone?: str
       standing,
       notes: notesSection,
       followUps,
+      followUpForm: { team: members.map((m) => ({ userId: m.user_id, name: m.name })), userId, showOwner },
       timeline,
       giving,
       meterChoice,

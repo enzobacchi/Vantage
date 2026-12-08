@@ -26,12 +26,13 @@ const item = (id: string, over: Partial<TaskItem> = {}): TaskItem => {
     dueDay: TODAY,
     donor: kind === "todo" ? null : { id: `d-${id}`, name: `Donor ${id}` },
     addedBy: null,
+    ownerId: null,
     ...over,
   }
 }
 
 const rowsOf = (items: TaskItem[], people: Record<string, string> = {}) =>
-  buildTaskRows(items, { today: TODAY, people })
+  buildTaskRows(items, { today: TODAY, people, userId: "me" })
 const ids = (rows: { id: string }[]) => rows.map((r) => r.id)
 
 describe("taskKey", () => {
@@ -60,6 +61,22 @@ describe("buildTaskRows", () => {
     expect(c.dueLabel).toBe("Due tomorrow")
     expect(c.addedByName).toBeNull()
   })
+
+  it("words whose it is", () => {
+    const [a, b, c, d] = rowsOf(
+      [
+        item("a", { ownerId: "me" }),
+        item("b", { ownerId: "u2" }),
+        item("c", { addedBy: "u1" }),
+        item("d", { addedBy: "gone" }),
+      ],
+      { u1: "Sam", u2: "Seho" }
+    )
+    expect(a.ownerLabel).toBe("For you")
+    expect(b.ownerLabel).toBe("For Seho")
+    expect(c.ownerLabel).toBe("Added by Sam")
+    expect(d.ownerLabel).toBeNull()
+  })
 })
 
 describe("filterTasks", () => {
@@ -69,6 +86,14 @@ describe("filterTasks", () => {
   })
   it("mine keeps the viewer's", () => {
     expect(ids(filterTasks(rows, "mine", "me"))).toEqual(["a"])
+  })
+  it("mine includes a task assigned to the viewer that someone else added", () => {
+    const r = rowsOf([item("a", { addedBy: "you", ownerId: "me" })])
+    expect(ids(filterTasks(r, "mine", "me"))).toEqual(["a"])
+  })
+  it("mine leaves out a task the viewer added but gave to someone else", () => {
+    const r = rowsOf([item("a", { addedBy: "me", ownerId: "you" })])
+    expect(ids(filterTasks(r, "mine", "me"))).toEqual([])
   })
 })
 

@@ -25,6 +25,8 @@ export interface TaskItem {
   donor: { id: string; name: string } | null
   /** User id of whoever added it; null when unknown. */
   addedBy: string | null
+  /** User id of who it is assigned to; null when no one (or when owners are not available). */
+  ownerId: string | null
 }
 
 /** A task ready to show. */
@@ -34,6 +36,8 @@ export interface TaskRow extends TaskItem {
   dueLabel: string
   /** The adder's name; null when unknown or not on the team any more. */
   addedByName: string | null
+  /** "For you", "For Seho", "Added by Sam" or null (see `ownerWording`). */
+  ownerLabel: string | null
 }
 
 export interface TaskGroup {

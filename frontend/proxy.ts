@@ -1,6 +1,14 @@
 import { createServerClient } from "@supabase/ssr"
 import { type NextRequest, NextResponse } from "next/server"
 
+import {
+  GATE_COOKIE_NAME,
+  GATE_COOKIE_TTL_MS,
+  gateCookieSecret,
+  readGateCookie,
+  signGateCookie,
+} from "@/lib/gate-cookie"
+
 // Routes that do NOT require an active subscription
 const PUBLIC_PATHS = ["/login", "/signup", "/auth", "/terms", "/privacy", "/settings", "/docs", "/unsubscribe"]
 
@@ -158,6 +166,15 @@ async function gateSubscription(
  * 3. Refreshes the Supabase auth session on every request.
  * 4. Plan gating — blocks the app (page redirect + 402 on data APIs) when the
  *    trial has expired or the subscription is inactive; billing/auth stay open.
+ *
+ * On Vercel this runs near the visitor, not in the region next to the database, so every
+ * trip to Supabase from here crosses the country. Two choices keep it to none on most
+ * requests (Enzo, 2026-12-07): the sign-in token is checked here with `getClaims` against the
+ * project's public signing keys, cached by the library, instead of asking Supabase Auth (a
+ * session revoked on another device keeps working until its token expires, at most an hour);
+ * and a "this person may use the app" answer is remembered for five minutes in a signed cookie
+ * (lib/gate-cookie.ts). Pages, actions and routes still check sign-in and organisation
+ * themselves through lib/auth.ts.
  */
 export async function proxy(request: NextRequest) {
   const { method, nextUrl } = request
@@ -205,9 +222,11 @@ export async function proxy(request: NextRequest) {
     }
   )
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // Refreshes an expired session (writing the new cookies through setAll above), then checks
+  // the token's signature locally. No session, or a token that fails the check: no user.
+  const { data: claimsData } = await supabase.auth.getClaims()
+  const sub = claimsData?.claims?.sub
+  const userId = typeof sub === "string" && sub.length > 0 ? sub : null
 
   // --- Plan gating (skip in development) ---
   const isDev = process.env.NODE_ENV === "development"
@@ -224,7 +243,15 @@ export async function proxy(request: NextRequest) {
   const isGateableApi =
     isApiRoute && !BILLING_EXEMPT_API.some((p) => pathname.startsWith(p))
 
-  if (!isDev && user && (isGateablePage || isGateableApi)) {
+  const secret = gateCookieSecret()
+  const now = Date.now()
+  const remembered =
+    !isDev &&
+    userId !== null &&
+    (isGateablePage || isGateableApi) &&
+    (await readGateCookie(request.cookies.get(GATE_COOKIE_NAME)?.value, userId, now, secret))
+
+  if (!isDev && userId && (isGateablePage || isGateableApi) && !remembered) {
     // Use service role to check subscription (bypasses RLS)
     const admin = createServerClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -239,32 +266,31 @@ export async function proxy(request: NextRequest) {
 
     // One round trip (gate_org_subscription). If the function cannot be called, ask the
     // way this gate always has: three queries, same organisation rule, same answer.
-    let sub: GateSubscription | null = null
-    const gate = await gateSubscription(admin, user.id)
+    let subscription: GateSubscription | null = null
+    const gate = await gateSubscription(admin, userId)
     if (gate === undefined) {
-      const orgId = await pickGatingOrgId(admin, user.id)
+      const orgId = await pickGatingOrgId(admin, userId)
       if (orgId) {
         const { data } = await admin
           .from("subscriptions")
           .select("status, trial_ends_at")
           .eq("org_id", orgId)
           .single()
-        sub = data
+        subscription = data
       }
     } else if (gate?.status) {
-      sub = { status: gate.status, trial_ends_at: gate.trial_ends_at }
+      subscription = { status: gate.status, trial_ends_at: gate.trial_ends_at }
     }
 
-    if (sub) {
-      let shouldBlock = false
-
+    let shouldBlock = false
+    if (subscription) {
       // Expired trial
-      if (sub.status === "trialing" && sub.trial_ends_at) {
-        shouldBlock = new Date(sub.trial_ends_at) < new Date()
+      if (subscription.status === "trialing" && subscription.trial_ends_at) {
+        shouldBlock = new Date(subscription.trial_ends_at) < new Date()
       }
 
       // Inactive subscription (canceled, past_due, unpaid)
-      if (sub.status !== "active" && sub.status !== "trialing") {
+      if (subscription.status !== "active" && subscription.status !== "trialing") {
         shouldBlock = true
       }
 
@@ -284,6 +310,19 @@ export async function proxy(request: NextRequest) {
         const billingUrl = new URL("/settings?tab=billing", request.url)
         return NextResponse.redirect(billingUrl)
       }
+    }
+
+    // Let through on a subscription actually read and judged: remember it for five minutes.
+    // Never remembered: a blocked answer, and no answer at all (no subscription row, no
+    // membership, or a failed read), which lets this one request through as before.
+    if (subscription && !shouldBlock && secret) {
+      response.cookies.set(GATE_COOKIE_NAME, await signGateCookie(userId, now, secret), {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
+        path: "/",
+        maxAge: Math.floor(GATE_COOKIE_TTL_MS / 1000),
+      })
     }
   }
 

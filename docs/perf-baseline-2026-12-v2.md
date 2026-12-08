@@ -123,3 +123,29 @@ What changed, and what did not:
 - Not done: a new index on touchpoints. `interactions_org_date_idx` already covers it and no measured read needs another.
 
 Full numbers: `frontend/e2e/.speed/after-release-1.json` (git-ignored, on the machine that ran it).
+
+## Production, before release 2 (2026-12-07)
+
+The first timing of the live app, after release 1 and the move to `pdx1`. Demo Ministry on app.vantagedonorai.com, signed in as Enzo, browser on the East Coast (Vercel's Cleveland edge), one try per screen, with `frontend/scripts/speed/prod-timing.js`. Time until the screen shows its content:
+
+| Screen | First load | Menu click |
+|---|---|---|
+| Home | 4.8 s | 1.7 s |
+| Donors list | 4.8 s | 2.1 s |
+| Donor profile | 4.1 s | 2.4 s |
+| Donors map | 3.8 s | — |
+| Tasks | 4.2 s | 1.2 s |
+| Major gifts | 4.6 s | 1.7–2.3 s |
+| Giving, all gifts | 5.6 s | 1.9 s |
+| Giving, trends | 3.6 s | — |
+| Campaigns | 4.0 s | 2.1 s |
+| Mailings | 3.7 s | 1.9 s |
+| Reports | 3.8 s | 1.0 s |
+| Connections | 2.8 s | 2.2 s |
+
+Release 1's local estimate (0.5–0.7 s) missed two things that only production has, both read from Supabase's request logs:
+
+1. **`proxy.ts` runs in Washington (`iad1`), near the visitor, not in `pdx1`.** Its `getUser` (median 244 ms) and `gate_org_subscription` (median 234 ms) each cross the country, so every page, server action and `/api` request paid about half a second before starting. The same `getUser` from the functions in `pdx1` takes 19 ms. A small signed-in route (`/api/stripe/status`) took 0.63 s; a public page 0.27 s; a static file 0.10 s.
+2. **The browser sends server actions one at a time.** Every first load sends three frame actions (about 0.6–0.9 s each) before the screen's own loader can start: about 2.2 s of every first load.
+
+Release 2 works through these in order (plan: proxy, then one-trip sign-in lookup and frame actions, then the screens one at a time). Each step adds its production numbers below.

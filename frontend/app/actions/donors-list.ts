@@ -7,7 +7,7 @@ import { getCustomFieldDefinitions } from "@/app/actions/custom-fields"
 import type { Section } from "@/app/actions/home"
 import { getOrganizationTags } from "@/app/actions/tags"
 import { listOrgAssignees } from "@/lib/org-assignees"
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { shortDate } from "@/lib/donor-profile/format"
 import { loadGifts, loadInteractions, loadNotes, loadProfileDonor } from "@/lib/donor-profile/service"
 import { buildNotes } from "@/lib/donor-profile/summary"
@@ -48,7 +48,7 @@ import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { listMeterFills } from "@/lib/meter/service"
 import type { MeterMode } from "@/lib/meter-toggle/rules"
 import { listTrackedIds, loadMeterMode, meterChoiceReady } from "@/lib/meter-toggle/service"
-import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
+import type { ResolvedFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -77,10 +77,10 @@ type Refusal = "unauthorized" | "disabled"
 async function v2Context(): Promise<
   { ok: true; orgId: string; userId: string; admin: Admin; features: ResolvedFeatures } | { ok: false; reason: Refusal }
 > {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
   return { ok: true, orgId: org.orgId, userId: org.userId, admin, features }
 }

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { logAuditEvent } from "@/lib/audit"
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { isSetupError } from "@/lib/campaigns/errors"
 import { MESSAGES, parseCampaignInput } from "@/lib/campaigns/input"
 import {
@@ -25,7 +25,7 @@ import type {
   Section,
 } from "@/lib/campaigns/types"
 import { localDate, safeTimeZone } from "@/lib/home/week"
-import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
+import type { ResolvedFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -49,10 +49,10 @@ type Refusal = "unauthorized" | "disabled"
 async function v2Context(): Promise<
   { ok: true; orgId: string; userId: string; admin: Admin; features: ResolvedFeatures } | { ok: false; reason: Refusal }
 > {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
   return { ok: true, orgId: org.orgId, userId: org.userId, admin, features }
 }

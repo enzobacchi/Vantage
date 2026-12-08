@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { logAuditEvent } from "@/lib/audit"
-import { getCurrentUserOrgWithRole } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import {
   INVALID_POINTS,
   auditSummary,
@@ -15,7 +15,6 @@ import {
 } from "@/lib/frame-extras/points"
 import { applyPointsPlan, loadPointsRows, loadStoredKinds } from "@/lib/frame-extras/points-service"
 import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
-import { getOrgFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -54,10 +53,10 @@ const fail = (reason: Failure["reason"]): Failure => ({ ok: false, reason, error
 const canEdit = (role: string): boolean => role === "owner" || role === "admin"
 
 async function context() {
-  const org = await getCurrentUserOrgWithRole()
+  const org = await getSessionContext({ createOrg: false })
   if (!org) return fail("unauthorized")
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2 || !features.touchpoint_meter) return fail("disabled")
   return { ok: true as const, orgId: org.orgId, userId: org.userId, role: org.role, admin }
 }

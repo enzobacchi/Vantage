@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
 import { listOrgAssignees } from "@/lib/org-assignees"
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import {
   loadNeedsYou,
   loadRecentGifts,
@@ -15,7 +15,6 @@ import {
 import type { SetupProgress } from "@/lib/home/setup"
 import type { NeedsYou } from "@/lib/home/types"
 import { localDate, localHour, safeTimeZone, type WeekPanel } from "@/lib/home/week"
-import { getOrgFeatures } from "@/lib/org-features"
 import { loadGivingPacing, type GivingPacing } from "@/lib/pacing/service"
 import { canManageQuickBooks } from "@/lib/quickbooks/connect-permission"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -79,10 +78,10 @@ async function loadFirstName(admin: ReturnType<typeof createAdminClient>, userId
 }
 
 export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Result> {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
 
   const timeZone = safeTimeZone(input?.timeZone)
@@ -150,10 +149,10 @@ const taskDoneSchema = z.object({ taskId: z.string().uuid(), done: z.boolean() }
 
 /** The session's organisation, only when `experience_v2` is on for it. */
 async function v2Org(): Promise<{ orgId: string; admin: ReturnType<typeof createAdminClient> } | null> {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return null
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return null
   return { orgId: org.orgId, admin }
 }

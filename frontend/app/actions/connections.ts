@@ -1,10 +1,9 @@
 "use server"
 
 import type { Section } from "@/app/actions/home"
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { loadArrivals, loadGroupEmail, type ConnectionsV2Result } from "@/lib/connections/service"
 import { addDays, localDate, safeTimeZone, startOfLocalDayUtc } from "@/lib/home/week"
-import { getOrgFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -28,10 +27,10 @@ async function loadUserEmail(admin: ReturnType<typeof createAdminClient>, userId
 }
 
 export async function getConnectionsV2(input: { timeZone?: string }): Promise<ConnectionsV2Result> {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
 
   const timeZone = safeTimeZone(input?.timeZone)

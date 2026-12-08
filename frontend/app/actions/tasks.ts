@@ -5,11 +5,11 @@ import { after } from "next/server"
 import { z } from "zod"
 
 import { listOrgAssignees } from "@/lib/org-assignees"
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import { logTouchpoint } from "@/lib/meter/log-touchpoint"
 import { notifyTaskAssigned } from "@/lib/notifications"
-import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
+import type { ResolvedFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { ownerIdSchema } from "@/lib/tasks/edit"
 import { DONE_LIMIT, mergeDone } from "@/lib/tasks/list"
@@ -63,10 +63,10 @@ async function v2Context(): Promise<
   | { ok: true; orgId: string; userId: string; admin: Admin; features: ResolvedFeatures }
   | { ok: false; reason: "unauthorized" | "disabled" }
 > {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
   return { ok: true, orgId: org.orgId, userId: org.userId, admin, features }
 }

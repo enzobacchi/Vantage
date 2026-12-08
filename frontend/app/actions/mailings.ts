@@ -6,7 +6,7 @@ import { z } from "zod"
 
 import { listOrgAssignees } from "@/lib/org-assignees"
 import { logAuditEvent } from "@/lib/audit"
-import { getCurrentUserOrgWithRole } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import { audienceLabel, resolveAudience, toAudiencePreview } from "@/lib/mailings/audience"
 import { newBlock, parseAudience, parseContent, sendProblems, type BlockIssue } from "@/lib/mailings/blocks"
@@ -84,7 +84,7 @@ import type {
 } from "@/lib/mailings/types"
 import { EMPTY_AUDIENCE, FROM_STYLES, LOOKS, ZERO_COUNTS } from "@/lib/mailings/types"
 import { loadTouchpointKinds, logTouchpoint } from "@/lib/meter/log-touchpoint"
-import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
+import type { ResolvedFeatures } from "@/lib/org-features"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -129,10 +129,10 @@ async function v2Context(): Promise<
   | { ok: true; orgId: string; userId: string; role: string; admin: Admin; features: ResolvedFeatures }
   | { ok: false; reason: "unauthorized" | "disabled" }
 > {
-  const org = await getCurrentUserOrgWithRole()
+  const org = await getSessionContext({ createOrg: false })
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
   return { ok: true, orgId: org.orgId, userId: org.userId, role: org.role, admin, features }
 }

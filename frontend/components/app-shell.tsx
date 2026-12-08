@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation"
 import { Bell, CircleUser, LogOut, MessageCircle } from "lucide-react"
 import { toast } from "sonner"
 
-import { getOrganization } from "@/app/actions/settings"
 import { FeedbackDialog } from "@/components/feedback-dialog"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -41,7 +40,7 @@ import { createBrowserSupabaseClient } from "@/lib/supabase/client"
  * user or organisation itself and never mounts its own profile or feedback window.
  */
 
-type ShellOrganization = { name: string | null; logo_url: string | null }
+export type ShellOrganization = { name: string | null; logo_url: string | null }
 
 type AppShellContextValue = {
   /** Which look the app wears (`experience_v2` switch), decided on the server. */
@@ -50,8 +49,10 @@ type AppShellContextValue = {
   user: AuthUserDisplay
   userLoading: boolean
   initials: string
-  /** Null until loaded. */
+  /** From the layout; null only where a frame is mounted without it. */
   org: ShellOrganization | null
+  /** Capture may offer the microphone: decided on the server (`captureVoiceOn`), passed by the layout. */
+  captureVoice: boolean
   openProfile: () => void
   openFeedback: () => void
   openNotifications: () => void
@@ -70,21 +71,23 @@ export function useAppShell(): AppShellContextValue {
   return context
 }
 
-export function AppShellProvider({ children, ui = "v1" }: { children: React.ReactNode; ui?: ShellUi }) {
+export function AppShellProvider({
+  children,
+  ui = "v1",
+  org = null,
+  captureVoice = false,
+}: {
+  children: React.ReactNode
+  ui?: ShellUi
+  /** The organisation's name and logo, read by the layout in its one session lookup. */
+  org?: ShellOrganization | null
+  captureVoice?: boolean
+}) {
   const router = useRouter()
   const { user: authUser, loading: userLoading } = useAuthUser()
   const user = authUser ?? PLACEHOLDER_USER
-  const [org, setOrg] = React.useState<ShellOrganization | null>(null)
   const [profileOpen, setProfileOpen] = React.useState(false)
   const [feedbackOpen, setFeedbackOpen] = React.useState(false)
-
-  React.useEffect(() => {
-    getOrganization()
-      .then((data) => {
-        if (data) setOrg({ name: data.name, logo_url: data.logo_url })
-      })
-      .catch(() => {})
-  }, [])
 
   const openProfile = React.useCallback(() => setProfileOpen(true), [])
   const openFeedback = React.useCallback(() => setFeedbackOpen(true), [])
@@ -103,12 +106,13 @@ export function AppShellProvider({ children, ui = "v1" }: { children: React.Reac
       userLoading,
       initials: getInitials(user.name, user.email),
       org,
+      captureVoice,
       openProfile,
       openFeedback,
       openNotifications,
       logOut,
     }),
-    [ui, user, userLoading, org, openProfile, openFeedback, openNotifications, logOut]
+    [ui, user, userLoading, org, captureVoice, openProfile, openFeedback, openNotifications, logOut]
   )
 
   return (

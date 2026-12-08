@@ -4,11 +4,11 @@ import { anthropic } from "@ai-sdk/anthropic"
 import { generateObject, NoObjectGeneratedError } from "ai"
 import { z } from "zod"
 
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { loadDonorPiiIndex } from "@/lib/chat/donor-pii-index"
 import { ChatPIIRedactor } from "@/lib/chat/pii-redactor"
 import { localDate, safeTimeZone } from "@/lib/home/week"
-import { getOrgFeatures, type ResolvedFeatures } from "@/lib/org-features"
+import type { ResolvedFeatures } from "@/lib/org-features"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { VALID_COLUMN_IDS } from "@/lib/reports/run-filter-query"
 import { canManage, canSee, splitLists, toListItem } from "@/lib/reports-v2/access"
@@ -85,10 +85,10 @@ type Ctx = { orgId: string; userId: string; admin: Admin; features: ResolvedFeat
 
 /** The session's organisation and features, only when `experience_v2` is on. */
 async function v2Context(): Promise<({ ok: true } & Ctx) | { ok: false; reason: "unauthorized" | "disabled" }> {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   const admin = createAdminClient()
-  const features = await getOrgFeatures(org.orgId, admin)
+  const features = org.features
   if (!features.experience_v2) return { ok: false, reason: "disabled" }
   return { ok: true, orgId: org.orgId, userId: org.userId, admin, features }
 }

@@ -3,11 +3,10 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getSessionContext } from "@/lib/auth"
 import { loadTouchpointKinds, logTouchpoint } from "@/lib/meter/log-touchpoint"
 import { canUndoTouchpoint, parseQuickLogInput, quickLogKinds } from "@/lib/meter/quick-log"
 import { getDonorMeter } from "@/lib/meter/service"
-import { getOrgFeatures } from "@/lib/org-features"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -23,9 +22,9 @@ export type QuickLogConfig =
   | { enabled: true; kinds: QuickLogKindOption[]; showPoints: boolean }
 
 async function quickLogSession() {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return null
-  const features = await getOrgFeatures(org.orgId)
+  const features = org.features
   if (!features.quick_log) return null
   return { orgId: org.orgId, userId: org.userId, meterOn: features.touchpoint_meter }
 }

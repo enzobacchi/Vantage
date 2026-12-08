@@ -1,7 +1,6 @@
 "use server"
 
-import { getCurrentUserOrg } from "@/lib/auth"
-import { isFeatureEnabled } from "@/lib/org-features"
+import { getSessionContext } from "@/lib/auth"
 import { loadGivingPacing, type GivingPacing } from "@/lib/pacing/service"
 import { createAdminClient } from "@/lib/supabase/admin"
 
@@ -15,10 +14,10 @@ export type GivingPacingResult =
  * the action refuses unless `giving_pacing` is switched on for it.
  */
 export async function getGivingPacing(): Promise<GivingPacingResult> {
-  const org = await getCurrentUserOrg()
+  const org = await getSessionContext()
   if (!org) return { enabled: false }
   const admin = createAdminClient()
-  if (!(await isFeatureEnabled(org.orgId, "giving_pacing", admin))) return { enabled: false }
+  if (!org.features.giving_pacing) return { enabled: false }
 
   try {
     return { enabled: true, ok: true, pacing: await loadGivingPacing(admin, org.orgId) }

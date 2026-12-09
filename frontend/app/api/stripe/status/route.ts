@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
-import { requireUserOrg } from "@/lib/auth"
+import { getCurrentUserOrgWithRole, requireUserOrg } from "@/lib/auth"
+import { isSelfServePlan } from "@/lib/billing/price-map"
+import { billingView, canManageBilling } from "@/lib/billing/rules"
 import {
   SIGNUP_INTERVAL_KEY,
   effectiveDonorCap,
@@ -55,12 +57,14 @@ export async function GET() {
       .catch(() => null),
   ])
 
-  // Check if org has a Stripe customer (can access portal)
-  const { data: org } = await admin
-    .from("organizations")
-    .select("stripe_customer_id")
-    .eq("id", auth.orgId)
-    .single()
+  // Check if org has a Stripe customer (can access portal), whether its row
+  // names a Stripe subscription, and the caller's role (who may change billing).
+  const [{ data: org }, { data: subRow }, withRole] = await Promise.all([
+    admin.from("organizations").select("stripe_customer_id").eq("id", auth.orgId).single(),
+    admin.from("subscriptions").select("stripe_subscription_id").eq("org_id", auth.orgId).maybeSingle(),
+    getCurrentUserOrgWithRole().catch(() => null),
+  ])
+  const role = withRole?.orgId === auth.orgId ? withRole.role : null
 
   return NextResponse.json({
     subscription: {
@@ -91,5 +95,19 @@ export async function GET() {
     },
     hasStripeCustomer: !!org?.stripe_customer_id,
     preferredInterval,
+    // Which Billing page to show and whether this person may change it (lib/billing/rules.ts).
+    billing: {
+      view: billingView(
+        {
+          planId: sub.planId,
+          status: sub.status,
+          trialEndsAt: sub.trialEndsAt,
+          hasStripeSubscription: !!subRow?.stripe_subscription_id,
+        },
+        new Date()
+      ),
+      canManage: canManageBilling(role),
+      trialTier: isSelfServePlan(sub.trialTier) ? sub.trialTier : null,
+    },
   })
 }

@@ -13,7 +13,7 @@ import { admin, assertLocalStack, ensureReviewDir, reviewShot } from "./v2-helpe
  * answered here and never reaches Stripe); `?interval=monthly` in the address
  * wins over the saved choice; a login with no saved choice opens on Monthly.
  * The plan cards show the website's prices and limits ($590 / $1,490 / $2,490
- * a year, 1,000 / 5,000 / 10,000 donors, Scout 300 / 1,500 / 3,000).
+ * a year, 1,000 / 5,000 / 10,000 people, 300 / 1,500 / 3,000 Scout messages).
  *
  * Local stack only. Makes its own logins and organisations ("Zz Yearly <time>")
  * and removes them afterwards, also after a failure. Touches no sample data.
@@ -175,14 +175,14 @@ test.describe.serial("billing: remembering Yearly from the website", () => {
     await expect(growth).toContainText("$1,490")
     await expect(growth).toContainText("a year")
     await expect(growth).toContainText("Instead of $1,788 paid monthly")
-    await expect(growth).toContainText("Up to 5,000 donors")
-    await expect(growth).toContainText("Scout, up to 1,500 messages a month")
+    await expect(growth).toContainText("5,000 people")
+    await expect(growth).toContainText("1,500 Scout messages a month")
     const starter = page.locator('[data-slot="card"]').filter({ hasText: "For small nonprofits" })
     await expect(starter).toContainText("$590")
-    await expect(starter).toContainText("Up to 1,000 donors")
+    await expect(starter).toContainText("1,000 people")
     const pro = page.locator('[data-slot="card"]').filter({ hasText: "For large ministries" })
     await expect(pro).toContainText("$2,490")
-    await expect(pro).toContainText("Scout, up to 3,000 messages a month")
+    await expect(pro).toContainText("3,000 Scout messages a month")
     await expect(page.getByText("2 months free")).toBeVisible()
 
     ensureReviewDir()

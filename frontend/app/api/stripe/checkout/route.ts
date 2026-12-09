@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
-import { requireUserOrg } from "@/lib/auth"
+import { billingCaller } from "@/lib/billing/caller"
+import { assertCanStartCheckout, BillingError, expireOpenCheckouts } from "@/lib/billing/service"
 import { readJsonObject } from "@/lib/http"
 import { getStripe, getOrCreateStripeCustomer } from "@/lib/stripe"
 import { getStripePriceId, type BillingInterval } from "@/lib/subscription"
@@ -11,10 +12,15 @@ const VALID_INTERVALS: BillingInterval[] = ["monthly", "annual"]
 
 /**
  * POST /api/stripe/checkout
- * Creates a Stripe Checkout session for a subscription plan upgrade.
+ * Creates a Stripe Checkout session to start a paid plan (from a trial or after
+ * a plan ended). Owners and admins only. An org that already has a running or
+ * owed subscription is refused with 409: it changes plan through
+ * /api/stripe/change, because a second Checkout would bill it twice. So is a
+ * plan set up by hand. Older unpaid Checkout pages are expired first, so two
+ * tabs cannot both be paid.
  */
 export async function POST(req: NextRequest) {
-  const auth = await requireUserOrg()
+  const auth = await billingCaller({ manage: true })
   if (!auth.ok) return auth.response
 
   const parsed = await readJsonObject(req)
@@ -37,6 +43,8 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    await assertCanStartCheckout(auth.orgId)
+
     const admin = createAdminClient()
 
     // Get org name and user email for Stripe customer
@@ -54,6 +62,8 @@ export async function POST(req: NextRequest) {
       org?.name ?? "Organization",
       email
     )
+
+    await expireOpenCheckouts(customerId)
 
     const stripe = getStripe()
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000"
@@ -76,6 +86,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ url: session.url })
   } catch (err) {
+    if (err instanceof BillingError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status })
+    }
     console.error("[stripe/checkout] Error creating checkout session:", err)
     const message = err instanceof Error ? err.message : "Unknown error"
     if (message.startsWith("Missing STRIPE_PRICE_")) {
@@ -88,6 +101,7 @@ export async function POST(req: NextRequest) {
         { status: 500 }
       )
     }
-    return NextResponse.json({ error: message }, { status: 500 })
+    // Stripe's own wording stays in the server log.
+    return NextResponse.json({ error: "Could not start checkout. Please try again." }, { status: 500 })
   }
 }

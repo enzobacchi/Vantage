@@ -192,10 +192,11 @@ export function useSend(opts: Options) {
         setState({ kind: "confirm", count, changed: true })
         return
       case "over_cap":
-        setNotice(capSentence({ count, limits }) ?? result.message ?? "This group is too big for one email.")
+        // The server's sentence first: it was worked out from a fresh count.
+        setNotice(result.message ?? capSentence({ count, limits }) ?? "This group is too big for one email.")
         break
       case "over_month":
-        setNotice(monthSentence(sentThisMonth, count, limits) ?? result.message ?? "This one cannot go until next month.")
+        setNotice(result.message ?? monthSentence(sentThisMonth, count, limits) ?? "This one cannot go until next month.")
         break
       case "empty":
         setNotice("Nobody in this group can be sent to.")

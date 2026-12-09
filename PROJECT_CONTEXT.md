@@ -85,7 +85,7 @@ Code where a plausible-looking change causes silent data loss, cross-tenant leak
 
 - `frontend/lib/donor-score.ts` — the factor weights must sum to 100 (the consumer assumes it), and the tuning constants are undocumented magic numbers. Deterministic and untested, so drift is invisible.
 - `frontend/lib/donor-lifecycle.ts` — the thresholds are the product definition, not defaults. The status sort order puts Lapsed and Lost first **on purpose**, for re-engagement priority.
-- Usage and email quotas — always the atomic `increment_usage` / `try_consume_email_quota` RPCs. A JS read-modify-write silently reopens the race and lets orgs exceed paid limits.
+- Usage and email quotas — always the atomic `increment_usage` / `try_consume_email_quota` RPCs; group email queues only through `queue_mailing_within`, which checks the monthly limit under a per-organisation lock. A JS read-modify-write silently reopens the race and lets orgs exceed paid limits.
 - Mobile-consumed API routes — anything marked `consumed` in `Mobile/docs/API_PARITY.md` has an out-of-repo consumer that breaks silently and cannot be hotfixed.
 
 ## 3. Task Checklist — Active Roadmap

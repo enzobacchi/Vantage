@@ -1820,6 +1820,71 @@ test.describe("Mailings v2", () => {
     await expect(audienceRegion(page).getByRole("link", { name: "Choose a plan" })).toHaveCount(0)
   })
 
+  /* ───────── 17c. Sends started at the same instant ───────── */
+
+  test("five sends started at once cannot go over the month together: the database lets through only what fits", async () => {
+    test.setTimeout(120_000)
+    const since = monthStartUtc(new Date())
+    const volume = async () =>
+      Number((await admin.rpc("mailing_org_volume", { p_org_id: orgId, p_since: since })).data) || 0
+    const before = await volume()
+    // Room for exactly 100 more this month, whatever earlier tests sent.
+    const perMonth = before + 100
+
+    const drafts: Array<{ id: string; updatedAt: string }> = []
+    for (let i = 0; i < 5; i++) {
+      const id = await insertDraft({ subject: `${PREFIX} Race ${i}`, createdBy: ownerId })
+      const row = await admin.from("mailings").select("updated_at").eq("id", id).eq("org_id", orgId).single()
+      dbError("mailings", row.error)
+      drafts.push({ id, updatedAt: (row.data as { updated_at: string }).updated_at })
+    }
+    const people = (i: number) =>
+      Array.from({ length: 40 }, (_, j) => ({
+        email: `zz11.race.${i}.${j}@example.test`,
+        name: "",
+        first_name: null,
+        donor_ids: [],
+        token: randomBytes(32).toString("base64url"),
+      }))
+
+    const answers = await Promise.all(
+      drafts.map((d, i) =>
+        admin.rpc("queue_mailing_within", {
+          p_mailing_id: d.id,
+          p_org_id: orgId,
+          p_user_id: ownerId,
+          p_frozen: { left_out: ZERO_LEFT_OUT },
+          p_recipients: people(i),
+          p_expected_updated_at: d.updatedAt,
+          p_per_email: 50,
+          p_per_month: perMonth,
+        })
+      )
+    )
+    for (const a of answers) dbError("queue_mailing_within", a.error)
+    const codes = answers.map((a) => Number(a.data)).sort((x, y) => y - x)
+    // 40 + 40 fit in 100; a third would make 120.
+    expect(codes).toEqual([40, 40, -3, -3, -3])
+    expect(await volume()).toBe(before + 80)
+
+    // The refused ones are still drafts with nobody on them.
+    for (const [i, a] of answers.entries()) {
+      if (Number(a.data) !== -3) continue
+      const row = await mailingRow(drafts[i].id)
+      expect(row.status).toBe("draft")
+      expect(await recipientCount(drafts[i].id)).toBe(0)
+    }
+
+    // Nothing goes out (sending runs only from an open page): delete the two that were queued.
+    for (const [i, a] of answers.entries()) {
+      if (Number(a.data) !== 40) continue
+      const { error } = await admin.from("mailings").delete().eq("id", drafts[i].id).eq("org_id", orgId)
+      dbError("mailings", error)
+      createdMailings.delete(drafts[i].id)
+    }
+    expect(await volume()).toBe(before)
+  })
+
   /* ───────── 18. Pictures ───────── */
 
   test("a picture is uploaded into the organisation's folder and shows in the preview; other files are refused", async ({ page }) => {

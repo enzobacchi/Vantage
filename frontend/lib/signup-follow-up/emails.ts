@@ -127,9 +127,9 @@ ${p(`${esc(ps)} <a href="${esc(input.signInUrl)}" style="color:${INDIGO};">${esc
 }
 
 const SIZE_LABELS: Record<TrialTier, string> = {
-  essentials: "Small (up to 500 donors)",
-  growth: "Medium (500 – 2,500 donors)",
-  pro: "Large (2,500 – 10,000 donors)",
+  essentials: "Small (up to 1,000 donors)",
+  growth: "Medium (1,000 – 5,000 donors)",
+  pro: "Large (5,000 – 10,000 donors)",
 }
 
 export function signupHeadsUpEmail(input: {

@@ -156,7 +156,7 @@ describe("signupHeadsUpEmail", () => {
     expect(e.html).toContain('href="mailto:sarah@riverside.org"')
     expect(e.html).toContain('href="tel:2695550100"')
     expect(headsUp({ phone: "+1 269-555-0100 ext 12" }).html).toContain('href="tel:+12695550100"')
-    expect(e.text).toContain("Medium (500 – 2,500 donors)")
+    expect(e.text).toContain("Medium (1,000 – 5,000 donors)")
     expect(e.text).toContain("(269) 555-0100")
   })
 

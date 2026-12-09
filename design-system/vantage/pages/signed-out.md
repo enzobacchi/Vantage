@@ -105,10 +105,10 @@ The step "Try the AI" becomes "Ask Scout", and its icon is the marigold dot on `
 
 ## Emails
 
-Light only. Literal colours, because mail is drawn outside the app's CSS. Tables and inline styles; no images, no web fonts.
+Light only. Literal colours, because mail is drawn outside the app's CSS. Tables and inline styles; no web fonts, and no pictures except the mark in the header.
 
 - **Ground** `#F7F7FB`; one white box 560px wide, 1px `#E2E2EE` border, 20px radius, 32px padding.
-- **Header**: a 10px `#F5A20B` dot and "Vantage" in `#312E81`, weight 700. Text, not an image: mail programs block images until asked and do not draw SVG.
+- **Header**: the mark (indigo V, marigold dot) at 32px beside "Vantage" in `#14132E`, 22/28 weight 700, as in the app's menu (Enzo's decision, 2026-12-08). The mark is the one picture in an email: `frontend/public/email-mark.png` (drawn from `VantageMark` at 128px, see-through background), always loaded from the live app (`EMAIL_MARK_URL`), with empty alt text so a mail program that hides pictures shows the name alone. Redraw the file if the mark changes.
 - **Type**: `'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif`. Title 24/32 weight 700 `#14132E`, sentence case. Body 16/26 `#14132E`. Small print 14/22 `#55546E`.
 - **One button**: `#312E81` fill, white 16px weight 600, 12px radius, 14px by 24px padding. Under it the same link as plain text in `#312E81`.
 - **Foot**: "Vantage · See who needs you." and one line on why this arrived, 13px `#6F6E87`. No "— The Vantage Team".

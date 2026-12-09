@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
 import {
+  EMAIL_MARK_URL,
   EMAIL_SANS,
   EMAIL_SERIF,
   confirmSignupEmailHtml,
@@ -20,10 +21,14 @@ import {
 const HOSTILE = `<script>alert(1)</script> "Q" & Co`
 const ESCAPED = `&lt;script&gt;alert(1)&lt;/script&gt; &quot;Q&quot; &amp; Co`
 // Built in pieces so the colour lint guard does not flag the old gradient values.
-const FORBIDDEN = ["#007A" + "3F", "#21E0" + "D6", "linear-gradient", "var(", "Inter", "<img", "<style"]
+const FORBIDDEN = ["#007A" + "3F", "#21E0" + "D6", "linear-gradient", "var(", "Inter", "<style"]
 
 function expectClean(html: string) {
   for (const word of FORBIDDEN) expect(html).not.toContain(word)
+  // The mark in the head is the only picture an email may carry.
+  const pictures = html.match(/<img[^>]*>/g) ?? []
+  expect(pictures.length).toBeLessThanOrEqual(1)
+  for (const picture of pictures) expect(picture).toContain(`src="${EMAIL_MARK_URL}"`)
   expect(html).not.toContain("<script>")
   expect(html).not.toContain("&amp;lt;")
   expect(html).not.toContain("&amp;amp;")
@@ -36,6 +41,13 @@ describe("esc", () => {
   })
 })
 
+describe("the mark", () => {
+  it("is a picture the live app serves", () => {
+    expect(EMAIL_MARK_URL).toBe("https://app.vantagedonorai.com/email-mark.png")
+    expect(readFileSync(new URL("../../public/email-mark.png", import.meta.url)).subarray(1, 4).toString()).toBe("PNG")
+  })
+})
+
 describe("emailShell", () => {
   const html = emailShell({ title: HOSTILE, bodyHtml: "<p>Body</p>" })
   it("has the frame", () => {
@@ -43,7 +55,8 @@ describe("emailShell", () => {
     expect(html).toContain("#F7F7FB")
     expect(html).toContain("max-width:560px")
     expect(html).toContain("#E2E2EE")
-    expect(html).toContain("#F5A20B")
+    expect(html).toContain(`<img src="${EMAIL_MARK_URL}" width="32" height="32" alt=""`)
+    expect(html).toContain(">Vantage</td>")
     expect(html).toContain("Vantage · See who needs you.")
     expect(html).toContain("<p>Body</p>")
     expect(html).not.toContain("<html")

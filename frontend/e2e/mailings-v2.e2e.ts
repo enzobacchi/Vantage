@@ -778,7 +778,8 @@ test.describe("Mailings v2", () => {
   async function openDraft(page: Page, id: string, width = 1440) {
     await page.setViewportSize({ width, height: 900 })
     await page.goto(mailUrl(id))
-    await expect(page.getByTestId("mailing-editor")).toBeVisible()
+    // The loading placeholder carries the same test id (marked busy), and for a moment there can be two.
+    await expect(page.locator('[data-testid="mailing-editor"]:not([aria-busy="true"])')).toBeVisible()
   }
 
   /** "Write a group email" on the list; returns the new draft's id. */

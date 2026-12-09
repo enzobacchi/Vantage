@@ -333,6 +333,7 @@ async function welcomeNewSignup(signup: NewSignup): Promise<void> {
       send: resendSender(apiKey),
       env: {
         FOUNDER_EMAIL_FROM: process.env.FOUNDER_EMAIL_FROM,
+        FOUNDER_BOOKING_URL: process.env.FOUNDER_BOOKING_URL,
         FEEDBACK_EMAIL_TO: process.env.FEEDBACK_EMAIL_TO,
         NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
       },

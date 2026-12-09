@@ -10,7 +10,7 @@ import { Resend } from "resend"
 import { welcomeTrialEmailHtml } from "@/lib/email-templates"
 import { TRIAL_DURATION_DAYS, type TrialTier } from "@/lib/subscription"
 
-import { founderWelcomeEmail, isTestAddress, signupHeadsUpEmail } from "./emails"
+import { cleanBookingUrl, founderWelcomeEmail, isTestAddress, signupHeadsUpEmail } from "./emails"
 
 export type SendMail = (message: {
   from: string
@@ -47,6 +47,7 @@ export type NewSignup = {
 
 export type SignupEnv = {
   FOUNDER_EMAIL_FROM?: string
+  FOUNDER_BOOKING_URL?: string
   FEEDBACK_EMAIL_TO?: string
   NEXT_PUBLIC_APP_URL?: string
 }
@@ -91,6 +92,7 @@ export async function welcomeNewSignup(
           trialDurationDays: TRIAL_DURATION_DAYS,
           signInUrl: `${appUrl}/dashboard`,
           photoUrl: `${appUrl}${PHOTO_PATH}`,
+          bookingUrl: cleanBookingUrl(deps.env.FOUNDER_BOOKING_URL),
         })
         return deps.send({ from: founderFrom, to: email, ...message })
       },

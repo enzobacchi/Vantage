@@ -32,6 +32,17 @@ export function isTestAddress(email: string): boolean {
   return TEST_DOMAINS.has(domain) || TEST_SUFFIXES.some((suffix) => domain.endsWith(suffix))
 }
 
+/** The booking page from FOUNDER_BOOKING_URL: an https address, or null. */
+export function cleanBookingUrl(raw: string | undefined): string | null {
+  const value = raw?.trim()
+  if (!value) return null
+  try {
+    return new URL(value).protocol === "https:" ? value : null
+  } catch {
+    return null
+  }
+}
+
 function realOrgName(orgName: string | null): string | null {
   const name = orgName?.trim()
   return name && !GENERIC_ORG_NAMES.has(name.toLowerCase()) ? name : null
@@ -60,6 +71,8 @@ export function founderWelcomeEmail(input: {
   trialDurationDays: number
   signInUrl: string
   photoUrl: string
+  /** Enzo's booking page, already checked by cleanBookingUrl; null leaves the link out. */
+  bookingUrl: string | null
 }): Email {
   const firstName = input.firstName ? oneLine(input.firstName) : ""
   const org = realOrgName(input.orgName)
@@ -69,7 +82,17 @@ export function founderWelcomeEmail(input: {
   const intro = `I'm Enzo, and I built Vantage. I saw that ${org ? oneLine(org) : "you"} just joined, and I wanted to say hello myself.`
   const offer =
     "Every organisation keeps its donors somewhere different: a spreadsheet, QuickBooks, an old database. Whatever you use today, I'd love to help you get set up so Vantage works for you from the first day."
-  const ask = "Just reply and tell me what you use. If it's easier, send me your spreadsheet and I'll set it up with you."
+  // Never ask for the donor list by email: names, addresses and giving would sit in an inbox.
+  const reply = "Just reply and tell me what you use."
+  const call = "If it's easier, we can bring your list in together on a quick call"
+  const readsReplies = "I read every reply myself."
+  const booking = input.bookingUrl
+  const ask = booking
+    ? `${reply} ${call} (pick a time that suits you: ${booking}). ${readsReplies}`
+    : `${reply} ${call}. ${readsReplies}`
+  const htmlAsk = booking
+    ? `${esc(reply)} ${esc(call)}: <a href="${esc(booking)}" style="color:${INDIGO};">pick a time that suits you</a>. ${esc(readsReplies)}`
+    : esc(ask)
   const ps = `P.S. Your ${input.trialDurationDays}-day trial runs until ${endDate}, with no card needed. You can sign in any time at`
 
   const htmlIntro = `I'm Enzo, and I built Vantage. I saw that ${org ? esc(oneLine(org)) : "you"} just joined, and I wanted to say hello myself.`
@@ -82,7 +105,7 @@ export function founderWelcomeEmail(input: {
 ${p(esc(greeting))}
 ${p(htmlIntro)}
 ${p(esc(offer))}
-${p(esc(ask))}
+${p(htmlAsk)}
 ${signature}
 ${p(`${esc(ps)} <a href="${esc(input.signInUrl)}" style="color:${INDIGO};">${esc(input.signInUrl)}</a>.`, INK_SOFT)}
 </div>`

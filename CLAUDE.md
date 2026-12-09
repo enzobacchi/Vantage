@@ -347,6 +347,7 @@ UPSTASH_REDIS_REST_URL        # Rate limiting (optional; in-memory fallback if u
 UPSTASH_REDIS_REST_TOKEN      # Rate limiting
 FEEDBACK_EMAIL_TO             # Destination for in-app feedback, health alerts and the new-signup heads-up
 FOUNDER_EMAIL_FROM            # e.g. "Enzo Bacchiocchi <enzo@vantagedonorai.com>": sender of the welcome note to each new signup. Unset = the old automatic welcome email
+FOUNDER_BOOKING_URL           # Optional https link to Enzo's booking page, offered in that welcome note ("pick a time that suits you"); unset or not https = no link
 MAILINGS_FROM_DOMAIN          # Vantage's mail domain for group email (e.g. mail.vantagedonorai.com). Unset = group email refuses to send (the off switch)
 MAILINGS_TRANSPORT            # Local testing only: "capture" records mail instead of sending. Ignored in a production build and unless the database is local
 DEBUG_PII_REDACTION           # "true" logs PII-redaction diagnostics in the donor insights route (debug only)

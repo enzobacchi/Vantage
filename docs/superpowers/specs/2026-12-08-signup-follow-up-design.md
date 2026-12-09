@@ -36,7 +36,9 @@ People who start a trial get stuck at the start and nobody notices. Riverside Fa
 2. **Enzo's welcome email** replaces `sendWelcomeEmail` when a new organisation is made:
    - From `FOUNDER_EMAIL_FROM` (e.g. `Enzo Bacchiocchi <enzo@vantagedonorai.com>`). Replies go to that address, which forwards to Enzo's inbox. **If the variable is unset, today's welcome email goes out unchanged** (the off switch).
    - Plain look: a few short paragraphs of text, no button, no banner. Subject "Welcome to Vantage, {first name}" ("Welcome to Vantage" without a name).
-   - Body: Enzo introduces himself, names their organisation, says every organisation keeps donors somewhere different, offers to help set Vantage up around whatever they use, asks them to reply and say what they use (or send the spreadsheet).
+   - Body: Enzo introduces himself, names their organisation, says every organisation keeps donors somewhere different, offers to help set Vantage up around whatever they use, asks them to reply and say what they use, offers to bring their list in together on a quick call, and says he reads every reply himself.
+   - Booking link (added 2026-12-08 after market research): with `FOUNDER_BOOKING_URL` set (an https address, e.g. a Google Calendar appointment page on enzo@), the call offer ends "pick a time that suits you" as a link. Reply first, booking second, is the common pattern.
+   - It never asks for the donor list by email (the first draft said "send me your spreadsheet"): donor names, addresses and giving would sit in an inbox, and the privacy policy makes promises about donor data.
    - A P.S. with what today's welcome says: the 14-day trial is on until {date}, no card needed, and where to sign in.
    - Signature: Enzo's headshot as a small round photo (from `Website/brand_assets/Enzo_Headshot.jpg`, served from the app's public folder), "Enzo", "Founder, Vantage".
    - A plain-text version alongside the HTML.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { founderWelcomeEmail, isTestAddress, signupHeadsUpEmail } from "./emails"
+import { cleanBookingUrl, founderWelcomeEmail, isTestAddress, signupHeadsUpEmail } from "./emails"
 import { cleanPhone } from "./phone"
 
 const HOSTILE = `<b>"x"&</b>`
@@ -13,6 +13,7 @@ const welcome = (over: Partial<Parameters<typeof founderWelcomeEmail>[0]> = {}) 
     trialDurationDays: 14,
     signInUrl: "https://app.example.test/login",
     photoUrl: "https://app.example.test/email/enzo.jpg",
+    bookingUrl: null,
     ...over,
   })
 
@@ -57,6 +58,46 @@ describe("isTestAddress", () => {
   it("lets real addresses through", () => {
     for (const a of ["sarah@riverside.org", "pastor@gmail.com", "a@notexample.com", "a@example.com.au"]) {
       expect(isTestAddress(a), a).toBe(false)
+    }
+  })
+})
+
+describe("cleanBookingUrl", () => {
+  it("keeps an https address", () => {
+    expect(cleanBookingUrl(" https://calendar.app.google/abc123 ")).toBe("https://calendar.app.google/abc123")
+  })
+  it("ignores anything else", () => {
+    for (const raw of [undefined, "", "  ", "http://calendar.example.test/x", "javascript:alert(1)", "not a url", "calendar.app.google/abc"]) {
+      expect(cleanBookingUrl(raw), String(raw)).toBeNull()
+    }
+  })
+})
+
+describe("founderWelcomeEmail: the ask", () => {
+  const BOOKING = "https://calendar.app.google/abc?x=1&y=2"
+
+  it("offers a call and a booking link when there is one", () => {
+    const e = welcome({ bookingUrl: BOOKING })
+    expect(e.html).toContain('href="https://calendar.app.google/abc?x=1&amp;y=2"')
+    expect(e.html).toContain(">pick a time that suits you</a>")
+    expect(e.text).toContain(
+      "Just reply and tell me what you use. If it's easier, we can bring your list in together on a quick call (pick a time that suits you: " + BOOKING + "). I read every reply myself."
+    )
+  })
+
+  it("reads without a link when there is none", () => {
+    const e = welcome()
+    expect(e.text).toContain(
+      "Just reply and tell me what you use. If it's easier, we can bring your list in together on a quick call. I read every reply myself."
+    )
+    expect(e.html).not.toContain("pick a time")
+  })
+
+  it("never asks for donor data by email", () => {
+    for (const bookingUrl of [null, BOOKING]) {
+      const e = welcome({ bookingUrl })
+      expect(e.text.toLowerCase()).not.toContain("send me")
+      expect(e.html.toLowerCase()).not.toContain("send me")
     }
   })
 })

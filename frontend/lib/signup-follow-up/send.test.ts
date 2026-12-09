@@ -57,6 +57,19 @@ describe("welcomeNewSignup", () => {
     expect(sent.some((m) => m.to === ON.FEEDBACK_EMAIL_TO)).toBe(true)
   })
 
+  it("passes the booking link through, and leaves out one that is not https", async () => {
+    const withLink = fakeSend()
+    await welcomeNewSignup(signup, {
+      send: withLink.send,
+      env: { ...ON, FOUNDER_BOOKING_URL: "https://calendar.app.google/abc" },
+    })
+    expect(withLink.sent[0].html).toContain('href="https://calendar.app.google/abc"')
+
+    const bad = fakeSend()
+    await welcomeNewSignup(signup, { send: bad.send, env: { ...ON, FOUNDER_BOOKING_URL: "javascript:alert(1)" } })
+    expect(bad.sent[0].html).not.toContain("pick a time")
+  })
+
   it("uses the live site for the photo when no app address is set", async () => {
     const { send, sent } = fakeSend()
     await welcomeNewSignup(signup, { send, env: { ...ON, NEXT_PUBLIC_APP_URL: undefined } })

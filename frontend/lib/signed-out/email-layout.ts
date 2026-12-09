@@ -22,6 +22,21 @@ export function esc(str: string): string {
 const dot = (size: number) =>
   `<span style="display:inline-block;width:${size}px;height:${size}px;border-radius:50%;background-color:${MARIGOLD};vertical-align:middle;"></span>`
 
+/**
+ * The mark as a picture (mail programs do not draw SVG), served by the app itself. Always the
+ * production address: an email is read outside the app, wherever it was sent from.
+ */
+export const EMAIL_MARK_URL = "https://app.vantagedonorai.com/email-mark.png"
+
+/**
+ * The head of every email: the mark (indigo V, marigold dot) beside "Vantage", as in the app's
+ * menu. The picture has no alt text, so a reader whose mail program hides pictures sees the name alone.
+ */
+const EMAIL_HEAD = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;"><tr>
+<td style="padding:0 10px 0 0;vertical-align:middle;"><img src="${EMAIL_MARK_URL}" width="32" height="32" alt="" border="0" style="display:block;width:32px;height:32px;border:0;"></td>
+<td style="vertical-align:middle;font-family:${EMAIL_SANS};font-size:22px;line-height:28px;font-weight:700;letter-spacing:-0.01em;color:${INK};">Vantage</td>
+</tr></table>`
+
 /** `title` and `reason` are plain text; `bodyHtml` is trusted HTML from the helpers below. */
 export function emailShell(input: { title: string; bodyHtml: string; reason?: string }): string {
   const reason = input.reason ?? DEFAULT_REASON
@@ -29,7 +44,7 @@ export function emailShell(input: { title: string; bodyHtml: string; reason?: st
 <tr><td align="center" style="padding:32px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#FFFFFF" style="max-width:560px;width:100%;background-color:#FFFFFF;border:1px solid ${BORDER};border-radius:20px;">
 <tr><td style="padding:32px;font-family:${EMAIL_SANS};color:${INK};">
-<div style="margin:0 0 24px;font-family:${EMAIL_SANS};font-size:18px;line-height:24px;font-weight:700;color:${INDIGO};">${dot(10)} Vantage</div>
+${EMAIL_HEAD}
 <h1 style="margin:0 0 16px;font-family:${EMAIL_SANS};font-size:24px;line-height:32px;font-weight:700;color:${INK};">${esc(input.title)}</h1>
 ${input.bodyHtml}
 <div style="margin:32px 0 0;padding:16px 0 0;border-top:1px solid ${BORDER};font-family:${EMAIL_SANS};font-size:13px;line-height:20px;color:${INK_FAINT};">

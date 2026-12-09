@@ -264,59 +264,91 @@ export async function clearPendingTrialTier(): Promise<void> {
 }
 
 /**
- * Get the current subscription for an org.
- * If no subscription exists, creates a default trial.
+ * Log a failed read or write with the database's own words, then throw a plain
+ * message. Some callers pass an error's message on to the browser (the
+ * QuickBooks sync answers with it), so database text stays in the server log.
+ */
+function failRead(what: string, orgId: string, error: { message: string }): never {
+  console.error(`[subscription] ${what} (org ${orgId}):`, error.message)
+  throw new Error(`${what}.`)
+}
+
+const SUBSCRIPTION_COLUMNS =
+  "plan_id, trial_tier, status, trial_ends_at, current_period_end, cancel_at_period_end"
+
+type SubscriptionRow = {
+  plan_id: string
+  trial_tier: string | null
+  status: string
+  trial_ends_at: string | null
+  current_period_end: string | null
+  cancel_at_period_end: boolean
+}
+
+function toOrgSubscription(sub: SubscriptionRow): OrgSubscription {
+  return {
+    planId: sub.plan_id as SubscriptionPlan,
+    trialTier: (sub.trial_tier as TrialTier | null) ?? null,
+    status: sub.status as SubscriptionStatus,
+    trialEndsAt: sub.trial_ends_at,
+    currentPeriodEnd: sub.current_period_end,
+    cancelAtPeriodEnd: sub.cancel_at_period_end,
+  }
+}
+
+/**
+ * Get the current subscription for an org. If the org truly has no row, a
+ * default trial is written (honouring the size picked at signup) and the row as
+ * stored is returned.
+ *
+ * Throws when the row cannot be read or written. It never writes after a failed
+ * read, and the trial insert does nothing when a row already exists, so a
+ * paying or hand-set organisation (enterprise/active) can never be dropped to a
+ * trial by a database hiccup or a race. Callers let the error fail the request
+ * rather than fall back to trial limits.
  */
 export async function getOrgSubscription(orgId: string): Promise<OrgSubscription> {
   const { createAdminClient } = await import("@/lib/supabase/admin")
   const admin = createAdminClient()
 
-  const { data: sub } = await admin
-    .from("subscriptions")
-    .select("plan_id, trial_tier, status, trial_ends_at, current_period_end, cancel_at_period_end")
-    .eq("org_id", orgId)
-    .single()
-
-  if (sub) {
-    return {
-      planId: sub.plan_id as SubscriptionPlan,
-      trialTier: (sub.trial_tier as TrialTier | null) ?? null,
-      status: sub.status as SubscriptionStatus,
-      trialEndsAt: sub.trial_ends_at,
-      currentPeriodEnd: sub.current_period_end,
-      cancelAtPeriodEnd: sub.cancel_at_period_end,
-    }
+  const readRow = async (): Promise<SubscriptionRow | null> => {
+    const { data, error } = await admin
+      .from("subscriptions")
+      .select(SUBSCRIPTION_COLUMNS)
+      .eq("org_id", orgId)
+      .maybeSingle()
+    if (error) failRead("Could not read the subscription", orgId, error)
+    return data
   }
 
+  const existing = await readRow()
+  if (existing) return toOrgSubscription(existing)
+
   // No subscription — create a default trial, honoring the tier cookie if
-  // the user picked one during signup.
+  // the user picked one during signup. ignoreDuplicates makes this an insert
+  // that does nothing on conflict, never an overwrite.
   const pickedTier = await readPendingTrialTier()
   const trialEnd = new Date()
   trialEnd.setDate(trialEnd.getDate() + TRIAL_DURATION_DAYS)
 
-  await admin
-    .from("subscriptions")
-    .upsert(
-      {
-        org_id: orgId,
-        plan_id: "trial",
-        trial_tier: pickedTier,
-        status: "trialing",
-        trial_ends_at: trialEnd.toISOString(),
-      },
-      { onConflict: "org_id" }
-    )
+  const { error: writeError } = await admin.from("subscriptions").upsert(
+    {
+      org_id: orgId,
+      plan_id: "trial",
+      trial_tier: pickedTier,
+      status: "trialing",
+      trial_ends_at: trialEnd.toISOString(),
+    },
+    { onConflict: "org_id", ignoreDuplicates: true }
+  )
+  if (writeError) failRead("Could not start the trial", orgId, writeError)
 
   if (pickedTier) await clearPendingTrialTier()
 
-  return {
-    planId: "trial",
-    trialTier: pickedTier,
-    status: "trialing",
-    trialEndsAt: trialEnd.toISOString(),
-    currentPeriodEnd: null,
-    cancelAtPeriodEnd: false,
-  }
+  // Read back: if another request wrote first, its row is the one that counts.
+  const stored = await readRow()
+  if (!stored) throw new Error("The trial subscription could not be read back.")
+  return toOrgSubscription(stored)
 }
 
 export type MeteredMetric = "ai_insights" | "email_sends" | "chat_messages"
@@ -342,10 +374,12 @@ export async function isLimitExceeded(
       // keep the sync route inside the Vercel 60s function limit. Orgs above
       // this talk to sales (Enterprise).
       const cap = effectiveDonorCap(plan.maxDonors)
-      const { count } = await admin
+      const { count, error } = await admin
         .from("donors")
         .select("id", { count: "exact", head: true })
         .eq("org_id", orgId)
+      // A failed count must not read as zero donors (that would let any add through).
+      if (error) failRead("Could not count donors", orgId, error)
       return (count ?? 0) >= cap
     }
     case "ai_insights": {
@@ -363,18 +397,25 @@ export async function isLimitExceeded(
   }
 }
 
+/**
+ * This month's count for a metric. No row means nothing used yet; a failed read
+ * throws rather than reading as zero, so a database hiccup cannot lift a cap.
+ */
 async function readMonthlyUsage(orgId: string, metric: MeteredMetric): Promise<number> {
   const { createAdminClient } = await import("@/lib/supabase/admin")
   const admin = createAdminClient()
   const now = new Date()
   const periodStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
-  const { data: usage } = await admin
+  const { data: usage, error } = await admin
     .from("subscription_usage")
     .select("count")
     .eq("org_id", orgId)
     .eq("metric", metric)
     .gte("period_start", periodStart)
-    .single()
+    .order("period_start", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) failRead(`Could not read ${metric} usage`, orgId, error)
   return usage?.count ?? 0
 }
 

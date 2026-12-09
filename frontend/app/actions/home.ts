@@ -6,12 +6,14 @@ import { z } from "zod"
 import { listOrgAssignees } from "@/lib/org-assignees"
 import { getSessionContext } from "@/lib/auth"
 import {
+  loadMovedState,
   loadNeedsYou,
   loadRecentGifts,
   loadSetupState,
   loadWeekTouchpoints,
   type RecentGifts,
 } from "@/lib/home/service"
+import { shouldShowMoved } from "@/lib/home/moved"
 import type { SetupProgress } from "@/lib/home/setup"
 import type { NeedsYou } from "@/lib/home/types"
 import { localDate, localHour, safeTimeZone, type WeekPanel } from "@/lib/home/week"
@@ -48,6 +50,11 @@ export interface HomeV2Data {
    * in the headline; Home shows one line for them. 0 when it could not be read.
    */
   todosDue: number
+  /**
+   * Set (with the organisation id, to remember "Got it" in the browser) for an organisation moved
+   * here from the old interface in the last 30 days; null otherwise or when it could not be read.
+   */
+  moved: { orgId: string } | null
 }
 
 export interface HomeSetup {
@@ -91,7 +98,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
   const { orgId } = org
 
   // allSettled never rejects, so one failing section cannot take down the others.
-  const [[firstName, needsYou, touchpoints, gifts, setup, todosDue], givingSettled] = await Promise.all([
+  const [[firstName, needsYou, touchpoints, gifts, setup, todosDue, moved], givingSettled] = await Promise.all([
     Promise.allSettled([
       loadFirstName(admin, org.userId),
       loadNeedsYou(admin, orgId, { today, timeZone, meterEnabled: features.touchpoint_meter, userId: org.userId }),
@@ -105,6 +112,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
       loadRecentGifts(admin, orgId, { today }),
       loadSetupState(admin, orgId, org.userId),
       countTodosDue(admin, orgId, today, org.userId),
+      loadMovedState(admin, orgId),
     ]),
     features.giving_pacing ? Promise.allSettled([loadGivingPacing(admin, orgId)]) : Promise.resolve(null),
   ])
@@ -112,6 +120,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
   if (firstName.status === "rejected") console.error("[home-v2] firstName failed", firstName.reason)
   if (setup.status === "rejected") console.error("[home-v2] setup failed", setup.reason)
   if (todosDue.status === "rejected") console.error("[home-v2] todosDue failed", todosDue.reason)
+  if (moved.status === "rejected") console.error("[home-v2] moved failed", moved.reason)
 
   return {
     ok: true,
@@ -138,6 +147,7 @@ export async function getHomeV2(input: { timeZone?: string }): Promise<HomeV2Res
             }
           : null,
       todosDue: todosDue.status === "fulfilled" ? todosDue.value : 0,
+      moved: moved.status === "fulfilled" && shouldShowMoved(moved.value, now) ? { orgId } : null,
     },
   }
 }

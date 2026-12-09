@@ -1,14 +1,15 @@
 "use client"
 
+import Link from "next/link"
 import * as React from "react"
 
-import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
+import { BTN_SECONDARY, BTN_TEXT, LINK_FOCUS } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
 import { AudiencePeopleSheet } from "@/components/v2/mailings/audience-people-sheet"
 import { ExtraAddresses } from "@/components/v2/mailings/extra-addresses"
 import { INPUT, localIsoDate } from "@/components/v2/mailings/shared"
 import { countSentence, emptySentence, leftOutSentence, quickRange } from "@/lib/mailings/audience"
-import { capSentence, monthSentence } from "@/lib/mailings/caps"
+import { capSentence, monthSentence, trialAllowanceSentence, type MailingLimits } from "@/lib/mailings/caps"
 import type { Audience, AudienceGroup, AudienceKind, AudienceOptions, AudiencePreview } from "@/lib/mailings/types"
 
 export type AudienceState =
@@ -129,11 +130,12 @@ interface AudiencePickerProps {
   viewerId: string
   state: AudienceState
   sentThisMonth: number
+  limits: MailingLimits
   onRetry: () => void
 }
 
 /** Section 1: the radio list of groups, the count and what is left out, who they are, and added addresses. */
-export function AudiencePicker({ audience, onChange, options, viewerId, state, sentThisMonth, onRetry }: AudiencePickerProps) {
+export function AudiencePicker({ audience, onChange, options, viewerId, state, sentThisMonth, limits, onRetry }: AudiencePickerProps) {
   const [choice, setChoice] = React.useState<Choice>(() => choiceOf(audience.group))
   const [peopleOpen, setPeopleOpen] = React.useState(false)
   const name = React.useId()
@@ -279,7 +281,7 @@ export function AudiencePicker({ audience, onChange, options, viewerId, state, s
 
       <div aria-live="polite" className="flex flex-col gap-1" data-testid="audience-count">
         {choice.kind !== null && missing && <p className="m-0 text-ink-2">{missing}</p>}
-        <CountLines state={state} preview={preview} sentThisMonth={sentThisMonth} onRetry={onRetry} />
+        <CountLines state={state} preview={preview} sentThisMonth={sentThisMonth} limits={limits} onRetry={onRetry} />
       </div>
 
       <div className="flex flex-wrap items-start gap-2">
@@ -313,11 +315,13 @@ function CountLines({
   state,
   preview,
   sentThisMonth,
+  limits,
   onRetry,
 }: {
   state: AudienceState
   preview: AudiencePreview | null
   sentThisMonth: number
+  limits: MailingLimits
   onRetry: () => void
 }) {
   if (state.kind === "error") return <SectionError onRetry={onRetry} />
@@ -334,8 +338,10 @@ function CountLines({
     )
   }
   const left = leftOutSentence(preview.leftOut)
-  const cap = capSentence({ count: preview.count })
-  const month = monthSentence(sentThisMonth, preview.count)
+  const cap = capSentence({ count: preview.count, limits })
+  // Too many for one email says it all; the month is only worth a line when the group would fit.
+  const month = cap ? null : monthSentence(sentThisMonth, preview.count, limits)
+  const allowance = trialAllowanceSentence(sentThisMonth, limits)
   return (
     <>
       <p className={`m-0 text-lg font-semibold tabular-nums ${state.kind === "loading" ? "opacity-60" : ""}`}>
@@ -343,7 +349,17 @@ function CountLines({
       </p>
       {left && <p className="m-0 text-ink-2 tabular-nums">{left}</p>}
       {cap && <p className="m-0 text-red">{cap}</p>}
-      {month && <p className="m-0 text-red">{month}</p>}
+      {month && <p className="m-0 text-red tabular-nums">{month}</p>}
+      {allowance && !cap && !month && (
+        <p className="m-0 text-ink-2 tabular-nums" data-testid="mailing-trial-allowance">
+          {allowance}
+        </p>
+      )}
+      {limits.trial && (cap || month) && (
+        <Link prefetch={false} href="/settings?tab=billing" className={`${LINK_FOCUS} w-fit font-semibold text-indigo-text underline`}>
+          Choose a plan
+        </Link>
+      )}
     </>
   )
 }

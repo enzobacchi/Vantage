@@ -174,8 +174,8 @@ export async function getSessionContext(
     role: "owner",
     orgName: created.orgName,
     orgLogoUrl: null,
-    // The switches a new organisation starts with were written while it was made: read them, so
-    // the very first page already has the look it will keep.
+    // Read, not assumed: a new organisation starts with switches on (`startNewOrgFeatures`), and
+    // the request that makes it must already show what every later request will.
     features: await getOrgFeatures(created.orgId),
   };
 }

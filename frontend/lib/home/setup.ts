@@ -1,5 +1,6 @@
 export const CONNECTIONS_HREF = "/settings?tab=integrations"
-export const LOG_GIFT_HREF = "/dashboard/donations/entry"
+/** Giving, with the add-a-gift sheet open (the same address as ADD_GIFT_HREF in lib/giving/add-gift.ts; a unit test keeps them equal). */
+export const LOG_GIFT_HREF = "/dashboard?view=donations&add=1"
 
 export interface SetupProgress {
   hasPeople: boolean

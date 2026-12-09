@@ -13,7 +13,6 @@ import {
   Landmark,
   Link2,
   Mail,
-  Plus,
   Settings,
   Target,
   Users,
@@ -48,7 +47,7 @@ import { V2_MENU, v2ActiveItem, viewHref, type V2MenuItem } from "@/lib/app-shel
 
 /**
  * One icon per v2 menu item, by id. The phone bar and its More sheet read it too
- * (`components/v2/phone/`); the sidebar draws the sub-items (Tasks, Log a gift, Grants)
+ * (`components/v2/phone/`); the sidebar draws the sub-items (Tasks, Grants)
  * without their icon.
  */
 export const ICONS: Record<string, LucideIcon> = {
@@ -57,7 +56,6 @@ export const ICONS: Record<string, LucideIcon> = {
   tasks: CheckSquare,
   "major-gifts": Target,
   giving: Banknote,
-  "log-gift": Plus,
   grants: Landmark,
   campaigns: Flag,
   mailings: Mail,

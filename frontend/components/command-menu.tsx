@@ -47,6 +47,7 @@ import { useScoutIfMounted } from "@/components/v2/scout/scout-session"
 import { needsPanel, QUICK_ANSWER_MAX_CHARS, wordsOf, workingWords, type Part } from "@/lib/scout/parts"
 import { V2_WINDOW_TOP } from "@/components/v2/phone/window-fit"
 import { isQuestion } from "@/lib/capture/question"
+import { ADD_GIFT_HREF } from "@/lib/giving/add-gift"
 
 const CaptureWindow = dynamic(
   () => import("@/components/v2/capture/capture-window").then((m) => m.CaptureWindow),
@@ -447,9 +448,9 @@ export function CommandMenu() {
                 <Banknote className="mr-2 size-4" strokeWidth={1.75} />
                 Giving
               </CommandItem>
-              <CommandItem onSelect={push("/dashboard/donations/entry")}>
+              <CommandItem onSelect={push(ADD_GIFT_HREF)}>
                 <Plus className="mr-2 size-4" strokeWidth={1.75} />
-                Log a gift
+                Add a gift by hand
               </CommandItem>
               <CommandItem onSelect={push("/dashboard/campaigns")}>
                 <Flag className="mr-2 size-4" strokeWidth={1.75} />

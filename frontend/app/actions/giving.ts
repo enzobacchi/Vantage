@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
 
-import { bulkUpdateDonations, retryQBPush } from "@/app/actions/donations"
+import { bulkUpdateDonations, createDonation, createOrgDonationOption, retryQBPush } from "@/app/actions/donations"
 import { getSessionContext } from "@/lib/auth"
+import { isGiftDate, MAX_GIFT_AMOUNT, NOTE_MAX } from "@/lib/giving/add-gift"
 import { resolvePeriod } from "@/lib/giving/period"
 import { parseQuery, resolveQuery } from "@/lib/giving/query"
 import {
@@ -23,6 +24,7 @@ import {
 import {
   SETTABLE_METHODS,
   type GiftsPage,
+  type GivingOption,
   type GivingShell,
   type Section,
   type SettableMethod,
@@ -240,6 +242,128 @@ export async function changeGiftsV2(input: { ids: string[]; change: GiftChange }
     return { ok: true, changed, asked: ids.length }
   } catch (e) {
     console.error(`${LOG} change gifts failed`, e)
+    return { ok: false, reason: "error" }
+  }
+}
+
+// ── Add a gift by hand ──────────────────────────────────────────────────────
+
+const optionIdSchema = z.string().uuid().nullable()
+
+const addGiftSchema = z.object({
+  donorId: z.string().uuid(),
+  amount: z
+    .number()
+    .positive()
+    .max(MAX_GIFT_AMOUNT)
+    .refine((n) => Math.abs(Math.round(n * 100) - n * 100) < 1e-6, "cents"),
+  date: z.string().max(10),
+  method: z.enum(SETTABLE_METHODS),
+  fundId: optionIdSchema,
+  campaignId: optionIdSchema,
+  categoryId: optionIdSchema,
+  note: z.string().max(NOTE_MAX).nullable(),
+})
+
+export type AddGiftV2Result =
+  | { ok: true; id: string }
+  | { ok: false; reason: Refusal | "invalid" | "person_missing" | "option_missing" | "error" }
+
+/**
+ * Add one gift by hand. A thin checked wrapper over `createDonation`, which
+ * confirms the person is in the organisation, sends the gift to QuickBooks
+ * when write-back is on, recalculates the person's totals and sends the
+ * new-gift notices. `createDonation` turns a fund, campaign or category from
+ * elsewhere into "none"; that would save the gift without the label the
+ * person chose, so each one is confirmed here first and refused instead.
+ */
+export async function addGiftV2(input: {
+  donorId: string
+  amount: number
+  date: string
+  method: SettableMethod
+  fundId: string | null
+  campaignId: string | null
+  categoryId: string | null
+  note: string | null
+  timeZone?: string
+}): Promise<AddGiftV2Result> {
+  try {
+    const ctx = await v2Context()
+    if (!ctx.ok) return ctx
+    const { admin, orgId } = ctx
+    const parsed = addGiftSchema.safeParse(input)
+    if (!parsed.success) return { ok: false, reason: "invalid" }
+    const gift = parsed.data
+    const { today } = todayIn(input?.timeZone)
+    if (!isGiftDate(gift.date, today)) return { ok: false, reason: "invalid" }
+
+    const labels = [
+      ["fund", gift.fundId],
+      ["campaign", gift.campaignId],
+      ["category", gift.categoryId],
+    ] as const
+    for (const [type, id] of labels) {
+      if (id !== null && !(await findOption(admin, orgId, id, type))) return { ok: false, reason: "option_missing" }
+    }
+
+    try {
+      const id = await createDonation({
+        donor_id: gift.donorId,
+        amount: gift.amount,
+        date: gift.date,
+        payment_method: gift.method,
+        fund_id: gift.fundId,
+        campaign_id: gift.campaignId,
+        category_id: gift.categoryId,
+        memo: gift.note?.trim() || null,
+      })
+      return { ok: true, id }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : ""
+      if (message === "Donor not found") return { ok: false, reason: "person_missing" }
+      if (message === "Unauthorized") return { ok: false, reason: "unauthorized" }
+      console.error(`${LOG} add gift failed`, e)
+      return { ok: false, reason: "error" }
+    }
+  } catch (e) {
+    console.error(`${LOG} add gift failed`, e)
+    return { ok: false, reason: "error" }
+  }
+}
+
+const OPTION_NAME_MAX = 100
+const newOptionSchema = z.object({
+  type: z.enum(["fund", "campaign", "category"]),
+  name: z.string().trim().min(1).max(OPTION_NAME_MAX),
+})
+
+export type AddGivingOptionV2Result =
+  | { ok: true; option: GivingOption }
+  | { ok: false; reason: Refusal | "invalid" | "exists" | "error" }
+
+/** A new fund, campaign or category, made while adding a gift. Any team member may, as in Settings. */
+export async function addGivingOptionV2(input: {
+  type: "fund" | "campaign" | "category"
+  name: string
+}): Promise<AddGivingOptionV2Result> {
+  try {
+    const ctx = await v2Context()
+    if (!ctx.ok) return ctx
+    const parsed = newOptionSchema.safeParse(input)
+    if (!parsed.success) return { ok: false, reason: "invalid" }
+    try {
+      const row = await createOrgDonationOption(parsed.data.type, parsed.data.name)
+      return { ok: true, option: { id: row.id, name: row.name } }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : ""
+      if (message.startsWith("An option with this name already exists")) return { ok: false, reason: "exists" }
+      if (message === "Unauthorized") return { ok: false, reason: "unauthorized" }
+      console.error(`${LOG} add option failed`, e)
+      return { ok: false, reason: "error" }
+    }
+  } catch (e) {
+    console.error(`${LOG} add option failed`, e)
     return { ok: false, reason: "error" }
   }
 }

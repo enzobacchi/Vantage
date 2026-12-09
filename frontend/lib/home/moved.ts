@@ -60,7 +60,7 @@ export const MOVED_ITEMS: readonly MovedItem[] = [
   { id: "home", was: "Dashboard", now: "Home", hint: "Who needs you today, then your week.", target: { kind: "view", view: "dashboard" } },
   { id: "donors", was: "Donor CRM", now: "Donors", hint: "Tasks sits just under it in the menu.", phone: { hint: "Tasks is under More." }, target: { kind: "view", view: "donor-crm" } },
   { id: "map", was: "Donor Map", now: "Donors, then Map", hint: "Switch between List and Map at the top of Donors.", target: { kind: "view", view: "donor-map" } },
-  { id: "giving", was: "Donations", now: "Giving", hint: "Log a gift sits just under it in the menu.", phone: { hint: "Log a gift is under More." }, target: { kind: "view", view: "donations" } },
+  { id: "giving", was: "Donations", now: "Giving", hint: "Add a gift by hand is at the top of the page.", target: { kind: "view", view: "donations" } },
   { id: "major-gifts", was: "Pipeline", now: "Major gifts", hint: "Who is ready to ask, and the asks in motion.", phone: { now: "More, then Major gifts" }, target: { kind: "href", href: "/dashboard/pipeline" } },
   { id: "reports", was: "Saved Reports", now: "Reports", hint: "Every report you saved is there.", phone: { now: "More, then Reports" }, target: { kind: "view", view: "saved-reports" } },
   { id: "connections", was: "Integrations", now: "Connections", hint: "QuickBooks, Gmail and spreadsheets.", phone: { now: "More, then Connections" }, target: { kind: "href", href: "/settings?tab=integrations" } },

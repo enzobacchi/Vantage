@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
 import { toast } from "sonner"
 
 import { getGiftsPageV2, retryGiftQuickBooksV2 } from "@/app/actions/giving"
@@ -29,7 +28,6 @@ import type { GiftRow, GiftSort, GiftsPage, GiftsQuery, GivingShell, ShortcutKey
 const PAGE_SIZE = 50
 const STALE_AFTER_MS = 60_000
 const EMPTY_TICKS: ReadonlySet<string> = new Set()
-const ENTRY_HREF = "/dashboard/donations/entry"
 
 export interface AllGiftsProps {
   shell: GivingShell
@@ -38,13 +36,19 @@ export interface AllGiftsProps {
   onChange: (next: { query: GiftsQuery; page: number }) => void
   /** Ask the parent to reload the shell quietly (after a QuickBooks retry, or when an option turned out to be gone). */
   onShellStale: () => void
+  /** Opens the add-a-gift sheet. */
+  onAdd: () => void
+  /** Changes when a gift was added by hand: the list is read again. */
+  reloadKey: number
+  /** True while the add-a-gift sheet is open: it takes the place of a gift's details. */
+  adding: boolean
   /** A gift was changed here: other tabs' numbers are out of date. */
   onGiftsChanged: () => void
   active: boolean
 }
 
 /** The All gifts tab: find a gift, fix it, mark it thanked, see whether it reached QuickBooks. */
-export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsChanged, active }: AllGiftsProps) {
+export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsChanged, onAdd, reloadKey, adding, active }: AllGiftsProps) {
   const timeZone = React.useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone, [])
 
   const [result, setResult] = React.useState<GiftsPage | null>(null)
@@ -135,6 +139,18 @@ export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsCh
   const reloadQuietly = React.useCallback(() => {
     void fetchPage(latest.current.query, latest.current.page, true)
   }, [fetchPage])
+
+  // The two sheets share one place on screen: opening or closing the add sheet puts the details away.
+  React.useEffect(() => {
+    if (adding) void Promise.resolve().then(() => setSelected(null))
+  }, [adding])
+
+  const seenReloadKey = React.useRef(reloadKey)
+  React.useEffect(() => {
+    if (seenReloadKey.current === reloadKey) return
+    seenReloadKey.current = reloadKey
+    reloadQuietly()
+  }, [reloadKey, reloadQuietly])
 
   const afterWrite = React.useCallback(() => {
     setTicked(EMPTY_TICKS)
@@ -278,9 +294,9 @@ export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsCh
       <div data-testid="gifts-empty" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
         <p className="m-0 text-lg font-semibold">No gifts yet.</p>
         <p className="m-0 max-w-[48ch] text-ink-2">Connect QuickBooks and they arrive on their own, or add one by hand.</p>
-        <Link prefetch={false} href={ENTRY_HREF} className={BTN_SECONDARY}>
+        <button type="button" data-testid="gifts-empty-add" onClick={onAdd} className={BTN_SECONDARY}>
           Add a gift by hand
-        </Link>
+        </button>
       </div>
     )
   } else if (result.total === 0) {
@@ -377,7 +393,7 @@ export function AllGifts({ shell, query, page, onChange, onShellStale, onGiftsCh
       </section>
 
       <GiftPanel
-        gift={selected}
+        gift={adding ? null : selected}
         timeZone={timeZone}
         retrying={selected !== null && retrying === selected.id}
         windowOpen={dialog?.from === "panel"}

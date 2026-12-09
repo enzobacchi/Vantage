@@ -14,6 +14,8 @@ import {
   type OrgDonationOptionRow,
 } from "@/app/actions/donations"
 import type { PaymentMethod } from "@/types/database"
+import { useAppShell } from "@/components/app-shell"
+import { ADD_GIFT_HREF } from "@/lib/giving/add-gift"
 import { VoiceEntryPanel } from "@/components/donations/voice-entry-panel"
 import { transcribeEnabled } from "@/lib/features"
 import { Button } from "@/components/ui/button"
@@ -71,7 +73,21 @@ function todayISO(): string {
   return new Date().toISOString().slice(0, 10)
 }
 
+/**
+ * The v1 entry page. In Experience v2 a gift is added from a sheet on Giving, so a v2
+ * organisation arriving here (an old bookmark) is sent on to it.
+ */
 export default function DonationEntryPage() {
+  const { ui } = useAppShell()
+  const router = useRouter()
+  React.useEffect(() => {
+    if (ui === "v2") router.replace(ADD_GIFT_HREF)
+  }, [ui, router])
+  if (ui === "v2") return null
+  return <DonationEntryV1 />
+}
+
+function DonationEntryV1() {
   const router = useRouter()
   const donorInputRef = React.useRef<HTMLInputElement>(null)
   const amountInputRef = React.useRef<HTMLInputElement>(null)

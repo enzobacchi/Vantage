@@ -31,6 +31,7 @@ import { admin, assertLocalStack, ensureReviewDir, reviewShot, sampleOrgId, setF
 const PREFIX = "Zz7"
 const LIST_URL = "/dashboard?view=donations"
 const ENTRY_HREF = "/dashboard/donations/entry"
+const ADD_URL = "/dashboard?view=donations&add=1"
 const WIDTHS = [375, 768, 1024, 1440]
 const PAGE_SIZE = 50
 
@@ -45,6 +46,14 @@ const FUND = `${PREFIX} Building`
 const CAMPAIGN = `${PREFIX} Spring`
 const CATEGORY = `${PREFIX} In kind`
 const OPTION_NAMES = [FUND, CAMPAIGN, CATEGORY]
+
+// Made through the add-a-gift sheet, not by the set-up; removed with the rest.
+const NEW_PERSON_FIRST = `${PREFIX} Nora`
+const NEW_PERSON_LAST = "Byhand"
+const NEW_PERSON = `${NEW_PERSON_FIRST} ${NEW_PERSON_LAST}`
+const NEW_FUND = `${PREFIX} Roof`
+const HAND_NOTE = `${PREFIX} by hand`
+const HAND_AMOUNTS = { first: 7322.19, second: 7323.5, third: 7324 }
 
 const OTHER_ORG = `${PREFIX} Other Organisation`
 const OTHER_DONOR = `${PREFIX} Olive Elsewhere`
@@ -176,7 +185,7 @@ async function cleanup() {
     .from("donors")
     .select("id")
     .eq("org_id", orgId)
-    .in("display_name", DONOR_NAMES)
+    .in("display_name", [...DONOR_NAMES, NEW_PERSON])
   if (mineError) throw new Error(`donors: ${mineError.message}`)
   const ids = ((mine ?? []) as Array<{ id: string }>).map((d) => d.id)
   if (ids.length > 0) {
@@ -185,7 +194,7 @@ async function cleanup() {
     const donors = await admin.from("donors").delete().in("id", ids)
     if (donors.error) throw new Error(`donors: ${donors.error.message}`)
   }
-  const { error } = await admin.from("org_donation_options").delete().eq("org_id", orgId).in("name", OPTION_NAMES)
+  const { error } = await admin.from("org_donation_options").delete().eq("org_id", orgId).in("name", [...OPTION_NAMES, NEW_FUND])
   if (error) throw new Error(`org_donation_options: ${error.message}`)
 }
 
@@ -441,9 +450,8 @@ test("the v2 Giving screen: heading, tabs, hand-entry link, no sideways scroll a
   await expect(page.locator("h1:visible")).toHaveCount(1)
   await expect(tab(page, "All gifts")).toHaveAttribute("aria-selected", "true")
   await expect(tab(page, "Trends")).toHaveAttribute("aria-selected", "false")
-  const entry = page.getByRole("link", { name: "Add a gift by hand" })
-  await expect(entry).toBeVisible()
-  await expect(entry).toHaveAttribute("href", ENTRY_HREF)
+  await expect(page.getByRole("button", { name: "Add a gift by hand" })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Add a gift by hand" })).toHaveCount(0)
   // No filled indigo button on this screen.
   await expect(giving(page).locator("button.bg-indigo, a.bg-indigo")).toHaveCount(0)
 
@@ -876,6 +884,9 @@ test("from the details panel: Mark thanked takes typing, Undo works with the pan
 
   await openGifts(page)
   await narrow(page, "marlowe")
+  // Wait for the search to land: a search arriving after the row is opened puts the panel away.
+  await expect(rows(page).getByTestId("row-name").filter({ hasNotText: "Marlowe" })).toHaveCount(0)
+  await expect(rows(page).first()).toBeVisible()
   const row = rows(page).filter({ has: page.getByRole("checkbox", { name: `Select ${headingOf("aliceToThank")}`, exact: true }) })
   await row.getByTestId("row-name").click()
   const p = panel(page)
@@ -1150,6 +1161,150 @@ test("the tabs: the chosen tab is a filled pill with no line under it", async ({
   expect(listBorder).toBe("0px")
 })
 
+/* ───────── 11b. Add a gift by hand ───────── */
+
+const sheet = (page: Page) => page.getByTestId("add-gift-sheet")
+
+async function handGifts(): Promise<Array<Record<string, unknown>>> {
+  const { data, error } = await admin
+    .from("donations")
+    .select("amount, date, payment_method, fund_id, campaign_id, category_id, memo, source, donor_id")
+    .eq("org_id", orgId)
+    .in("amount", Object.values(HAND_AMOUNTS))
+    .order("amount", { ascending: true })
+  if (error) throw new Error(`donations: ${error.message}`)
+  return (data ?? []) as Array<Record<string, unknown>>
+}
+
+test("Add a gift by hand: what is missing is said, a gift is saved with its labels, and the list shows it", async ({ page }) => {
+  await openGifts(page)
+  await page.getByTestId("add-gift-by-hand").click()
+  await expect(sheet(page)).toBeVisible()
+  await expect(sheet(page).getByRole("heading", { name: "Add a gift by hand" })).toBeVisible()
+  // Today in this machine's time zone, never UTC's.
+  await expect(page.getByTestId("add-gift-date")).toHaveValue(TODAY)
+  await expect(page.getByTestId("add-gift-search")).toBeFocused()
+
+  // Nothing filled in: each problem is named and the first field takes the cursor.
+  await page.getByTestId("add-gift-save").click()
+  await expect(sheet(page).getByText("Choose who gave it.")).toBeVisible()
+  await expect(sheet(page).getByText("Enter an amount above zero, like 50 or 1,250.00.")).toBeVisible()
+  await expect(page.getByTestId("add-gift-search")).toBeFocused()
+  expect(await handGifts()).toHaveLength(0)
+
+  // The page behind stays where it is: a click outside does not close the sheet.
+  await page.getByRole("heading", { name: "Giving", level: 1 }).click({ force: true })
+  await expect(sheet(page)).toBeVisible()
+
+  await page.getByTestId("add-gift-search").fill("Zz7 Alice")
+  await page.getByTestId("add-gift-match").filter({ hasText: ALICE }).click()
+  await expect(page.getByTestId("add-gift-person")).toHaveText(ALICE)
+  await expect(page.getByTestId("add-gift-amount")).toBeFocused()
+  await page.getByTestId("add-gift-amount").fill("$7,322.19")
+
+  await page.getByTestId("add-gift-method").click()
+  await page.getByRole("option", { name: "Cash", exact: true }).click()
+  await page.getByTestId("add-gift-fund").click()
+  await page.getByRole("option", { name: FUND, exact: true }).click()
+  await page.getByTestId("add-gift-campaign").click()
+  await page.getByRole("option", { name: CAMPAIGN, exact: true }).click()
+  await page.getByTestId("add-gift-note").fill(HAND_NOTE)
+  await reviewShot(page, "giving-add-gift-filled-light-1440")
+
+  await page.getByTestId("add-gift-save").click()
+  await expect(page.getByText(`Added $7,322.19 from ${ALICE}`)).toBeVisible()
+  await expect(sheet(page)).toHaveCount(0)
+
+  const saved = await handGifts()
+  expect(saved).toHaveLength(1)
+  expect(saved[0]).toMatchObject({
+    amount: HAND_AMOUNTS.first,
+    date: TODAY,
+    payment_method: "cash",
+    fund_id: optionIds.fund,
+    campaign_id: optionIds.campaign,
+    category_id: null,
+    memo: HAND_NOTE,
+    source: "manual",
+    donor_id: donorIds.get(ALICE),
+  })
+
+  // The list behind was read again without a reload.
+  await narrow(page, "7322.19")
+  await expect(rows(page)).toHaveCount(1)
+  await expect(rows(page).first()).toContainText(ALICE)
+})
+
+test("Add a gift by hand: a new person and a new fund are made in place, and Save and add another keeps going", async ({ page }) => {
+  await openGiving(page, 1440, ADD_URL)
+  // Asked for in the address: the sheet opens once and the word is taken out.
+  await expect(sheet(page)).toBeVisible()
+  await expect(page).toHaveURL(/view=donations$/)
+
+  await page.getByTestId("add-gift-new-person").click()
+  const person = page.getByTestId("add-person-dialog")
+  await expect(person).toBeVisible()
+  await person.locator("#add-person-first-name").fill(NEW_PERSON_FIRST)
+  await person.locator("#add-person-last-name").fill(NEW_PERSON_LAST)
+  await page.getByTestId("add-person-submit").click()
+  await expect(person).toHaveCount(0)
+  // Saving the person saved no gift and left the sheet open.
+  await expect(sheet(page)).toBeVisible()
+  await expect(page.getByTestId("add-gift-person")).toHaveText(NEW_PERSON)
+  expect(await handGifts()).toHaveLength(1)
+
+  await page.getByTestId("add-gift-amount").fill("7323.50")
+  await page.getByTestId("add-gift-fund").click()
+  await page.getByTestId("add-gift-fund-new").click()
+  // Escape in the name box cancels the naming only: the sheet and what was typed stay.
+  await page.getByTestId("add-gift-fund-name").fill("Zz7 Never")
+  await page.getByTestId("add-gift-fund-name").press("Escape")
+  await expect(page.getByTestId("add-gift-fund-name")).toHaveCount(0)
+  await expect(sheet(page)).toBeVisible()
+  await expect(page.getByTestId("add-gift-amount")).toHaveValue("7323.50")
+  await page.getByTestId("add-gift-fund").click()
+  await page.getByTestId("add-gift-fund-new").click()
+  await page.getByTestId("add-gift-fund-name").fill(NEW_FUND)
+  // A name typed but not added is not silently left off the gift.
+  await page.getByTestId("add-gift-save-another").click()
+  await expect(page.getByTestId("add-gift-error")).toContainText(`Press Add to keep "${NEW_FUND}"`)
+  expect(await handGifts()).toHaveLength(1)
+  await page.getByTestId("add-gift-fund-add").click()
+  await expect(page.getByTestId("add-gift-fund")).toHaveText(NEW_FUND)
+  await page.getByTestId("add-gift-note").fill(HAND_NOTE)
+
+  await page.getByTestId("add-gift-save-another").click()
+  await expect(page.getByText(`Added $7,323.50 from ${NEW_PERSON}`)).toBeVisible()
+  await expect(sheet(page)).toBeVisible()
+  await expect(page.getByTestId("add-gift-count")).toHaveText("1 gift added so far.")
+  // Ready for the next one: the person, amount and note are cleared; the fund stays.
+  await expect(page.getByTestId("add-gift-search")).toBeFocused()
+  await expect(page.getByTestId("add-gift-amount")).toHaveValue("")
+  await expect(page.getByTestId("add-gift-note")).toHaveValue("")
+  await expect(page.getByTestId("add-gift-fund")).toHaveText(NEW_FUND)
+
+  await page.getByTestId("add-gift-search").fill("Zz7 Bob")
+  await page.getByTestId("add-gift-match").filter({ hasText: BOB }).click()
+  await page.getByTestId("add-gift-note").fill(HAND_NOTE)
+  await page.getByTestId("add-gift-amount").fill("7324")
+  // Enter in a one-line field saves and closes (in the note it is a new line).
+  await page.getByTestId("add-gift-amount").press("Enter")
+  await expect(page.getByText(`Added $7,324 from ${BOB}`)).toBeVisible()
+  await expect(sheet(page)).toHaveCount(0)
+
+  const saved = await handGifts()
+  expect(saved.map((g) => g.amount)).toEqual([HAND_AMOUNTS.first, HAND_AMOUNTS.second, HAND_AMOUNTS.third])
+  const { data: fund } = await admin.from("org_donation_options").select("id, type").eq("org_id", orgId).eq("name", NEW_FUND).single()
+  expect(fund).toMatchObject({ type: "fund" })
+  expect(saved[1].fund_id).toBe((fund as { id: string }).id)
+  expect(saved[2]).toMatchObject({ fund_id: (fund as { id: string }).id, donor_id: donorIds.get(BOB), payment_method: "check" })
+
+  // The old page's address brings a v2 organisation here, with the sheet open.
+  await page.goto(ENTRY_HREF)
+  await expect(sheet(page)).toBeVisible()
+  await expect(page).toHaveURL(/view=donations$/)
+})
+
 test("with experience_v2 switched off the old donations list is back", async ({ page }) => {
   await withFeatureOff(async () => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -1200,6 +1355,24 @@ for (const scheme of ["light", "dark"] as const) {
         await reviewShot(page, `giving-trends-${scheme}-${width}`, true)
         // The next width starts on All gifts again.
         await tab(page, "All gifts").click()
+      }
+      // The add-a-gift sheet: 440px beside the list, and the full width of a phone.
+      for (const width of [1440, 375]) {
+        await openGiving(page, width, ADD_URL)
+        await expect(sheet(page)).toBeVisible()
+        const wide = width === 375 ? 375 : 440
+        // Wait for the sheet to finish sliding in and the list behind it to arrive.
+        await expect.poll(async () => (await sheet(page).boundingBox())?.x).toBe(width - wide)
+        expect((await sheet(page).boundingBox())?.width).toBe(wide)
+        await page.waitForLoadState("networkidle")
+        // Both save buttons sit wholly inside the sheet, phone included.
+        for (const id of ["add-gift-save-another", "add-gift-save"]) {
+          const b = await page.getByTestId(id).boundingBox()
+          expect(b && b.x >= width - wide && b.x + b.width <= width).toBe(true)
+        }
+        await reviewShot(page, `giving-add-gift-${scheme}-${width}`)
+        await page.keyboard.press("Escape")
+        await expect(sheet(page)).toHaveCount(0)
       }
     })
   })

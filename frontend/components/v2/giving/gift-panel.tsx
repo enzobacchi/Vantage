@@ -51,7 +51,7 @@ function Value({ muted, children }: { muted?: boolean; children: React.ReactNode
  * Not modal: the page behind stays usable, so a toast's Undo can be pressed while the panel is
  * open, and clicking a toast does not close the panel. A window opened from the panel is modal.
  */
-function PanelSheet({ open, onOpenChange, testId, contentProps, children }: {
+export function PanelSheet({ open, onOpenChange, testId, contentProps, children }: {
   open: boolean
   testId: string
   onOpenChange: (open: boolean) => void
@@ -78,7 +78,7 @@ function PanelSheet({ open, onOpenChange, testId, contentProps, children }: {
 }
 
 /** True for a click or focus inside a Sonner toast (its Undo, its close button). */
-function inToast(target: EventTarget | null): boolean {
+export function inToast(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-sonner-toaster]") !== null
 }
 

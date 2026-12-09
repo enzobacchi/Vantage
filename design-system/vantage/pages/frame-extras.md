@@ -26,9 +26,13 @@ Subject `[Vantage Feedback] Bug — SALT Outreach`. Body: the kind, From (name a
 
 ## 3. Icon
 
-An indigo `#312E81` tile with a white `#FFFFFF` V and the marigold `#F5A20B` dot; the V and dot are the numbers in `components/v2/vantage-mark.tsx` (viewBox 32, path `M6 10 16 26 26 10`, stroke 4.2 round, dot at 16,8 radius 3.4), drawn at 72% of the tile and centred. Tile corner radius 22% (the browser tab and Apple round it further themselves). The maskable icon is a full square with the mark at 56%, inside the centre 80% circle. One picture for light and dark: white on indigo reads on either browser bar. Literal hex is used because an icon file is outside the app's CSS.
+Changed 2026-12-09 (owner's decision): no indigo tile. The icon is the bare mark, an indigo `#312E81` V and the marigold `#F5A20B` dot with nothing behind it. It is the same mark as on Stripe's pages and the website header. The V and dot are the numbers in `components/v2/vantage-mark.tsx` (viewBox 32, path `M6 10 16 26 26 10`, stroke 4.2 round, dot at 16,8 radius 3.4), centred.
 
-Files: `icon.svg`, `favicon.ico` (16, 32, 48), `icon-32.png`, `apple-icon.png` (180), `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`. Manifest `theme_color` `#312E81`. `vantage-icon.png` stays: v1 screens draw it.
+- **Browser tab** (`icon.svg`, `favicon.ico` 16/32/48, `icon-32.png`): the bare mark on a transparent background, with the 32 box drawn at 120% so the V spans about 91% of the icon. In a dark browser the SVG turns the V to the dark-mode indigo `#A5A3F7` (`prefers-color-scheme` inside the file); the dot stays marigold. The PNG and ICO fallbacks cannot follow the theme and keep `#312E81`.
+- **Installed app** (`icon-192.png`, `icon-512.png`): the mark at 80% on a white rounded tile (22% radius), so it reads on any Dock or wallpaper.
+- **Home screens that round the icon themselves** (`apple-icon.png` 180, `icon-maskable-512.png`): a full white square, the mark at 80% for Apple and at 56% for maskable (inside the centre 80% circle).
+
+The drawing lives in `lib/frame-extras/icon.ts` and the files are made by `scripts/make-icons.ts`. Literal hex is used because an icon file is outside the app's CSS. Manifest `theme_color` `#312E81`. `vantage-icon.png` stays: v1 screens draw it.
 
 ## 4. "Points per touchpoint" window
 

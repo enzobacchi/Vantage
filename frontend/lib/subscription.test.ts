@@ -8,6 +8,8 @@ import {
   donorLimitLabel,
   getOrgSubscription,
   getStripePriceId,
+  getUsage,
+  isLimitExceeded,
   initialBillingInterval,
   parseBillingInterval,
   parseTrialTier,
@@ -24,11 +26,30 @@ const db = vi.hoisted(() => ({
   writeError: null as { message: string } | null,
   filters: [] as [string, unknown][],
   cookies: new Map<string, string>(),
+  usageResult: { data: null, error: null } as { data: { count: number } | null; error: { message: string } | null },
+  donorCountResult: { count: 0, error: null } as { count: number | null; error: { message: string } | null },
 }))
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
+      if (table === "subscription_usage") {
+        const chain = {
+          select: () => chain,
+          eq: () => chain,
+          gte: () => chain,
+          order: () => chain,
+          limit: () => chain,
+          maybeSingle: async () => db.usageResult,
+          single: async () => {
+            throw new Error("use maybeSingle: single() treats a missing row as an error")
+          },
+        }
+        return chain
+      }
+      if (table === "donors") {
+        return { select: () => ({ eq: async () => db.donorCountResult }) }
+      }
       if (table !== "subscriptions") throw new Error(`unexpected table ${table}`)
       return {
         select: () => ({
@@ -275,5 +296,51 @@ describe("getOrgSubscription", () => {
   it("throws when the row cannot be read back after writing", async () => {
     db.readResults = [{ data: null, error: null }, { data: null, error: { message: "timeout" } }]
     await expect(getOrgSubscription("org-new")).rejects.toThrow(/timeout/)
+  })
+})
+
+describe("limit checks when a read fails", () => {
+  const trialRow = {
+    plan_id: "trial",
+    trial_tier: null,
+    status: "trialing",
+    trial_ends_at: "2026-12-22T00:00:00.000Z",
+    current_period_end: null,
+    cancel_at_period_end: false,
+  }
+
+  beforeEach(() => {
+    db.readResults = [{ data: trialRow, error: null }]
+    db.writes = []
+    db.writeError = null
+    db.filters = []
+    db.usageResult = { data: null, error: null }
+    db.donorCountResult = { count: 0, error: null }
+  })
+
+  it("counts no usage row as nothing used", async () => {
+    await expect(isLimitExceeded("org-1", "chat_messages")).resolves.toBe(false)
+  })
+
+  it("blocks once this month's usage reaches the cap", async () => {
+    db.usageResult = { data: { count: 300 }, error: null }
+    await expect(isLimitExceeded("org-1", "chat_messages")).resolves.toBe(true)
+  })
+
+  it("throws on a failed usage read instead of reading it as zero", async () => {
+    db.usageResult = { data: null, error: { message: "statement timeout" } }
+    await expect(isLimitExceeded("org-1", "ai_insights")).rejects.toThrow(/statement timeout/)
+    db.readResults = [{ data: trialRow, error: null }]
+    await expect(getUsage("org-1", "chat_messages")).rejects.toThrow(/statement timeout/)
+  })
+
+  it("throws on a failed donor count instead of reading it as zero", async () => {
+    db.donorCountResult = { count: null, error: { message: "connection reset" } }
+    await expect(isLimitExceeded("org-1", "donors")).rejects.toThrow(/connection reset/)
+  })
+
+  it("blocks adding donors at the plan's cap", async () => {
+    db.donorCountResult = { count: 1_000, error: null }
+    await expect(isLimitExceeded("org-1", "donors")).resolves.toBe(true)
   })
 })

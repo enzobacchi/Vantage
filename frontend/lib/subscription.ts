@@ -364,10 +364,12 @@ export async function isLimitExceeded(
       // keep the sync route inside the Vercel 60s function limit. Orgs above
       // this talk to sales (Enterprise).
       const cap = effectiveDonorCap(plan.maxDonors)
-      const { count } = await admin
+      const { count, error } = await admin
         .from("donors")
         .select("id", { count: "exact", head: true })
         .eq("org_id", orgId)
+      // A failed count must not read as zero donors (that would let any add through).
+      if (error) throw new Error(`Could not count donors: ${error.message}`)
       return (count ?? 0) >= cap
     }
     case "ai_insights": {
@@ -385,18 +387,25 @@ export async function isLimitExceeded(
   }
 }
 
+/**
+ * This month's count for a metric. No row means nothing used yet; a failed read
+ * throws rather than reading as zero, so a database hiccup cannot lift a cap.
+ */
 async function readMonthlyUsage(orgId: string, metric: MeteredMetric): Promise<number> {
   const { createAdminClient } = await import("@/lib/supabase/admin")
   const admin = createAdminClient()
   const now = new Date()
   const periodStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
-  const { data: usage } = await admin
+  const { data: usage, error } = await admin
     .from("subscription_usage")
     .select("count")
     .eq("org_id", orgId)
     .eq("metric", metric)
     .gte("period_start", periodStart)
-    .single()
+    .order("period_start", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  if (error) throw new Error(`Could not read ${metric} usage: ${error.message}`)
   return usage?.count ?? 0
 }
 

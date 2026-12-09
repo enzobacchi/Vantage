@@ -4,6 +4,7 @@ import { deflateSync } from "node:zlib"
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type Route } from "@playwright/test"
 
 import { countSentence, leftOutSentence } from "@/lib/mailings/audience"
+import { capSentence, monthSentence, monthStartUtc, TRIAL_LIMITS, trialAllowanceSentence } from "@/lib/mailings/caps"
 import { mailingDate, people } from "@/lib/mailings/format"
 import { normaliseEmail } from "@/lib/mailings/links"
 import type { LeftOut } from "@/lib/mailings/types"
@@ -260,6 +261,8 @@ const createdMailings = new Set<string>()
 const imagesBefore = new Set<string>()
 let slug = ""
 let mail1Id = ""
+/** The sample organisation's plan row while the free-trial test has changed it; put back after. */
+let savedSubscription: Record<string, unknown> | null = null
 
 const idOf = (key: string): string => {
   const id = donorIds[key]
@@ -523,6 +526,16 @@ async function cleanup(): Promise<void> {
   }
 }
 
+const SUBSCRIPTION_COLUMNS = "plan_id, trial_tier, status, trial_ends_at"
+
+/** Puts the sample organisation's plan back as it was before the free-trial test. */
+async function restoreSubscription(): Promise<void> {
+  if (!savedSubscription) return
+  const { error } = await admin.from("subscriptions").update(savedSubscription).eq("org_id", orgId)
+  dbError("subscriptions", error)
+  savedSubscription = null
+}
+
 async function restoreSender(): Promise<void> {
   if (!savedSender) return
   const { error } = await admin.from("mailing_sender_settings").upsert(savedSender, { onConflict: "org_id" })
@@ -708,8 +721,12 @@ test.describe("Mailings v2", () => {
       await cleanup()
       await restoreSender()
     } finally {
-      // Every other suite starts from v1.
-      await setFeature(orgId, "experience_v2", false)
+      try {
+        await restoreSubscription()
+      } finally {
+        // Every other suite starts from v1.
+        await setFeature(orgId, "experience_v2", false)
+      }
     }
   })
 
@@ -1642,6 +1659,164 @@ test.describe("Mailings v2", () => {
       await ctx.dispose()
       await deleteOptOut(other.id, mariaKey)
     }
+  })
+
+  /* ───────── 17b. The free trial's allowance ───────── */
+
+  /** The count and its sentences in the middle of the window, for the picture. */
+  async function showCount(page: Page) {
+    await audienceRegion(page).evaluate((el) => el.scrollIntoView({ block: "center" }))
+  }
+
+  test("on the free trial a group email goes to 50 people at most and 100 a month, and the words say what is left", async ({ page }) => {
+    test.setTimeout(180_000)
+    // The plan as the app reads it (`getOrgSubscription`): only "trial" is held to the allowance.
+    const before = await admin.from("subscriptions").select(SUBSCRIPTION_COLUMNS).eq("org_id", orgId).single()
+    dbError("subscriptions", before.error)
+    const prior = before.data as Record<string, unknown>
+    expect(prior.plan_id).not.toBe("trial") // the suite above sent 250 at once on a paid plan
+    savedSubscription = prior
+    // Sending details, so that only the allowance can stop a send (this test can also run on its own).
+    const sender = await admin.from("mailing_sender_settings").select("slug").eq("org_id", orgId).maybeSingle()
+    dbError("mailing_sender_settings", sender.error)
+    if (!sender.data) {
+      const made = await admin.from("mailing_sender_settings").insert({
+        org_id: orgId,
+        sender_name: SENDER_NAME,
+        postal_address: SENDER_ADDRESS,
+        slug: "zz11-sender-name-trial",
+      })
+      dbError("mailing_sender_settings", made.error)
+    }
+    try {
+      const trialEnds = new Date(Date.now() + 10 * 86_400_000).toISOString()
+      const set = await admin
+        .from("subscriptions")
+        .update({ plan_id: "trial", trial_tier: null, status: "trialing", trial_ends_at: trialEnds })
+        .eq("org_id", orgId)
+      dbError("subscriptions", set.error)
+
+      // Over the per-email limit: 250 people.
+      const bulk = await insertDraft({ subject: `${PREFIX} Trial bulk`, tagId: tagIds.bulk, createdBy: ownerId })
+      await openDraft(page, bulk)
+      await expectCount(page, { count: BULK_COUNT, leftOut: ZERO_LEFT_OUT })
+      const tooMany = capSentence({ count: BULK_COUNT, limits: TRIAL_LIMITS }) ?? ""
+      expect(tooMany).toContain("Choose a plan to lift the limit.")
+      await expect(audienceRegion(page).getByText(tooMany, { exact: true })).toBeVisible()
+      await expect(page.getByTestId("send-problems").getByText(tooMany, { exact: true })).toBeVisible()
+      await expect(page.getByTestId("send-button")).toBeDisabled()
+      await expect(audienceRegion(page)).not.toContainText("group emails left this month")
+      const choose = audienceRegion(page).getByRole("link", { name: "Choose a plan" })
+      await expect(choose).toHaveAttribute("href", "/settings?tab=billing")
+      await showCount(page)
+      await reviewShot(page, "mailings-trial-per-email-1440-light")
+
+      // Under the per-email limit: the board. Fill the month to 97 with sent rows of a stand-in email.
+      const board = expectedAudience(BOARD)
+      const used = Number((await admin.rpc("mailing_org_volume", { p_org_id: orgId, p_since: monthStartUtc(new Date()) })).data) || 0
+      const filler = Math.max(0, 97 - used)
+      if (filler > 0) {
+        const now = new Date().toISOString()
+        const made = await admin
+          .from("mailings")
+          .insert({
+            org_id: orgId,
+            status: "sent",
+            subject: `${PREFIX} Trial month filler`,
+            look: "branded",
+            from_style: "org",
+            blocks: [{ id: randomUUID(), type: "text", text: `${PREFIX} Filler.` }],
+            audience: { group: null, excludedDonorIds: [], extraEmails: [] },
+            audience_label: "Filler",
+            left_out: ZERO_LEFT_OUT,
+            from_name: SENDER_NAME,
+            from_email: `${slug || "zz11"}@${MAIL_DOMAIN}`,
+            reply_to: ownerEmail,
+            org_snapshot: { name: SENDER_NAME, logoUrl: null, postalAddress: SENDER_ADDRESS },
+            recipient_count: filler,
+            queued_at: now,
+            finished_at: now,
+          })
+          .select("id")
+          .single()
+        if (made.error || !made.data) throw new Error(`mailings: ${made.error?.message}`)
+        const fillerId = (made.data as { id: string }).id
+        createdMailings.add(fillerId)
+        const rows = Array.from({ length: filler }, (_, i) => ({
+          mailing_id: fillerId,
+          org_id: orgId,
+          email: `zz11.filler.${i}@example.test`,
+          email_key: `zz11.filler.${i}@example.test`,
+          status: "sent",
+          sent_at: now,
+          provider_message_id: `captured:${PREFIX}-filler-${i}`,
+          unsubscribe_token: randomBytes(32).toString("base64url"),
+        }))
+        const inserted = await admin.from("mailing_recipients").insert(rows)
+        dbError("mailing_recipients", inserted.error)
+      }
+      const usedNow = used + filler
+      const month = monthSentence(usedNow, board.count, TRIAL_LIMITS)
+      if (!month) throw new Error(`expected the board (${board.count}) not to fit in ${100 - usedNow}`)
+      const small = await insertDraft({ subject: `${PREFIX} Trial board`, tagId: tagIds.board, createdBy: ownerId })
+      await openDraft(page, small)
+      await expectCount(page, board)
+      await expect(audienceRegion(page).getByText(month, { exact: true })).toBeVisible()
+      await expect(page.getByTestId("send-button")).toBeDisabled()
+      await expect(audienceRegion(page).getByRole("link", { name: "Choose a plan" })).toBeVisible()
+      await showCount(page)
+      await reviewShot(page, "mailings-trial-month-1440-light")
+
+      // The same in dark.
+      await page.addInitScript(() => {
+        try {
+          window.localStorage.setItem("theme", "dark")
+        } catch {}
+      })
+      await page.emulateMedia({ colorScheme: "dark" })
+      await openDraft(page, small)
+      await expect(audienceRegion(page).getByText(month, { exact: true })).toBeVisible()
+      await showCount(page)
+      await reviewShot(page, "mailings-trial-month-1440-dark")
+      await openDraft(page, bulk)
+      await expect(audienceRegion(page).getByText(tooMany, { exact: true })).toBeVisible()
+      await showCount(page)
+      await reviewShot(page, "mailings-trial-per-email-1440-dark")
+
+      // With room left, the quiet line says what the trial allows and what is left.
+      const fillerIds = [...createdMailings]
+      const cleared = await admin
+        .from("mailings")
+        .delete()
+        .eq("org_id", orgId)
+        .eq("subject", `${PREFIX} Trial month filler`)
+        .in("id", fillerIds)
+      dbError("mailings", cleared.error)
+      const allowance = trialAllowanceSentence(used, TRIAL_LIMITS)
+      if (used + board.count <= TRIAL_LIMITS.perMonth && allowance) {
+        await page.emulateMedia({ colorScheme: "light" })
+        await page.addInitScript(() => {
+          try {
+            window.localStorage.setItem("theme", "light")
+          } catch {}
+        })
+        await openDraft(page, small)
+        await expectCount(page, board)
+        await expect(page.getByTestId("mailing-trial-allowance")).toHaveText(allowance)
+        await expect(page.getByTestId("send-button")).toBeEnabled()
+        await showCount(page)
+      await reviewShot(page, "mailings-trial-allowance-1440-light")
+      }
+    } finally {
+      await restoreSubscription()
+    }
+
+    // Back on the paid plan: no allowance line and the 250 fit again.
+    const bulkAgain = await insertDraft({ subject: `${PREFIX} Trial bulk again`, tagId: tagIds.bulk, createdBy: ownerId })
+    await openDraft(page, bulkAgain)
+    await expectCount(page, { count: BULK_COUNT, leftOut: ZERO_LEFT_OUT })
+    await expect(page.getByTestId("mailing-trial-allowance")).toHaveCount(0)
+    await expect(audienceRegion(page).getByRole("link", { name: "Choose a plan" })).toHaveCount(0)
   })
 
   /* ───────── 18. Pictures ───────── */

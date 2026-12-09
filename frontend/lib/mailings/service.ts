@@ -8,6 +8,7 @@ import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
 import { filtersArraySchema, type ValidatedFilterRow } from "@/lib/reports/filter-schema"
 import { MAX_ROWS, runFilterQuery } from "@/lib/reports/run-filter-query"
 import type { createAdminClient } from "@/lib/supabase/admin"
+import type { SubscriptionPlan } from "@/types/database"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 
 import { isToken } from "./links"
@@ -798,6 +799,21 @@ export async function loadCandidates(
       return donorsByIds(admin, orgId, ids)
     }
   }
+}
+
+// ── Plan ────────────────────────────────────────────────────────────────────
+
+/**
+ * The organisation's plan id, read only. Not `getOrgSubscription`: that one
+ * writes a fresh trial when its read comes back empty, and a failed read would
+ * then overwrite a paid plan. Here a failed read throws (the caller refuses),
+ * and an organisation with no row yet is on the free trial, as the app creates it.
+ */
+export async function loadPlanId(admin: Admin, orgId: string): Promise<SubscriptionPlan> {
+  const { data, error } = await admin.from("subscriptions").select("plan_id").eq("org_id", orgId).maybeSingle()
+  if (error) fail(error)
+  const plan = (data as { plan_id: string } | null)?.plan_id
+  return (plan ?? "trial") as SubscriptionPlan
 }
 
 // ── Monthly volume ──────────────────────────────────────────────────────────

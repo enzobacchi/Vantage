@@ -209,13 +209,13 @@ function DraftEditor({ data, onSent }: { data: MailingEditorData; onSent: () => 
       )
     }
     if (count !== null) {
-      const cap = capSentence({ count })
-      const month = monthSentence(data.sentThisMonth, count)
+      const cap = capSentence({ count, limits: data.limits })
+      const month = cap ? null : monthSentence(data.sentThisMonth, count, data.limits)
       if (cap) list.push(cap)
       if (month) list.push(month)
     }
     return list
-  }, [content, count, hasSender, audienceState, data.sentThisMonth])
+  }, [content, count, hasSender, audienceState, data.sentThisMonth, data.limits])
 
   // ── Sending ──
   const focusFirstInvalid = React.useCallback((list: BlockIssue[]) => {
@@ -240,6 +240,7 @@ function DraftEditor({ data, onSent }: { data: MailingEditorData; onSent: () => 
     autoContinue: false,
     flush,
     sentThisMonth: data.sentThisMonth,
+    limits: data.limits,
     onCountChanged,
     onInvalid,
   })
@@ -295,6 +296,7 @@ function DraftEditor({ data, onSent }: { data: MailingEditorData; onSent: () => 
             viewerId={data.viewer.userId}
             state={audienceState}
             sentThisMonth={data.sentThisMonth}
+            limits={data.limits}
             onRetry={onCountChanged}
           />
         </section>
@@ -366,6 +368,7 @@ function SendingView({ data, onSent }: { data: MailingEditorData; onSent: () => 
     autoContinue,
     flush,
     sentThisMonth: data.sentThisMonth,
+    limits: data.limits,
     onCountChanged: noop,
     onInvalid: noop,
   })

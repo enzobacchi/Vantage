@@ -11,7 +11,7 @@ import {
 } from "@/app/actions/mailings"
 import { useBeforeUnload, browserTimeZone } from "@/components/v2/mailings/shared"
 import type { BlockIssue } from "@/lib/mailings/blocks"
-import { capSentence, monthSentence } from "@/lib/mailings/caps"
+import { capSentence, monthSentence, type MailingLimits } from "@/lib/mailings/caps"
 import type { BatchProgress, RecipientCounts, RecipientRow } from "@/lib/mailings/types"
 import { ZERO_COUNTS } from "@/lib/mailings/types"
 
@@ -58,6 +58,7 @@ interface Options {
   /** Saves any waiting change; false when it could not be saved. */
   flush: () => Promise<boolean>
   sentThisMonth: number
+  limits: MailingLimits
   /** The number changed since the person pressed send: read the audience again. */
   onCountChanged: () => void
   /** The server found problems the screen should mark beside the fields. */
@@ -71,7 +72,7 @@ type BatchResult = Awaited<ReturnType<typeof sendMailingBatchV2>>
 
 /** The send flow: confirm, a 10 second hold, queueing, batches until done, stop, and the failed ones again. */
 export function useSend(opts: Options) {
-  const { mailingId, flush, sentThisMonth, onCountChanged, onInvalid } = opts
+  const { mailingId, flush, sentThisMonth, limits, onCountChanged, onInvalid } = opts
   const [state, setState] = React.useState<SendState>(
     opts.pausedCounts ? { kind: "paused", counts: opts.pausedCounts } : { kind: "idle" }
   )
@@ -191,10 +192,10 @@ export function useSend(opts: Options) {
         setState({ kind: "confirm", count, changed: true })
         return
       case "over_cap":
-        setNotice(capSentence({ count }) ?? result.message ?? "This group is too big for one email.")
+        setNotice(capSentence({ count, limits }) ?? result.message ?? "This group is too big for one email.")
         break
       case "over_month":
-        setNotice(monthSentence(sentThisMonth, count) ?? result.message ?? "This one cannot go until next month.")
+        setNotice(monthSentence(sentThisMonth, count, limits) ?? result.message ?? "This one cannot go until next month.")
         break
       case "empty":
         setNotice("Nobody in this group can be sent to.")
@@ -219,7 +220,7 @@ export function useSend(opts: Options) {
         setNotice(result.message ?? "Couldn't start sending. Nothing was sent. Try again.")
     }
     setState({ kind: "idle" })
-  }, [flush, mailingId, loop, onCountChanged, onInvalid, sentThisMonth])
+  }, [flush, mailingId, loop, onCountChanged, onInvalid, sentThisMonth, limits])
 
   // The 10 second hold: a tick a second; unmounting cancels it, and nothing has been queued yet.
   const startRef = React.useRef(start)

@@ -10,7 +10,15 @@ import { getSessionContext } from "@/lib/auth"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import { audienceLabel, resolveAudience, toAudiencePreview } from "@/lib/mailings/audience"
 import { newBlock, parseAudience, parseContent, sendProblems, type BlockIssue } from "@/lib/mailings/blocks"
-import { BATCH_SIZE, MAX_POSTAL_ADDRESS, MAX_SENDER_NAME, monthlyRoom, monthStartUtc } from "@/lib/mailings/caps"
+import {
+  BATCH_SIZE,
+  mailingLimitsFor,
+  MAX_POSTAL_ADDRESS,
+  MAX_SENDER_NAME,
+  monthlyRoom,
+  monthStartUtc,
+  type MailingLimits,
+} from "@/lib/mailings/caps"
 import { isEmail, safeHttpUrl, unsubscribeHeaders, unsubscribeLinks } from "@/lib/mailings/links"
 import { renderEmail } from "@/lib/mailings/render"
 import { buildIdentity, formatFrom } from "@/lib/mailings/sender"
@@ -48,6 +56,7 @@ import {
   MailingsNotSetUp,
   markBatch,
   markSingles,
+  loadPlanId,
   orgVolume,
   queueMailing,
   requeueFailed,
@@ -258,12 +267,18 @@ type AudienceOutcome =
   | { ok: true; candidates: Candidate[]; resolved: ReturnType<typeof resolveAudience> }
   | { ok: false; reason: "not_found" | "report_too_large" }
 
+/** This organisation's group-email limits: small on the free trial, full on any chosen plan. */
+async function limitsFor(admin: Admin, orgId: string): Promise<MailingLimits> {
+  return mailingLimitsFor(await loadPlanId(admin, orgId))
+}
+
 /** Who an audience reaches right now, worked out on the server. */
 async function computeAudience(
   admin: Admin,
   ctx: { orgId: string; userId: string; features: ResolvedFeatures },
   audience: Audience,
   rawTimeZone: unknown,
+  limits: MailingLimits,
 ): Promise<AudienceOutcome> {
   const { timeZone, today } = todayIn(rawTimeZone)
   let candidates: Candidate[] = []
@@ -283,6 +298,7 @@ async function computeAudience(
     extraEmails: audience.extraEmails,
     excludedDonorIds: audience.excludedDonorIds,
     optedOut,
+    cap: limits.perEmail,
   })
   return { ok: true, candidates, resolved }
 }
@@ -420,12 +436,13 @@ export async function getMailingV2(input: {
     // A batch that was in flight when Stop was pressed may have left rows to tidy.
     if (mailing.status === "stopped") await settleMailing(admin, orgId, mailing.id)
 
-    const [org, sender, viewer, counts, sentThisMonth] = await Promise.all([
+    const [org, sender, viewer, counts, sentThisMonth, limits] = await Promise.all([
       loadOrg(admin, orgId),
       loadSenderSettings(admin, orgId),
       viewerProfile(admin, userId),
       mailing.status === "draft" ? Promise.resolve({ ...ZERO_COUNTS }) : loadCountsFor(admin, orgId, mailing.id),
       orgVolume(admin, orgId, monthStartUtc(new Date())),
+      limitsFor(admin, orgId),
     ])
 
     const [tagsR, ownersR, reportsR, namesR] = await Promise.allSettled([
@@ -491,6 +508,7 @@ export async function getMailingV2(input: {
         },
         imageBase: imageBase(orgId),
         sentThisMonth,
+        limits,
       },
     }
   } catch (e) {
@@ -561,7 +579,8 @@ export async function getAudienceV2(input: {
     const limit = await checkRateLimit(`mailings-v2:audience:${ctx.userId}`, 300, 10 * 60 * 1000)
     if (limit.limited) return { ok: false, reason: "error", message: "Too many changes in a short time. Try again in a few minutes." }
 
-    const result = await computeAudience(ctx.admin, ctx, audience, input?.timeZone)
+    const limits = await limitsFor(ctx.admin, ctx.orgId)
+    const result = await computeAudience(ctx.admin, ctx, audience, input?.timeZone, limits)
     if (!result.ok) return { ok: false, reason: result.reason }
     return { ok: true, data: toAudiencePreview(result.resolved, result.candidates, audience.excludedDonorIds) }
   } catch (e) {
@@ -757,7 +776,9 @@ export async function queueMailingV2(input: {
     if (!getTransport() || !appUrl() || !domain) return { ok: false, reason: "not_set_up" }
 
     // Who it goes to, worked out again now. The browser's list is never used.
-    const audience = await computeAudience(admin, ctx, content.audience, input?.timeZone)
+    // The plan is read again here: the browser's idea of the limits is never used.
+    const limits = await limitsFor(admin, orgId)
+    const audience = await computeAudience(admin, ctx, content.audience, input?.timeZone, limits)
     if (!audience.ok) {
       if (audience.reason === "report_too_large") return { ok: false, reason: "report_too_large" }
       return {
@@ -781,7 +802,7 @@ export async function queueMailingV2(input: {
     if (recipients.length !== expected.data) return { ok: false, reason: "count_changed", count: recipients.length }
 
     const used = await orgVolume(admin, orgId, monthStartUtc(new Date()))
-    if (!monthlyRoom(used, recipients.length).ok) return { ok: false, reason: "over_month", count: recipients.length }
+    if (!monthlyRoom(used, recipients.length, limits).ok) return { ok: false, reason: "over_month", count: recipients.length }
 
     const viewer = await viewerProfile(admin, userId)
     const identity = buildIdentity({

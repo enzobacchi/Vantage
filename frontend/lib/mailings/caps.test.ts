@@ -3,11 +3,15 @@ import { describe, expect, it } from "vitest"
 import {
   BATCH_SIZE,
   capSentence,
+  mailingLimitsFor,
   MAX_ORG_EMAILS_PER_MONTH,
   MAX_RECIPIENTS_PER_MAILING,
   monthlyRoom,
   monthSentence,
   monthStartUtc,
+  PAID_LIMITS,
+  TRIAL_LIMITS,
+  trialAllowanceSentence,
 } from "./caps"
 
 describe("constants", () => {
@@ -15,6 +19,22 @@ describe("constants", () => {
     expect(MAX_RECIPIENTS_PER_MAILING).toBe(5000)
     expect(MAX_ORG_EMAILS_PER_MONTH).toBe(15000)
     expect(BATCH_SIZE).toBe(100)
+  })
+  it("pins the paid and free-trial limits", () => {
+    expect(PAID_LIMITS).toEqual({ perEmail: 5000, perMonth: 15000, trial: false })
+    expect(TRIAL_LIMITS).toEqual({ perEmail: 50, perMonth: 100, trial: true })
+  })
+})
+
+describe("mailingLimitsFor", () => {
+  it("gives the free trial its small limits", () => {
+    expect(mailingLimitsFor("trial")).toBe(TRIAL_LIMITS)
+  })
+  it("gives every chosen plan the full limits, a Stripe trial with a card included", () => {
+    // A Stripe trial stores the plan picked at checkout, never "trial".
+    for (const plan of ["essentials", "growth", "pro", "enterprise"] as const) {
+      expect(mailingLimitsFor(plan)).toBe(PAID_LIMITS)
+    }
   })
 })
 
@@ -31,27 +51,73 @@ describe("monthStartUtc", () => {
 
 describe("monthlyRoom", () => {
   it("says whether the wanted number fits", () => {
-    expect(monthlyRoom(0, 15000)).toEqual({ ok: true, remaining: 15000 })
-    expect(monthlyRoom(14800, 200)).toEqual({ ok: true, remaining: 200 })
-    expect(monthlyRoom(14800, 201)).toEqual({ ok: false, remaining: 200 })
+    expect(monthlyRoom(0, 15000, PAID_LIMITS)).toEqual({ ok: true, remaining: 15000 })
+    expect(monthlyRoom(14800, 200, PAID_LIMITS)).toEqual({ ok: true, remaining: 200 })
+    expect(monthlyRoom(14800, 201, PAID_LIMITS)).toEqual({ ok: false, remaining: 200 })
   })
   it("never reports negative room", () => {
-    expect(monthlyRoom(16000, 1)).toEqual({ ok: false, remaining: 0 })
+    expect(monthlyRoom(16000, 1, PAID_LIMITS)).toEqual({ ok: false, remaining: 0 })
+    expect(monthlyRoom(140, 1, TRIAL_LIMITS)).toEqual({ ok: false, remaining: 0 })
+  })
+  it("counts against the free trial's 100", () => {
+    expect(monthlyRoom(0, 50, TRIAL_LIMITS)).toEqual({ ok: true, remaining: 100 })
+    expect(monthlyRoom(50, 50, TRIAL_LIMITS)).toEqual({ ok: true, remaining: 50 })
+    expect(monthlyRoom(63, 38, TRIAL_LIMITS)).toEqual({ ok: false, remaining: 37 })
+    expect(monthlyRoom(100, 1, TRIAL_LIMITS)).toEqual({ ok: false, remaining: 0 })
   })
 })
 
 describe("capSentence", () => {
   it("speaks only when over the cap", () => {
-    expect(capSentence({ count: 5000 })).toBeNull()
-    expect(capSentence({ count: 6214 })).toBe("A group email can go to 5,000 people at most. This group has 6,214.")
+    expect(capSentence({ count: 5000, limits: PAID_LIMITS })).toBeNull()
+    expect(capSentence({ count: 6214, limits: PAID_LIMITS })).toBe(
+      "A group email can go to 5,000 people at most. This group has 6,214.",
+    )
+  })
+  it("names the free trial and how to lift it", () => {
+    expect(capSentence({ count: 50, limits: TRIAL_LIMITS })).toBeNull()
+    expect(capSentence({ count: 120, limits: TRIAL_LIMITS })).toBe(
+      "On the free trial a group email can go to 50 people at most. This group has 120. Choose a plan to lift the limit.",
+    )
   })
 })
 
 describe("monthSentence", () => {
   it("speaks only when over", () => {
-    expect(monthSentence(14800, 200)).toBeNull()
-    expect(monthSentence(14800, 201)).toBe(
+    expect(monthSentence(14800, 200, PAID_LIMITS)).toBeNull()
+    expect(monthSentence(14800, 201, PAID_LIMITS)).toBe(
       "Your organisation has sent 14,800 of 15,000 group emails this month, so this one cannot go until next month.",
+    )
+  })
+  it("says how many the free trial has left", () => {
+    expect(monthSentence(63, 37, TRIAL_LIMITS)).toBeNull()
+    expect(monthSentence(63, 40, TRIAL_LIMITS)).toBe(
+      "Your free trial has 37 of 100 group emails left this month, and this one would go to 40 people. Choose a plan to lift the limit.",
+    )
+    expect(monthSentence(99, 2, TRIAL_LIMITS)).toBe(
+      "Your free trial has 1 of 100 group emails left this month, and this one would go to 2 people. Choose a plan to lift the limit.",
+    )
+  })
+  it("says plainly when the free trial has none left", () => {
+    expect(monthSentence(100, 1, TRIAL_LIMITS)).toBe(
+      "Your free trial has used all 100 group emails for this month. Choose a plan to lift the limit.",
+    )
+    expect(monthSentence(130, 5, TRIAL_LIMITS)).toBe(
+      "Your free trial has used all 100 group emails for this month. Choose a plan to lift the limit.",
+    )
+  })
+})
+
+describe("trialAllowanceSentence", () => {
+  it("is silent on a paid plan", () => {
+    expect(trialAllowanceSentence(0, PAID_LIMITS)).toBeNull()
+  })
+  it("states the free trial's limits and what is left", () => {
+    expect(trialAllowanceSentence(37, TRIAL_LIMITS)).toBe(
+      "Free trial: up to 50 people an email, 63 of 100 group emails left this month.",
+    )
+    expect(trialAllowanceSentence(150, TRIAL_LIMITS)).toBe(
+      "Free trial: up to 50 people an email, 0 of 100 group emails left this month.",
     )
   })
 })

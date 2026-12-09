@@ -137,6 +137,7 @@ Following up with new signups (Enzo, 2026-12-08: Riverside Farm Institute signed
 - [ ] Slice 1 (built 2026-12-08 on branch `feat/signup-follow-up`, PR open, not merged): a personal welcome note from Enzo replaces the automatic welcome at signup, Enzo gets a heads-up per signup, optional phone on the signup form. Off until `FOUNDER_EMAIL_FROM` is set in Vercel (the heads-up goes out as soon as it merges, to `FEEDBACK_EMAIL_TO`)
 - [ ] Slice 2: a daily check (riding on the trial-reminders cron) that tells Enzo about trials that haven't got going, e.g. no donors after 3 days
 - [ ] The pay-first signup (`/api/auth/link-stripe-checkout`) makes an organisation without either email
+- [ ] Signing up after "Sign in with QuickBooks" (built 2026-12-08 on branch `feat/qb-signup-welcome`, PR open, not merged; stacked on slice 1): claiming the QuickBooks organisation renames it to the typed name, starts the trial at the picked size and sends the welcome once (`lib/pending-qb-org.ts`); `/auth/callback` claims it before the dashboard, so email confirmation no longer leaves the login in two organisations; a signed-in login with no organisation that connects QuickBooks gets its first one through `claimFirstOrganization`. The real QuickBooks sign-in is tried once on production after merge
 - [ ] A list of trials and how far each got; making import itself easier
 
 ### 3.2 Roadmap (not built)

@@ -59,6 +59,9 @@ function formatDate(value: string | null): string {
 export function SettingsApiKeys() {
   const [loading, setLoading] = React.useState(true)
   const [hasAccess, setHasAccess] = React.useState(false)
+  // A failed load must not read as "no API access" (that would tell a paying
+  // organisation to upgrade during a database hiccup).
+  const [loadFailed, setLoadFailed] = React.useState(false)
   const [keys, setKeys] = React.useState<ApiKeyRow[]>([])
   const [createOpen, setCreateOpen] = React.useState(false)
   const [newName, setNewName] = React.useState("")
@@ -70,6 +73,10 @@ export function SettingsApiKeys() {
       const [access, list] = await Promise.all([getApiAccess(), listApiKeys()])
       setHasAccess(access)
       setKeys(list)
+      setLoadFailed(false)
+    } catch {
+      setLoadFailed(true)
+      toast.error("Could not load API keys")
     } finally {
       setLoading(false)
     }
@@ -136,7 +143,14 @@ export function SettingsApiKeys() {
         </p>
       </div>
 
-      {!hasAccess ? (
+      {loadFailed ? (
+        <Alert>
+          <KeyRound className="size-4" strokeWidth={1.5} />
+          <AlertDescription>
+            We couldn&apos;t load your API keys. Reload the page to try again.
+          </AlertDescription>
+        </Alert>
+      ) : !hasAccess ? (
         <Alert>
           <KeyRound className="size-4" strokeWidth={1.5} />
           <AlertDescription>

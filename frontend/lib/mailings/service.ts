@@ -11,6 +11,7 @@ import type { createAdminClient } from "@/lib/supabase/admin"
 import type { SubscriptionPlan } from "@/types/database"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 
+import type { MailingLimits } from "./caps"
 import { isToken } from "./links"
 import { slugify } from "./sender"
 import type {
@@ -857,6 +858,8 @@ export async function queueMailing(
     recipients: Recipient[]
     /** The draft's `updatedAt` exactly as `loadMailing` returned it. */
     expectedUpdatedAt: string
+    /** Checked again by the database, one send at a time per organisation. */
+    limits: MailingLimits
   },
 ): Promise<number> {
   const recipients = input.recipients.map((r) => ({
@@ -866,14 +869,29 @@ export async function queueMailing(
     donor_ids: r.donorIds,
     token: newToken(),
   }))
-  const { data, error } = await admin.rpc("queue_mailing", {
+  const args = {
     p_mailing_id: input.mailingId,
     p_org_id: input.orgId,
     p_user_id: input.userId,
     p_frozen: input.frozen,
     p_recipients: recipients,
     p_expected_updated_at: input.expectedUpdatedAt,
+  }
+  const within = await admin.rpc("queue_mailing_within", {
+    ...args,
+    p_per_email: input.limits.perEmail,
+    p_per_month: input.limits.perMonth,
   })
+  if (!within.error) return Number(within.data)
+  // Only the new function itself being missing falls back (not a missing table or
+  // a missing function it calls): migration 20261218000000 not applied yet, or the
+  // API has not reloaded its schema since. The caller has already checked the
+  // limits; only sends started at the same instant can slip, so say so every time.
+  const missing =
+    FUNCTION_MISSING.has(within.error.code ?? "") && `${within.error.message} ${within.error.details ?? ""}`.includes("queue_mailing_within")
+  if (!missing) fail(within.error)
+  console.error("[mailings-v2] queue_mailing_within is missing; queued without the database's monthly check", within.error.code)
+  const { data, error } = await admin.rpc("queue_mailing", args)
   if (error) fail(error)
   return Number(data)
 }

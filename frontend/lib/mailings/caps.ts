@@ -91,3 +91,31 @@ export function trialAllowanceSentence(sentThisMonth: number, limits: MailingLim
   const left = Math.max(0, limits.perMonth - sentThisMonth)
   return `Free trial: up to ${grouped(limits.perEmail)} people an email, ${grouped(left)} of ${grouped(limits.perMonth)} group emails left this month.`
 }
+
+export type QueueOutcome =
+  | { kind: "queued"; total: number }
+  | { kind: "empty" | "not_draft" | "changed" | "over_month" | "over_cap" | "unknown" }
+
+/**
+ * What the database's queueing function answered (`queue_mailing_within`, or
+ * the older `queue_mailing`): the number queued, or a negative code. Checked
+ * again there, under a lock per organisation, so two sends started at once
+ * cannot both slip under the monthly limit.
+ */
+export function queueOutcome(code: number): QueueOutcome {
+  if (Number.isInteger(code) && code > 0) return { kind: "queued", total: code }
+  switch (code) {
+    case 0:
+      return { kind: "empty" }
+    case -1:
+      return { kind: "not_draft" }
+    case -2:
+      return { kind: "changed" }
+    case -3:
+      return { kind: "over_month" }
+    case -4:
+      return { kind: "over_cap" }
+    default:
+      return { kind: "unknown" }
+  }
+}

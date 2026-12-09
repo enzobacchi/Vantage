@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { requireUserOrg } from "@/lib/auth"
-import { getOrgSubscription, resolveTrialLimits } from "@/lib/subscription"
+import { getOrgSubscription, resolveTrialLimits, type OrgSubscription } from "@/lib/subscription"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
@@ -15,7 +15,13 @@ export async function GET() {
   const auth = await requireUserOrg()
   if (!auth.ok) return auth.response
 
-  const sub = await getOrgSubscription(auth.orgId)
+  let sub: OrgSubscription
+  try {
+    sub = await getOrgSubscription(auth.orgId)
+  } catch (error) {
+    console.error("[api/billing] subscription read failed", error)
+    return NextResponse.json({ error: "Could not load billing information" }, { status: 503 })
+  }
   const plan = resolveTrialLimits(sub.planId, sub.trialTier)
 
   const admin = createAdminClient()

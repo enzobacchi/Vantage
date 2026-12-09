@@ -175,7 +175,9 @@ export async function getSessionContext(
     role: "owner",
     orgName: created.orgName,
     orgLogoUrl: null,
-    features: resolveFeatures([]),
+    // Read, not assumed: a new organisation starts with switches on (`startNewOrgFeatures`), and
+    // the request that makes it must already show what every later request will.
+    features: await getOrgFeatures(created.orgId),
   };
 }
 

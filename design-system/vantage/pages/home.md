@@ -71,6 +71,18 @@ Left out: the v1 email and template steps (until Mailings covers them), and reme
 
 Rules and every sentence: `frontend/lib/home/setup.ts`. Panel: `frontend/components/v2/home/setup-checklist.tsx`. Test: `frontend/e2e/home-setup-v2.e2e.ts`.
 
+## Where things moved (an organisation moved from the old interface)
+
+A quiet `--surface` panel in the same place as "Getting set up", for an organisation that used the old interface and was then switched to this one. The two never show together: an organisation still getting set up has nothing that moved.
+
+- **Who sees it**: the organisation existed for more than a day before `experience_v2` was switched on for it, and the switch was less than 30 days ago. An organisation that started here, one with no switch row, or one whose dates cannot be read never sees it.
+- Eight ruled lines, two columns from 1024px: the old menu name, an arrow, the new name as a text button that opens the place, and one short line under it. Under 768px the words follow the phone's bar ("More, then Reports", "Capture, in the bar at the bottom").
+- "Got it" is remembered per organisation in the browser (not across devices), as "Hide" is on the setup panel.
+- "Can't find something you used before? Tell us" opens the Feedback window.
+- No filled button, no Scout line: a person wrote these words, so they stay in the sans.
+
+Rules and every word: `frontend/lib/home/moved.ts`. Panel: `frontend/components/v2/home/moved-panel.tsx`. Test: `frontend/e2e/move-to-v2.e2e.ts`.
+
 ## To-dos due (from Tasks)
 
 To-dos about no one in particular live on Tasks (`pages/tasks.md`). Home stays about people: a to-do is never a Needs you row and never counts in the headline. When any are due today or earlier, one quiet line sits under Needs you: "1 to-do is due too." / "3 to-dos are due too." with a See tasks text button. Nothing shows when none are due or the count cannot be read. Follow-ups use the same due rule as Tasks (`frontend/lib/tasks/due.ts`).

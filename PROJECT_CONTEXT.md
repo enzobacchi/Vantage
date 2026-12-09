@@ -188,6 +188,7 @@ The rest was scoped against the design canvas on 2026-12-03 and split into slice
 - [ ] New look outside the frame: sign-in, sign-up, reset, invite, error pages, emails
 - [ ] Pricing from `founder/pricing-strategy.md` in `lib/subscription.ts`, billing, sign-up and Stripe, in the same release as the website's prices (code done on `feat/new-prices`: $59/$149/$249 a month, $590/$1,490/$2,490 a year, 1,000/5,000/10,000 donors, Scout 300/1,500/3,000; ticks when merged with the live Stripe prices); plan gating of features comes later; a recorded way to hold an agreed price (SALT, AMI)
 - [ ] AMI to v2 (after SALT is live), then v2 for everyone and new sign-ups (needs a rule for group email on unpaid accounts first)
+  - [x] Ready for the move: "Where things moved" on Home for a moved organisation, a browser test that moves a full organisation (`e2e/move-to-v2.e2e.ts`), and the organisation-making request reads its real switches. The move itself needs `quick_log`, `touchpoint_meter` and `giving_pacing` switched on with `experience_v2`.
 
 Not started, in this order:
 

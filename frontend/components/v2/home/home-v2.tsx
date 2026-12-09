@@ -3,6 +3,7 @@
 import * as React from "react"
 
 import { getHomeV2, type HomeV2Data } from "@/app/actions/home"
+import { useAppShell } from "@/components/app-shell"
 import { useCommandMenu } from "@/components/command-menu"
 import { useNav } from "@/components/nav-context"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
@@ -10,6 +11,7 @@ import { GivingCard } from "@/components/v2/home/giving-card"
 import { HomeGreeting } from "@/components/v2/home/home-greeting"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { HomeSkeleton } from "@/components/v2/home/home-skeleton"
+import { MovedPanel } from "@/components/v2/home/moved-panel"
 import { NeedsYouList } from "@/components/v2/home/needs-you-list"
 import { RecentGiftsCard } from "@/components/v2/home/recent-gifts-card"
 import { SetupChecklist } from "@/components/v2/home/setup-checklist"
@@ -25,6 +27,7 @@ export function HomeV2() {
   const { activeView, setActiveView } = useNav()
   const { setOpen: openCapture } = useCommandMenu()
   const quickLog = useQuickLog()
+  const { openFeedback } = useAppShell()
   const [data, setData] = React.useState<HomeV2Data | null>(null)
   const [failed, setFailed] = React.useState(false)
   const [resolved, setResolved] = React.useState<ReadonlySet<string>>(new Set())
@@ -180,6 +183,15 @@ export function HomeV2() {
       className="mx-auto flex w-full max-w-[1208px] flex-col gap-10 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
     >
       <HomeGreeting firstName={data.firstName} hour={data.hour} today={data.today} count={count} hasPeople={hasPeople} />
+      {/* Never both: an organisation still getting set up has nothing that moved. */}
+      {data.moved && !(setup && shouldShowSetup(setup.progress)) && (
+        <MovedPanel
+          orgId={data.moved.orgId}
+          onOpenView={setActiveView}
+          onOpenCapture={() => openCapture(true)}
+          onOpenFeedback={openFeedback}
+        />
+      )}
       {setup && shouldShowSetup(setup.progress) && (
         <SetupChecklist
           checklist={buildSetupChecklist(setup.progress, {

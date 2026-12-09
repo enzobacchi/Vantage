@@ -263,60 +263,82 @@ export async function clearPendingTrialTier(): Promise<void> {
   }
 }
 
+const SUBSCRIPTION_COLUMNS =
+  "plan_id, trial_tier, status, trial_ends_at, current_period_end, cancel_at_period_end"
+
+type SubscriptionRow = {
+  plan_id: string
+  trial_tier: string | null
+  status: string
+  trial_ends_at: string | null
+  current_period_end: string | null
+  cancel_at_period_end: boolean
+}
+
+function toOrgSubscription(sub: SubscriptionRow): OrgSubscription {
+  return {
+    planId: sub.plan_id as SubscriptionPlan,
+    trialTier: (sub.trial_tier as TrialTier | null) ?? null,
+    status: sub.status as SubscriptionStatus,
+    trialEndsAt: sub.trial_ends_at,
+    currentPeriodEnd: sub.current_period_end,
+    cancelAtPeriodEnd: sub.cancel_at_period_end,
+  }
+}
+
 /**
- * Get the current subscription for an org.
- * If no subscription exists, creates a default trial.
+ * Get the current subscription for an org. If the org truly has no row, a
+ * default trial is written (honouring the size picked at signup) and the row as
+ * stored is returned.
+ *
+ * Throws when the row cannot be read or written. It never writes after a failed
+ * read, and the trial insert does nothing when a row already exists, so a
+ * paying or hand-set organisation (enterprise/active) can never be dropped to a
+ * trial by a database hiccup or a race. Callers let the error fail the request
+ * rather than fall back to trial limits.
  */
 export async function getOrgSubscription(orgId: string): Promise<OrgSubscription> {
   const { createAdminClient } = await import("@/lib/supabase/admin")
   const admin = createAdminClient()
 
-  const { data: sub } = await admin
-    .from("subscriptions")
-    .select("plan_id, trial_tier, status, trial_ends_at, current_period_end, cancel_at_period_end")
-    .eq("org_id", orgId)
-    .single()
-
-  if (sub) {
-    return {
-      planId: sub.plan_id as SubscriptionPlan,
-      trialTier: (sub.trial_tier as TrialTier | null) ?? null,
-      status: sub.status as SubscriptionStatus,
-      trialEndsAt: sub.trial_ends_at,
-      currentPeriodEnd: sub.current_period_end,
-      cancelAtPeriodEnd: sub.cancel_at_period_end,
-    }
+  const readRow = async (): Promise<SubscriptionRow | null> => {
+    const { data, error } = await admin
+      .from("subscriptions")
+      .select(SUBSCRIPTION_COLUMNS)
+      .eq("org_id", orgId)
+      .maybeSingle()
+    if (error) throw new Error(`Could not read the subscription: ${error.message}`)
+    return data
   }
 
+  const existing = await readRow()
+  if (existing) return toOrgSubscription(existing)
+
   // No subscription — create a default trial, honoring the tier cookie if
-  // the user picked one during signup.
+  // the user picked one during signup. ignoreDuplicates makes this an insert
+  // that does nothing on conflict, never an overwrite.
   const pickedTier = await readPendingTrialTier()
   const trialEnd = new Date()
   trialEnd.setDate(trialEnd.getDate() + TRIAL_DURATION_DAYS)
 
-  await admin
-    .from("subscriptions")
-    .upsert(
-      {
-        org_id: orgId,
-        plan_id: "trial",
-        trial_tier: pickedTier,
-        status: "trialing",
-        trial_ends_at: trialEnd.toISOString(),
-      },
-      { onConflict: "org_id" }
-    )
+  const { error: writeError } = await admin.from("subscriptions").upsert(
+    {
+      org_id: orgId,
+      plan_id: "trial",
+      trial_tier: pickedTier,
+      status: "trialing",
+      trial_ends_at: trialEnd.toISOString(),
+    },
+    { onConflict: "org_id", ignoreDuplicates: true }
+  )
+  if (writeError) throw new Error(`Could not start the trial: ${writeError.message}`)
 
   if (pickedTier) await clearPendingTrialTier()
 
-  return {
-    planId: "trial",
-    trialTier: pickedTier,
-    status: "trialing",
-    trialEndsAt: trialEnd.toISOString(),
-    currentPeriodEnd: null,
-    cancelAtPeriodEnd: false,
-  }
+  // Read back: if another request wrote first, its row is the one that counts.
+  const stored = await readRow()
+  if (!stored) throw new Error("The trial subscription could not be read back.")
+  return toOrgSubscription(stored)
 }
 
 export type MeteredMetric = "ai_insights" | "email_sends" | "chat_messages"

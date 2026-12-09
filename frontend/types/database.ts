@@ -1561,6 +1561,9 @@ export type Database = {
           stripe_subscription_id: string | null
           trial_ends_at: string | null
           trial_reminder_sent_at: string | null
+          trial_ending_soon_sent_at: string | null
+          trial_ended_sent_at: string | null
+          paid_thanks_sent_at: string | null
           trial_tier: string | null
           updated_at: string
         }
@@ -1576,6 +1579,9 @@ export type Database = {
           stripe_subscription_id?: string | null
           trial_ends_at?: string | null
           trial_reminder_sent_at?: string | null
+          trial_ending_soon_sent_at?: string | null
+          trial_ended_sent_at?: string | null
+          paid_thanks_sent_at?: string | null
           trial_tier?: string | null
           updated_at?: string
         }
@@ -1591,6 +1597,9 @@ export type Database = {
           stripe_subscription_id?: string | null
           trial_ends_at?: string | null
           trial_reminder_sent_at?: string | null
+          trial_ending_soon_sent_at?: string | null
+          trial_ended_sent_at?: string | null
+          paid_thanks_sent_at?: string | null
           trial_tier?: string | null
           updated_at?: string
         }

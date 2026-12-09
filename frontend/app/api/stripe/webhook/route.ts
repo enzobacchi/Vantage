@@ -9,6 +9,7 @@ import {
   subscriptionRowFromStripe,
 } from "@/lib/stripe-subscription-sync"
 import Stripe from "stripe"
+import { thankAfterCheckout } from "@/lib/trial-emails/service"
 
 /**
  * POST /api/stripe/webhook
@@ -131,6 +132,8 @@ async function handleEvent(event: Stripe.Event, admin: ReturnType<typeof createA
       await admin
         .from("subscriptions")
         .upsert(subscriptionRowFromStripe(orgId, planId, stripeSub), { onConflict: "org_id" })
+      // Once per organisation, whether this or the billing page's confirm records it first.
+      await thankAfterCheckout(orgId)
       break
     }
 

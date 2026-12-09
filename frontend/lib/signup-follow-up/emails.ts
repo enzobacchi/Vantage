@@ -61,8 +61,18 @@ function trialEndDate(iso: string): string {
   })
 }
 
-const p = (html: string, color = INK) =>
+/** One paragraph of a plain note from Enzo. `html` must already be escaped. */
+export const noteParagraph = (html: string, color = INK) =>
   `<p style="margin:0 0 16px;font-family:${EMAIL_SANS};font-size:16px;line-height:26px;color:${color};">${html}</p>`
+const p = noteParagraph
+
+/** Enzo's signature with his photo, shared by every note sent in his name. */
+export function founderSignatureHtml(photoUrl: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr>
+<td style="padding:0 12px 0 0;vertical-align:middle;"><img src="${esc(photoUrl)}" width="48" height="48" alt="Enzo" style="display:block;width:48px;height:48px;border-radius:50%;border:0;"></td>
+<td style="vertical-align:middle;font-family:${EMAIL_SANS};font-size:15px;line-height:22px;color:${INK};"><strong>Enzo</strong><br><span style="color:${INK_SOFT};">Founder, Vantage</span></td>
+</tr></table>`
+}
 
 export function founderWelcomeEmail(input: {
   firstName: string | null
@@ -96,10 +106,7 @@ export function founderWelcomeEmail(input: {
   const ps = `P.S. Your ${input.trialDurationDays}-day trial runs until ${endDate}, with no card needed. You can sign in any time at`
 
   const htmlIntro = `I'm Enzo, and I built Vantage. I saw that ${org ? esc(oneLine(org)) : "you"} just joined, and I wanted to say hello myself.`
-  const signature = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr>
-<td style="padding:0 12px 0 0;vertical-align:middle;"><img src="${esc(input.photoUrl)}" width="48" height="48" alt="Enzo" style="display:block;width:48px;height:48px;border-radius:50%;border:0;"></td>
-<td style="vertical-align:middle;font-family:${EMAIL_SANS};font-size:15px;line-height:22px;color:${INK};"><strong>Enzo</strong><br><span style="color:${INK_SOFT};">Founder, Vantage</span></td>
-</tr></table>`
+  const signature = founderSignatureHtml(input.photoUrl)
 
   const html = `<div style="max-width:560px;font-family:${EMAIL_SANS};color:${INK};">
 ${p(esc(greeting))}

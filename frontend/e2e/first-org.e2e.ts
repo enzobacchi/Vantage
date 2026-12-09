@@ -173,5 +173,22 @@ test.describe.serial("a new login's first organisation", () => {
     expect(await membershipsOf(userId), "memberships after the first sign-in").toHaveLength(1)
     const { data: named } = await admin.from("organizations").select("id").eq("name", LOGIN_ORG)
     expect(named ?? [], "organisations made for the login").toHaveLength(1)
+
+    // Every new organisation starts on v2, and its frame has the v2 look. With the terms accepted,
+    // the old v1 setup wizard does not open over it; Home's "Getting set up" is the guide instead.
+    // (Opened by address: on a cold dev server the very first load can land on /login?next=…,
+    // which the waitForURL above also matches.)
+    const { error: tosError } = await admin
+      .from("organization_members")
+      .update({ tos_accepted_at: new Date().toISOString() })
+      .eq("user_id", userId)
+    expect(tosError).toBeNull()
+    await page.goto("/dashboard")
+    await page.waitForLoadState("networkidle")
+    expect(new URL(page.url()).pathname).toBe("/dashboard")
+    await expect(page.locator('main [data-ui="v2"], [data-ui="v2"] main').first()).toBeAttached()
+    await expect(page.getByRole("heading", { name: "Getting set up" })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+    await page.screenshot({ path: "e2e/.v2-review/first-screen-new-account.png" })
   })
 })

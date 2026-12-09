@@ -125,8 +125,9 @@ export default function DashboardShell({
           {ui !== "v2" && <ChatBar />}
           <ChatOverlay />
           <CommandMenu />
-          {/* Wizard lives inside ChatProvider so its seed-prompt chips can call useChatOverlay() */}
-          {tosAccepted && <OnboardingWizard open={!onboardingDone} planSummary={planSummary} />}
+          {/* Wizard lives inside ChatProvider so its seed-prompt chips can call useChatOverlay().
+              v1 only: in v2, Home's "Getting set up" is the first-run guide. */}
+          {tosAccepted && ui !== "v2" && <OnboardingWizard open={!onboardingDone} planSummary={planSummary} />}
         </DonorPopupProvider>
         </ChatProvider>
         </QuickLogProvider>

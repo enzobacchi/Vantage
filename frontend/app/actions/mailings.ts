@@ -12,11 +12,14 @@ import { audienceLabel, resolveAudience, toAudiencePreview } from "@/lib/mailing
 import { newBlock, parseAudience, parseContent, sendProblems, type BlockIssue } from "@/lib/mailings/blocks"
 import {
   BATCH_SIZE,
+  capSentence,
   mailingLimitsFor,
   MAX_POSTAL_ADDRESS,
   MAX_SENDER_NAME,
   monthlyRoom,
+  monthSentence,
   monthStartUtc,
+  queueOutcome,
   type MailingLimits,
 } from "@/lib/mailings/caps"
 import { isEmail, safeHttpUrl, unsubscribeHeaders, unsubscribeLinks } from "@/lib/mailings/links"
@@ -789,7 +792,9 @@ export async function queueMailingV2(input: {
     }
     const { recipients, leftOut, overCap } = audience.resolved
     if (recipients.length === 0) return { ok: false, reason: "empty", count: 0 }
-    if (overCap) return { ok: false, reason: "over_cap", count: recipients.length }
+    if (overCap) {
+      return { ok: false, reason: "over_cap", count: recipients.length, message: capSentence({ count: recipients.length, limits }) ?? undefined }
+    }
 
     const problems = sendProblems(content, { count: recipients.length, hasSender: true, overCap })
     if (problems.length > 0) {
@@ -802,7 +807,9 @@ export async function queueMailingV2(input: {
     if (recipients.length !== expected.data) return { ok: false, reason: "count_changed", count: recipients.length }
 
     const used = await orgVolume(admin, orgId, monthStartUtc(new Date()))
-    if (!monthlyRoom(used, recipients.length, limits).ok) return { ok: false, reason: "over_month", count: recipients.length }
+    if (!monthlyRoom(used, recipients.length, limits).ok) {
+      return { ok: false, reason: "over_month", count: recipients.length, message: monthSentence(used, recipients.length, limits) ?? undefined }
+    }
 
     const viewer = await viewerProfile(admin, userId)
     const identity = buildIdentity({
@@ -816,7 +823,7 @@ export async function queueMailingV2(input: {
     const org = await loadOrg(admin, orgId)
     const label = await labelFor(admin, orgId, userId, content.audience)
 
-    const total = await queueMailing(admin, {
+    const code = await queueMailing(admin, {
       mailingId: mailing.id,
       orgId,
       userId,
@@ -830,9 +837,11 @@ export async function queueMailingV2(input: {
       },
       recipients,
       expectedUpdatedAt: mailing.updatedAt,
+      limits,
     })
-    if (total === -1) return { ok: false, reason: "not_draft" }
-    if (total === -2) {
+    const outcome = queueOutcome(code)
+    if (outcome.kind === "not_draft") return { ok: false, reason: "not_draft" }
+    if (outcome.kind === "changed") {
       // Saved again (another tab, another person) after the checks above read it.
       return {
         ok: false,
@@ -840,7 +849,18 @@ export async function queueMailingV2(input: {
         message: "This draft was changed somewhere else a moment ago. Nothing was sent. Check it and press send again.",
       }
     }
-    if (total === 0) return { ok: false, reason: "empty", count: 0 }
+    // Another send of this organisation went first and used the room (checked under the database's lock).
+    if (outcome.kind === "over_month") {
+      const usedNow = await orgVolume(admin, orgId, monthStartUtc(new Date()))
+      const message = monthSentence(usedNow, recipients.length, limits) ?? "Another email just used this month's room, so this one cannot go yet."
+      return { ok: false, reason: "over_month", count: recipients.length, message }
+    }
+    if (outcome.kind === "over_cap") {
+      return { ok: false, reason: "over_cap", count: recipients.length, message: capSentence({ count: recipients.length, limits }) ?? undefined }
+    }
+    if (outcome.kind === "empty") return { ok: false, reason: "empty", count: 0 }
+    if (outcome.kind !== "queued") throw new Error(`queue answered ${code}`)
+    const total = outcome.total
 
     await logAuditEvent({
       orgId,

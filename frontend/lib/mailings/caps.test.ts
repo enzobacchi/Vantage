@@ -10,6 +10,7 @@ import {
   monthSentence,
   monthStartUtc,
   PAID_LIMITS,
+  queueOutcome,
   TRIAL_LIMITS,
   trialAllowanceSentence,
 } from "./caps"
@@ -119,5 +120,22 @@ describe("trialAllowanceSentence", () => {
     expect(trialAllowanceSentence(150, TRIAL_LIMITS)).toBe(
       "Free trial: up to 50 people an email, 0 of 100 group emails left this month.",
     )
+  })
+})
+
+describe("queueOutcome", () => {
+  it("reads the database's answer to queueing", () => {
+    expect(queueOutcome(250)).toEqual({ kind: "queued", total: 250 })
+    expect(queueOutcome(1)).toEqual({ kind: "queued", total: 1 })
+    expect(queueOutcome(0)).toEqual({ kind: "empty" })
+    expect(queueOutcome(-1)).toEqual({ kind: "not_draft" })
+    expect(queueOutcome(-2)).toEqual({ kind: "changed" })
+    expect(queueOutcome(-3)).toEqual({ kind: "over_month" })
+    expect(queueOutcome(-4)).toEqual({ kind: "over_cap" })
+  })
+  it("treats anything else as a failure, never as sent", () => {
+    for (const odd of [-5, Number.NaN, 1.5, Number.POSITIVE_INFINITY]) {
+      expect(queueOutcome(odd)).toEqual({ kind: "unknown" })
+    }
   })
 })

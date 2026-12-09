@@ -263,6 +263,16 @@ export async function clearPendingTrialTier(): Promise<void> {
   }
 }
 
+/**
+ * Log a failed read or write with the database's own words, then throw a plain
+ * message. Some callers pass an error's message on to the browser (the
+ * QuickBooks sync answers with it), so database text stays in the server log.
+ */
+function failRead(what: string, orgId: string, error: { message: string }): never {
+  console.error(`[subscription] ${what} (org ${orgId}):`, error.message)
+  throw new Error(`${what}.`)
+}
+
 const SUBSCRIPTION_COLUMNS =
   "plan_id, trial_tier, status, trial_ends_at, current_period_end, cancel_at_period_end"
 
@@ -307,7 +317,7 @@ export async function getOrgSubscription(orgId: string): Promise<OrgSubscription
       .select(SUBSCRIPTION_COLUMNS)
       .eq("org_id", orgId)
       .maybeSingle()
-    if (error) throw new Error(`Could not read the subscription: ${error.message}`)
+    if (error) failRead("Could not read the subscription", orgId, error)
     return data
   }
 
@@ -331,7 +341,7 @@ export async function getOrgSubscription(orgId: string): Promise<OrgSubscription
     },
     { onConflict: "org_id", ignoreDuplicates: true }
   )
-  if (writeError) throw new Error(`Could not start the trial: ${writeError.message}`)
+  if (writeError) failRead("Could not start the trial", orgId, writeError)
 
   if (pickedTier) await clearPendingTrialTier()
 
@@ -369,7 +379,7 @@ export async function isLimitExceeded(
         .select("id", { count: "exact", head: true })
         .eq("org_id", orgId)
       // A failed count must not read as zero donors (that would let any add through).
-      if (error) throw new Error(`Could not count donors: ${error.message}`)
+      if (error) failRead("Could not count donors", orgId, error)
       return (count ?? 0) >= cap
     }
     case "ai_insights": {
@@ -405,7 +415,7 @@ async function readMonthlyUsage(orgId: string, metric: MeteredMetric): Promise<n
     .order("period_start", { ascending: false })
     .limit(1)
     .maybeSingle()
-  if (error) throw new Error(`Could not read ${metric} usage: ${error.message}`)
+  if (error) failRead(`Could not read ${metric} usage`, orgId, error)
   return usage?.count ?? 0
 }
 

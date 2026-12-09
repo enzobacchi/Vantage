@@ -69,6 +69,8 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }))
 
+const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) => (db.cookies.has(name) ? { value: db.cookies.get(name) } : undefined),
@@ -230,6 +232,7 @@ describe("getOrgSubscription", () => {
     db.writeError = null
     db.filters = []
     db.cookies.clear()
+    logged.mockClear()
   })
 
   it("returns an existing row untouched and writes nothing", async () => {
@@ -249,8 +252,16 @@ describe("getOrgSubscription", () => {
 
   it("throws on a failed read and never writes a trial over the row", async () => {
     db.readResults = [{ data: null, error: { message: "canceling statement due to statement timeout" } }]
-    await expect(getOrgSubscription("org-1")).rejects.toThrow(/statement timeout/)
+    await expect(getOrgSubscription("org-1")).rejects.toThrow("Could not read the subscription.")
     expect(db.writes).toHaveLength(0)
+  })
+
+  it("logs the database's words but keeps them out of the thrown message", async () => {
+    db.readResults = [{ data: null, error: { message: "canceling statement due to statement timeout" } }]
+    const thrown = await getOrgSubscription("org-1").catch((e: Error) => e)
+    expect(thrown).toBeInstanceOf(Error)
+    expect((thrown as Error).message).not.toMatch(/statement timeout/)
+    expect(logged.mock.calls.flat().join(" ")).toMatch(/statement timeout/)
   })
 
   it("writes the default trial once when the row is truly missing, without overwriting", async () => {
@@ -290,12 +301,12 @@ describe("getOrgSubscription", () => {
   it("throws when the trial cannot be written", async () => {
     db.readResults = [{ data: null, error: null }]
     db.writeError = { message: "connection reset" }
-    await expect(getOrgSubscription("org-new")).rejects.toThrow(/connection reset/)
+    await expect(getOrgSubscription("org-new")).rejects.toThrow("Could not start the trial.")
   })
 
   it("throws when the row cannot be read back after writing", async () => {
     db.readResults = [{ data: null, error: null }, { data: null, error: { message: "timeout" } }]
-    await expect(getOrgSubscription("org-new")).rejects.toThrow(/timeout/)
+    await expect(getOrgSubscription("org-new")).rejects.toThrow("Could not read the subscription.")
   })
 })
 
@@ -329,14 +340,14 @@ describe("limit checks when a read fails", () => {
 
   it("throws on a failed usage read instead of reading it as zero", async () => {
     db.usageResult = { data: null, error: { message: "statement timeout" } }
-    await expect(isLimitExceeded("org-1", "ai_insights")).rejects.toThrow(/statement timeout/)
+    await expect(isLimitExceeded("org-1", "ai_insights")).rejects.toThrow("Could not read ai_insights usage.")
     db.readResults = [{ data: trialRow, error: null }]
-    await expect(getUsage("org-1", "chat_messages")).rejects.toThrow(/statement timeout/)
+    await expect(getUsage("org-1", "chat_messages")).rejects.toThrow("Could not read chat_messages usage.")
   })
 
   it("throws on a failed donor count instead of reading it as zero", async () => {
     db.donorCountResult = { count: null, error: { message: "connection reset" } }
-    await expect(isLimitExceeded("org-1", "donors")).rejects.toThrow(/connection reset/)
+    await expect(isLimitExceeded("org-1", "donors")).rejects.toThrow("Could not count donors.")
   })
 
   it("blocks adding donors at the plan's cap", async () => {

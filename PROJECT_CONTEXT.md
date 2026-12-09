@@ -132,6 +132,13 @@ Data-exit and legal-promise gaps from the Nov 2026 pitch fact check (plan: one P
 - [x] Server-side chat confirm gate (`lib/chat/confirm-gate.ts`), applied to `create_donor` and `create_donation` (owner decision 2026-11-05; extended to the rebrand's `log_interaction`/`create_task` in the 2026-11-25 merge). Approvals are stored server-side (`chat_pending_writes`, migration `20261106000000`), single-use, valid for one follow-up request and 30 minutes. Differs from the working-tree version, which read client-sent history (broken on mobile). Still open: the gate proves the user replied, not that they said yes; a Confirm button in chat would close that.
 - [ ] TOTP MFA per `docs/plans/2026-11-mfa-totp.md` (auth + mobile; separate session)
 
+Following up with new signups (Enzo, 2026-12-08: Riverside Farm Institute signed up on 2026-11-08, never added a donor, and nobody noticed). Design: `docs/superpowers/specs/2026-12-08-signup-follow-up-design.md`.
+
+- [ ] Slice 1 (built 2026-12-08 on branch `feat/signup-follow-up`, PR open, not merged): a personal welcome note from Enzo replaces the automatic welcome at signup, Enzo gets a heads-up per signup, optional phone on the signup form. Off until `FOUNDER_EMAIL_FROM` is set in Vercel (the heads-up goes out as soon as it merges, to `FEEDBACK_EMAIL_TO`)
+- [ ] Slice 2: a daily check (riding on the trial-reminders cron) that tells Enzo about trials that haven't got going, e.g. no donors after 3 days
+- [ ] The pay-first signup (`/api/auth/link-stripe-checkout`) makes an organisation without either email
+- [ ] A list of trials and how far each got; making import itself easier
+
 ### 3.2 Roadmap (not built)
 
 Verified absent from the codebase. Not current stack — do not describe these as existing.

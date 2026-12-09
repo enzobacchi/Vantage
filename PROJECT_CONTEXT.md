@@ -135,6 +135,7 @@ Data-exit and legal-promise gaps from the Nov 2026 pitch fact check (plan: one P
 Following up with new signups (Enzo, 2026-12-08: Riverside Farm Institute signed up on 2026-11-08, never added a donor, and nobody noticed). Design: `docs/superpowers/specs/2026-12-08-signup-follow-up-design.md`.
 
 - [ ] Slice 1 (built 2026-12-08 on branch `feat/signup-follow-up`, PR open, not merged): a personal welcome note from Enzo replaces the automatic welcome at signup, Enzo gets a heads-up per signup, optional phone on the signup form. Off until `FOUNDER_EMAIL_FROM` is set in Vercel (the heads-up goes out as soon as it merges, to `FEEDBACK_EMAIL_TO`)
+- [ ] Trial stages (built 2026-12-08 on branch `feat/trial-stages`, PR open, not merged; built on slice 1): notes from Enzo at about a week left, two days left and the day after the trial ends, a thank-you after the first payment (`lib/trial-emails/`; migration `20261219000000_trial_stage_emails`, to apply to production by hand after merge, before the next cron run), a new organisation's first page in v2 at once, and no v1 setup wizard on v2. Approved in the plan of 2026-12-08 after the new-user journey audit (https://claude.ai/artifact/1fDW53k9Qc7HLvPHwD7951)
 - [ ] Slice 2: a daily check (riding on the trial-reminders cron) that tells Enzo about trials that haven't got going, e.g. no donors after 3 days
 - [ ] The pay-first signup (`/api/auth/link-stripe-checkout`) makes an organisation without either email
 - [ ] A list of trials and how far each got; making import itself easier

@@ -1,11 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { useRouter } from "next/navigation"
-import { toast } from "sonner"
 
 import { getConnectionsV2 } from "@/app/actions/connections"
-import { resetOnboarding } from "@/app/actions/onboarding"
 import { ConnectionsSkeleton } from "@/components/v2/connections/connections-skeleton"
 import { ExportSection } from "@/components/v2/connections/export-section"
 import { GiftsPicture } from "@/components/v2/connections/gifts-picture"
@@ -15,7 +12,7 @@ import { SpreadsheetSection } from "@/components/v2/connections/spreadsheet-sect
 import { useGmail } from "@/components/v2/connections/use-gmail"
 import { useQuickBooks } from "@/components/v2/connections/use-quickbooks"
 import { useReturnMessages } from "@/components/v2/connections/use-return-messages"
-import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
+import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
 import { ScoutLine } from "@/components/v2/scout-line"
 import { buildPicture } from "@/lib/connections/arrivals"
@@ -27,13 +24,11 @@ const WRAP = "mx-auto flex w-full max-w-[1208px] flex-col gap-10 px-4 py-6 text-
 
 /** The v2 Connections screen: is everything flowing, what is plugged in, and the way out. */
 export default function ConnectionsV2() {
-  const router = useRouter()
   const [data, setData] = React.useState<ConnectionsV2Data | null>(null)
   const [failed, setFailed] = React.useState<false | "retry" | "final">(false)
   // undefined = nobody has opened or closed a panel yet, so the page chooses (see `openPanel` below).
   const [open, setOpen] = React.useState<PanelId | null | undefined>(undefined)
   const [connectError, setConnectError] = React.useState<string | null>(null)
-  const [resettingTour, setResettingTour] = React.useState(false)
   const requestId = React.useRef(0)
 
   const load = React.useCallback(async () => {
@@ -89,22 +84,6 @@ export default function ConnectionsV2() {
       void gmail.reloadStatus()
     },
   })
-
-  async function replayTour() {
-    setResettingTour(true)
-    try {
-      const res = await resetOnboarding()
-      if (!res.success) {
-        toast.error(res.error ?? "Could not reopen the tour.")
-        return
-      }
-      toast.success("Reopening the tour…")
-      router.push("/dashboard")
-      router.refresh()
-    } finally {
-      setResettingTour(false)
-    }
-  }
 
   if (failed && !data) {
     return (
@@ -197,12 +176,6 @@ export default function ConnectionsV2() {
       />
 
       <ExportSection userEmail={data.userEmail} />
-
-      <footer>
-        <button type="button" className={BTN_TEXT} disabled={resettingTour} onClick={() => void replayTour()}>
-          Replay the welcome tour
-        </button>
-      </footer>
     </div>
   )
 }

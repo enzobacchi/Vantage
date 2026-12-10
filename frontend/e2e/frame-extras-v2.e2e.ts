@@ -232,7 +232,7 @@ const feedback = (page: Page) => page.getByTestId("header-feedback")
 const captureBar = (page: Page) => page.locator('button[aria-keyshortcuts="Meta+K Control+K"]')
 const phoneBar = (page: Page) => page.locator('[data-slot="phone-bar"]')
 const feedbackDialog = (page: Page) => page.getByRole("dialog", { name: "Help & Feedback" })
-const scoutDialog = (page: Page) => page.getByRole("dialog", { name: "Scout, the Vantage Agent" })
+const scoutDialog = (page: Page) => page.getByRole("complementary", { name: "Scout" })
 const pointsDialog = (page: Page) => page.getByTestId("points-dialog")
 const pointsInput = (page: Page, key: string) => page.getByTestId(`points-input-${key}`)
 
@@ -272,6 +272,8 @@ test("header: both buttons with labels at 1440, icon only at 800, gone at 375", 
 
   await askScout(page).click()
   await expect(scoutDialog(page)).toBeVisible()
+  // Escape closes Scout once the cursor is in its box (the page beside it keeps its own Escape).
+  await expect(scoutDialog(page).getByPlaceholder("Ask Scout anything")).toBeFocused()
   await page.keyboard.press("Escape")
   await expect(scoutDialog(page)).toHaveCount(0)
 

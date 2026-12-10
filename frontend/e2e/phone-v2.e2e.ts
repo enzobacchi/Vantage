@@ -328,9 +328,14 @@ test("no top bar and no drawer on a phone; the computer frame is back at 1024", 
   await expect(phoneBar(page)).toBeHidden()
 })
 
-test("Scout's full page has no bar", async ({ page }) => {
-  await loaded(page, "/chat")
-  await expect(phoneBar(page)).toHaveCount(0)
+test("the old chat address opens Scout over the whole phone, bar included", async ({ page }) => {
+  await page.goto("/chat")
+  const scout = page.getByRole("complementary", { name: "Scout" })
+  await expect(scout).toBeVisible()
+  const size = await scout.boundingBox()
+  expect(Math.round(size?.height ?? 0)).toBe(page.viewportSize()?.height)
+  await scout.getByRole("button", { name: "Close Scout" }).click()
+  await expect(phoneBar(page)).toBeVisible()
 })
 
 test("no sideways page scroll at 320 and 375", async ({ page }) => {

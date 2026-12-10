@@ -177,6 +177,8 @@ Scout drafts and suggests; a person approves. Every drafted email, tag and touch
 
 150–200ms, ease-out, colour and opacity only. A meter may animate its fill once when it changes. Honour `prefers-reduced-motion`.
 
+One named exception (owner's decision, 2026-12-09): Scout's dot, where Scout is live, splits into three and circles while Scout thinks (`pages/scout.md` → The dot). Nothing else may move this way.
+
 ---
 
 ## Where this departs from the ui-ux-pro-max recommendation

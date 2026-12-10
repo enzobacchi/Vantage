@@ -19,7 +19,7 @@ export type ActionOutput = {
 } & Record<string, unknown>
 
 /** Pull the action fields out of a tool output — previews nest them, results are flat. */
-function fieldsOf(output: ActionOutput): Record<string, unknown> {
+export function fieldsOf(output: ActionOutput): Record<string, unknown> {
   return output.requires_confirmation ? (output.preview ?? {}) : output
 }
 
@@ -45,7 +45,7 @@ const INTERACTION_META: Record<string, { icon: React.ElementType; verb: string; 
  * Resolve real donor names from the (org-scoped) profile action rather than
  * trusting the name in the tool output, which can be a privacy placeholder.
  */
-function useDonorNames(ids: string[]) {
+export function useDonorNames(ids: string[]) {
   const [names, setNames] = React.useState<Record<string, string>>({})
   const key = [...new Set(ids)].sort().join(",")
   React.useEffect(() => {
@@ -66,7 +66,7 @@ function useDonorNames(ids: string[]) {
   return names
 }
 
-function describe(tool: string, f: Record<string, unknown>, done: boolean, donorName: string) {
+export function describe(tool: string, f: Record<string, unknown>, done: boolean, donorName: string) {
   if (tool === "log_interaction") {
     const meta = INTERACTION_META[str(f.type)] ?? INTERACTION_META.note
     return {

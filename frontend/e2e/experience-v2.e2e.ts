@@ -38,7 +38,7 @@ test.beforeEach(async ({ page }) => {
 
 const bar = (page: Page) => page.getByRole("button", { name: PLACEHOLDER })
 const capture = (page: Page) => page.getByRole("dialog").filter({ has: page.getByPlaceholder(PLACEHOLDER) })
-const scout = (page: Page) => page.getByRole("dialog", { name: "Scout, the Vantage Agent" })
+const scout = (page: Page) => page.getByRole("complementary", { name: "Scout" })
 
 async function openCapture(page: Page) {
   await expect(async () => {
@@ -147,6 +147,9 @@ test("Enter pressed before the lookup answers is kept, and sends the sentence to
   await page.keyboard.press("Enter")
   await expect(capture(page)).toBeVisible()
   release()
+  // A question is answered in the capture window; "Keep talking" carries it into Scout's panel.
+  await expect(page.getByTestId("quick-answer")).toBeVisible()
+  await page.getByTestId("quick-keep-talking").click()
   await expect(scout(page)).toBeVisible()
   await expect(scout(page).getByText(QUESTION)).toBeVisible()
 })
@@ -157,6 +160,9 @@ test("a question that is not a donor goes to Scout on Enter", async ({ page }) =
   await page.getByPlaceholder(PLACEHOLDER).fill(QUESTION)
   await expect(capture(page).getByText("No donors found")).toBeVisible()
   await page.keyboard.press("Enter")
+  // A question is answered in the capture window; "Keep talking" carries it into Scout's panel.
+  await expect(page.getByTestId("quick-answer")).toBeVisible()
+  await page.getByTestId("quick-keep-talking").click()
   await expect(scout(page)).toBeVisible()
   await expect(scout(page).getByText(QUESTION)).toBeVisible()
 })

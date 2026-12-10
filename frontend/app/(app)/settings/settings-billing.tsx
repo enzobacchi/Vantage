@@ -30,7 +30,7 @@ import { Progress } from "@/components/ui/progress"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
 
-import { SettingsDataExport } from "@/app/settings/settings-data-export"
+import { SettingsDataExport } from "@/app/(app)/settings/settings-data-export"
 import { useBilling, type UseBilling } from "@/components/billing/use-billing"
 import { billingModel, type BillingModel, type PlanRow, type Usage } from "@/lib/billing/model"
 import type { ChangePreview } from "@/lib/billing/service"

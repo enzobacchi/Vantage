@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react"
 import dynamic from "next/dynamic"
+import { useRouter } from "next/navigation"
 
 import { useAppShell } from "@/components/app-shell"
 import { useNav } from "@/components/nav-context"
@@ -23,7 +24,6 @@ const V1_VIEWS = {
   donations: () => import("@/components/views/donations-view").then((m) => m.DonationsView),
   "donor-map": () => import("@/components/views/donor-map-view").then((m) => m.DonorMapView),
   "saved-reports": () => import("@/components/views/saved-reports-view").then((m) => m.SavedReportsView),
-  settings: () => import("@/components/views/settings-view").then((m) => m.SettingsView),
   tasks: () => import("@/components/views/tasks-view").then((m) => m.TasksView),
 } as const
 
@@ -53,7 +53,6 @@ const DonorCRMView = lazyView(V1_VIEWS["donor-crm"])
 const DonationsView = lazyView(V1_VIEWS.donations)
 const DonorMapView = lazyView(V1_VIEWS["donor-map"])
 const SavedReportsView = lazyView(V1_VIEWS["saved-reports"])
-const SettingsView = lazyView(V1_VIEWS.settings)
 const TasksView = lazyView(V1_VIEWS.tasks)
 
 /** For a v1 organisation: fetch every v1 screen's code once the page is up. Renders nothing. */
@@ -138,13 +137,22 @@ function TasksPage() {
   return ui === "v2" ? <TasksV2 /> : <TasksView />
 }
 
+/** The old settings screen at `/dashboard?view=settings` is gone: that address goes to Settings. */
+function ToSettings() {
+  const router = useRouter()
+  useEffect(() => {
+    router.replace("/settings")
+  }, [router])
+  return null
+}
+
 const VIEWS = {
   dashboard: HomeView,
   "donor-crm": DonorsView,
   donations: GivingView,
   "donor-map": MapView,
   "saved-reports": ReportsView,
-  settings: SettingsView,
+  settings: ToSettings,
   tasks: TasksPage,
 } as const
 

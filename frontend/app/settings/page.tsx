@@ -18,6 +18,7 @@ import { SettingsYearEndReceipts } from "@/app/settings/settings-year-end-receip
 import { SettingsSidebarNav } from "@/app/settings/settings-sidebar-nav"
 import { VALID_TABS, SETTINGS_NAV } from "@/app/settings/settings-nav-config"
 import { useAppShell } from "@/components/app-shell"
+import { BillingSkeleton } from "@/components/v2/billing/billing-skeleton"
 import { ConnectionsSkeleton } from "@/components/v2/connections/connections-skeleton"
 import { SettingsFrameV2 } from "@/components/v2/connections/settings-frame-v2"
 import {
@@ -32,9 +33,13 @@ const ConnectionsV2 = dynamic(() => import("@/components/v2/connections/connecti
   loading: () => <ConnectionsSkeleton />,
 })
 
+const BillingV2 = dynamic(() => import("@/components/v2/billing/billing-v2"), {
+  loading: () => <BillingSkeleton />,
+})
+
 /**
  * Settings. v1 organisations get today's pages unchanged. In v2 the Integrations address is the
- * Connections page, which stands on its own; every other tab is still today's page under today's
+ * Connections page and the Billing address is the Billing page, which stand on their own; every other tab is still today's page under today's
  * "Settings" heading (the v2 layout leaves the heading to this file, since only the page knows the tab).
  */
 export default function SettingsPage() {
@@ -42,6 +47,7 @@ export default function SettingsPage() {
   const searchParams = useSearchParams()
   if (ui !== "v2") return <SettingsPageV1 />
   if (searchParams.get("tab") === "integrations") return <ConnectionsV2 />
+  if (searchParams.get("tab") === "billing") return <BillingV2 />
   return (
     <SettingsFrameV2>
       <SettingsPageV1 />

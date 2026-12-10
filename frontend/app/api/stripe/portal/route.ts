@@ -1,16 +1,18 @@
 import { NextResponse } from "next/server"
 import Stripe from "stripe"
-import { requireUserOrg } from "@/lib/auth"
+import { billingCaller } from "@/lib/billing/caller"
 import { getStripe } from "@/lib/stripe"
 import { createAdminClient } from "@/lib/supabase/admin"
 
 /**
  * POST /api/stripe/portal
- * Creates a Stripe Customer Portal session for managing subscription,
- * payment methods, and invoices.
+ * Opens Stripe's hosted page straight at the card form, so an owner or admin
+ * can update the card on file. Plans, cancelling and invoices live on our own
+ * Billing page; the portal's configuration (in Stripe) has plan switching and
+ * cancelling turned off. Also behind /api/billing/portal for the phone app.
  */
 export async function POST() {
-  const auth = await requireUserOrg()
+  const auth = await billingCaller({ manage: true })
   if (!auth.ok) return auth.response
 
   const admin = createAdminClient()
@@ -34,6 +36,10 @@ export async function POST() {
     const session = await stripe.billingPortal.sessions.create({
       customer: org.stripe_customer_id,
       return_url: `${appUrl}/settings?tab=billing`,
+      flow_data: {
+        type: "payment_method_update",
+        after_completion: { type: "redirect", redirect: { return_url: `${appUrl}/settings?tab=billing&card=updated` } },
+      },
     })
     return NextResponse.json({ url: session.url })
   } catch (e) {

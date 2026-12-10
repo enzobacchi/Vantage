@@ -46,7 +46,7 @@ export function RecentGiftsCard({ gifts, onRetry, quickBooksConnected, canConnec
                 </Link>
               )}
               <Link prefetch={false} href={LOG_GIFT_HREF} className={BTN_SECONDARY}>
-                Log a gift
+                Add a gift by hand
               </Link>
             </div>
           )}

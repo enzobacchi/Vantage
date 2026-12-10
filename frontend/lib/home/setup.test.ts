@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 
+import { ADD_GIFT_HREF } from "../giving/add-gift"
 import {
   CONNECTIONS_HREF,
   LOG_GIFT_HREF,
@@ -17,7 +18,8 @@ const BOOLS = [false, true]
 describe("constants", () => {
   it("pins the hrefs", () => {
     expect(CONNECTIONS_HREF).toBe("/settings?tab=integrations")
-    expect(LOG_GIFT_HREF).toBe("/dashboard/donations/entry")
+    expect(LOG_GIFT_HREF).toBe(ADD_GIFT_HREF)
+    expect(LOG_GIFT_HREF).toBe("/dashboard?view=donations&add=1")
   })
 })
 

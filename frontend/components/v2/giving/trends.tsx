@@ -1,7 +1,6 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
 import { Calendar } from "lucide-react"
 
 import { getGivingTrendsV2 } from "@/app/actions/giving"
@@ -35,6 +34,8 @@ interface TrendsProps {
   onYearChange: (year: TrendsYear) => void
   /** Opens All gifts with Fund: No fund yet and these dates. */
   onShowNoFund: (range: { from: IsoDate; to: IsoDate }) => void
+  /** Opens the add-a-gift sheet. */
+  onAdd: () => void
   /** True while Trends is the tab on screen and Giving is the view on screen. */
   active: boolean
   /** Changes when a gift was changed on another tab: the numbers here are read again. */
@@ -61,7 +62,7 @@ function TrendsSkeleton() {
   )
 }
 
-export function Trends({ shell, year, onYearChange, onShowNoFund, active, refreshKey = 0 }: TrendsProps) {
+export function Trends({ shell, year, onYearChange, onShowNoFund, onAdd, active, refreshKey = 0 }: TrendsProps) {
   const [data, setData] = React.useState<TrendsData | null>(null)
   const [failed, setFailed] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
@@ -174,9 +175,9 @@ export function Trends({ shell, year, onYearChange, onShowNoFund, active, refres
         <section className="flex flex-col items-start gap-3 rounded-[20px] bg-surface p-6 md:p-7">
           <h2 className="m-0 text-lg leading-[26px] font-bold">No gifts yet.</h2>
           <p className="m-0 text-ink-2">Connect QuickBooks and they arrive on their own, or add one by hand.</p>
-          <Link prefetch={false} href="/dashboard/donations/entry" className={BTN_SECONDARY}>
+          <button type="button" data-testid="trends-empty-add" onClick={onAdd} className={BTN_SECONDARY}>
             Add a gift by hand
-          </Link>
+          </button>
         </section>
       </div>
     )

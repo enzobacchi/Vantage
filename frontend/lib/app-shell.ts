@@ -61,10 +61,7 @@ export const V2_MENU: { main: readonly (readonly V2MenuItem[])[]; setup: readonl
         id: "giving",
         label: "Giving",
         view: "donations",
-        children: [
-          { id: "log-gift", label: "Log a gift", href: "/dashboard/donations/entry" },
-          { id: "grants", label: "Grants", href: "/dashboard/grants" },
-        ],
+        children: [{ id: "grants", label: "Grants", href: "/dashboard/grants" }],
       },
       { id: "campaigns", label: "Campaigns", href: "/dashboard/campaigns" },
     ],
@@ -102,7 +99,8 @@ export function v2ActiveItem(pathname: string, search: string): string | null {
   if (under("/dashboard/campaigns")) return "campaigns"
   if (under("/dashboard/grants")) return "grants"
   if (under("/dashboard/mailings")) return "mailings"
-  if (under("/dashboard/donations/entry")) return "log-gift"
+  // The old entry page: v2 sends it on to Giving, so Giving is lit while it does.
+  if (under("/dashboard/donations/entry")) return "giving"
   if (under("/dashboard/donors") || under("/donors")) return "donors"
   if (under(SETTINGS_PATH)) return params.get("tab") === "integrations" ? "connections" : "settings"
   return null

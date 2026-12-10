@@ -637,9 +637,9 @@ test.describe("Campaigns v2", () => {
     const names = (await main(page).getByRole("link").allTextContents()).map((t) => t.trim())
     const giving = names.indexOf("Giving")
     expect(giving, `menu: ${names.join(", ")}`).toBeGreaterThanOrEqual(0)
-    // Only Giving's own sub-items sit between them.
+    // Only Giving's own sub-item sits between them.
     const between = names.slice(giving + 1, names.indexOf("Campaigns"))
-    expect(between.filter((name) => !["Log a gift", "Grants"].includes(name)), `menu: ${names.join(", ")}`).toEqual([])
+    expect(between.filter((name) => name !== "Grants"), `menu: ${names.join(", ")}`).toEqual([])
     // Reports comes later in the menu (Mailings joined between them in slice 11).
     expect(names.indexOf("Reports")).toBeGreaterThan(names.indexOf("Campaigns"))
 

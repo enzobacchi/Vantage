@@ -1,16 +1,18 @@
 "use client"
 
 import * as React from "react"
-import Link from "next/link"
+import { useSearchParams } from "next/navigation"
 
 import { getGivingShellV2 } from "@/app/actions/giving"
 import { useNav } from "@/components/nav-context"
+import { AddGiftSheet } from "@/components/v2/giving/add-gift-sheet"
 import { AllGifts } from "@/components/v2/giving/all-gifts"
 import { GivingSkeleton } from "@/components/v2/giving/giving-skeleton"
 import { GivingTabs, panelDomId, tabDomId } from "@/components/v2/giving/giving-tabs"
 import { Trends } from "@/components/v2/giving/trends"
 import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
+import { ADD_GIFT_PARAM } from "@/lib/giving/add-gift"
 import { DEFAULT_QUERY } from "@/lib/giving/query"
 import {
   DEFAULT_GIVING_STATE,
@@ -21,18 +23,30 @@ import {
 import type { GiftsQuery, GivingListState, GivingShell, GivingTab, IsoDate, TrendsYear } from "@/lib/giving/types"
 
 const COLUMN = "mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-7 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
-const ENTRY_HREF = "/dashboard/donations/entry"
 const STALE_AFTER_MS = 60_000
 
-function Header() {
+function Header({ onAdd }: { onAdd?: () => void }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <h1 className="m-0 text-[28px]/[36px] font-bold tracking-[-0.025em] text-ink md:text-[32px]/[40px]">Giving</h1>
-      <Link prefetch={false} href={ENTRY_HREF} data-testid="add-gift-by-hand" className={BTN_SECONDARY}>
-        Add a gift by hand
-      </Link>
+      {/* Only once the frame has loaded: the sheet needs today and the organisation's labels. */}
+      {onAdd && (
+        <button type="button" data-testid="add-gift-by-hand" onClick={onAdd} className={BTN_SECONDARY}>
+          Add a gift by hand
+        </button>
+      )}
     </header>
   )
+}
+
+/** True once when the address asks for the add-a-gift sheet ("?add=1"); the word is then taken out of the address. */
+function takeAddFromAddress(): boolean {
+  const params = new URLSearchParams(window.location.search)
+  if (!params.has(ADD_GIFT_PARAM)) return false
+  params.delete(ADD_GIFT_PARAM)
+  const rest = params.toString()
+  window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`)
+  return true
 }
 
 /** A tab named in the address ("?tab=trends"), read once, and taken out of the address. */
@@ -57,6 +71,11 @@ export function GivingV2() {
   const [visited, setVisited] = React.useState<GivingTab[]>([])
   /** Counts the changes made to gifts on All gifts, so Trends knows its numbers are out of date. */
   const [giftsVersion, setGiftsVersion] = React.useState(0)
+  /** Counts the gifts added by hand, so All gifts reads its list again. */
+  const [addedVersion, setAddedVersion] = React.useState(0)
+  const [adding, setAdding] = React.useState(false)
+  // Read so that asking for the sheet again while Giving is already on screen (the search box's "Log a gift") is noticed.
+  const addAsked = useSearchParams().has(ADD_GIFT_PARAM)
 
   const requestId = React.useRef(0)
   const hasShell = React.useRef(false)
@@ -113,6 +132,16 @@ export function GivingV2() {
     if (at !== null && Date.now() - at > STALE_AFTER_MS) void load(true)
   }, [onScreen, load])
 
+  React.useEffect(() => {
+    if (!onScreen || !addAsked) return
+    if (takeAddFromAddress()) void Promise.resolve().then(() => setAdding(true))
+  }, [onScreen, addAsked])
+
+  // Leaving Giving puts the sheet away for good; it must not come back, blank, on the way back.
+  React.useEffect(() => {
+    if (!onScreen) void Promise.resolve().then(() => setAdding(false))
+  }, [onScreen])
+
   const retry = React.useCallback(() => {
     setFailed(false)
     void load(false)
@@ -141,6 +170,13 @@ export function GivingV2() {
   )
   const onYearChange = React.useCallback((year: TrendsYear) => setState((s) => ({ ...s, year })), [])
   const onGiftsChanged = React.useCallback(() => setGiftsVersion((n) => n + 1), [])
+  const openAdd = React.useCallback(() => setAdding(true), [])
+  const closeAdd = React.useCallback(() => setAdding(false), [])
+  const onGiftAdded = React.useCallback(() => {
+    setGiftsVersion((n) => n + 1)
+    setAddedVersion((n) => n + 1)
+    void load(true)
+  }, [load])
   const onShowNoFund = React.useCallback(
     (range: { from: IsoDate; to: IsoDate }) =>
       setState((s) => ({
@@ -169,7 +205,7 @@ export function GivingV2() {
 
   return (
     <div data-testid="giving-v2" className={COLUMN}>
-      <Header />
+      <Header onAdd={openAdd} />
       <GivingTabs current={state.tab} onChange={onTabChange} />
       {/* Both panels always exist, so each tab's aria-controls points at something; their content mounts on first open. */}
       <div
@@ -187,6 +223,9 @@ export function GivingV2() {
             onChange={onGiftsChange}
             onShellStale={reloadShell}
             onGiftsChanged={onGiftsChanged}
+            onAdd={openAdd}
+            reloadKey={addedVersion}
+            adding={adding}
             active={onScreen && state.tab === "gifts"}
           />
         )}
@@ -204,11 +243,13 @@ export function GivingV2() {
             year={state.year}
             onYearChange={onYearChange}
             onShowNoFund={onShowNoFund}
+            onAdd={openAdd}
             active={onScreen && state.tab === "trends"}
             refreshKey={giftsVersion}
           />
         )}
       </div>
+      <AddGiftSheet open={adding && onScreen} shell={shell} onClose={closeAdd} onSaved={onGiftAdded} onShellStale={reloadShell} />
     </div>
   )
 }

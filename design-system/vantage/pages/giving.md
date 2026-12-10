@@ -13,7 +13,7 @@ Two jobs, one tab each.
 
 ## Frame
 
-1. **Header** — "Giving". Button: Add a gift by hand (secondary; opens `/dashboard/donations/entry`). There is no filled indigo button on this screen: entering by hand is never the front door.
+1. **Header** — "Giving". Button: Add a gift by hand (secondary; opens the sheet described under "Add a gift by hand" below). There is no filled indigo button on this screen: entering by hand is never the front door.
 2. **Tab bar** — All gifts · Trends. Real tabs (`role="tablist"`, arrow keys, Home and End, `aria-selected`), 44px tall, 8px apart, no line under the row. The current one is a soft pill like the current item in the menu (`--indigo-soft` fill, `--indigo-text`, weight 600, 12px corners); the others are `--ink-2`, with a `--surface-2` fill on hover (owner's choice, 2026-12-04). Built from one list of tabs so "Arrived" can be added as one entry. Giving opens on All gifts; the last tab used is remembered for the browser tab. `?tab=trends` in the address opens Trends once and is then removed from the address.
 
 Each tab loads the first time it is opened and stays mounted.
@@ -285,7 +285,16 @@ Nothing is on screen that is not real. These wait for the feature behind them:
 
 Not carried over from the v1 list: the choice of 25, 50 or 100 rows a page.
 
-Until its own release, "Add a gift by hand" opens the existing entry page.
+## Add a gift by hand (release 2)
+
+The job: someone has a cheque, cash or a stack of envelopes and wants them in Vantage without leaving the list. It is a sheet, not a page, and never the front door: the button stays secondary.
+
+- **Where it opens**: a sheet from the right, 440px beside the list, the full width of a phone (the same frame as the gift details panel). It does not block the page and never closes on a click outside, so a half-typed gift is not lost. Opened by the header button, the two empty states, the search window's "Add a gift by hand", Home's links, and the address `/dashboard?view=donations&add=1` (the word `add` is taken out of the address once it has opened). The old address `/dashboard/donations/entry` brings a v2 organisation here with the sheet open.
+- **Fields, in order**: Who gave it (search by name or email, six matches at most, or "Add someone new", which opens the donors list's own Add a person window and comes back with that person chosen) · Amount ($ in front; commas and a typed $ are accepted) and Date (today in the viewer's time zone; any real day up to a year ahead) · How it was given (Check first) · Fund, Campaign, Category (each optional: none, one of the organisation's own, or "New fund…" named in place) · Note (optional, 500 characters).
+- **Buttons**, held at the foot of the sheet so they are always in reach: Cancel (reads "Done" once a gift has been added; left out on a phone, where the X closes) · Save and add another (secondary) · Save gift (the sheet's one filled button). Enter in a one-line field saves and closes; Cmd or Ctrl with Enter saves and readies the next.
+- **Save and add another** keeps the date, the method and the three labels, clears the person, amount and note, puts the cursor back in Who gave it, and counts: "2 gifts added so far."
+- **What is said**: on save a toast, "Added $50 from Jane Smith", and the list and Trends behind the sheet reload. What is missing is said under its own field, and the cursor goes to the first one. A label or person removed by someone else meanwhile is said in words, and the lists are read again.
+- **Left out**: a check number, an anonymous tick, a pledge, attaching a receipt, changing or deleting a gift afterwards, and Scout reading a photo of a cheque.
 
 ## Where this departs from the ui-ux-pro-max recommendation
 

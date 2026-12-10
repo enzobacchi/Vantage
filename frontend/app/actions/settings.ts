@@ -3,6 +3,7 @@
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getCurrentUserOrg, getCurrentUserOrgWithRole } from "@/lib/auth"
 import { deleteOrganizationData, removeOrphanedLogins } from "@/lib/org-teardown"
+import { writeOrganization, type OrganizationUpdate } from "@/lib/organization-write"
 
 export type OrganizationProfile = {
   name: string | null
@@ -35,40 +36,17 @@ export async function getOrganizationRole(): Promise<string | null> {
   return org?.role ?? null
 }
 
-export async function updateOrganization(form: {
-  name: string
-  website_url: string
-  logo_url: string
-  tax_id: string
-  legal_501c3_wording: string
-  fiscal_year_start_month?: number
-}): Promise<void> {
+/**
+ * Saves the organisation's details, owner only. Only the fields passed are written, so a screen
+ * that does not show one never erases it (the website address, which neither Settings page shows
+ * any more). v2's stricter checks are in `saveOrganizationV2` (`app/actions/settings-v2.ts`).
+ */
+export async function updateOrganization(form: OrganizationUpdate): Promise<void> {
   const org = await getCurrentUserOrgWithRole()
   if (!org) throw new Error("Unauthorized")
   if (org.role !== "owner") throw new Error("Only the organization owner can update these settings.")
-
-  const update: Record<string, string | number | null> = {
-    name: form.name.trim() || null,
-    website_url: form.website_url.trim() || null,
-    logo_url: form.logo_url.trim() || null,
-    tax_id: form.tax_id.trim() || null,
-    legal_501c3_wording: form.legal_501c3_wording.trim() || null,
-  }
-  if (form.fiscal_year_start_month !== undefined) {
-    const m = form.fiscal_year_start_month
-    if (!Number.isInteger(m) || m < 1 || m > 12) {
-      throw new Error("Fiscal year start month must be 1–12.")
-    }
-    update.fiscal_year_start_month = m
-  }
-
-  const supabase = createAdminClient()
-  const { error } = await supabase
-    .from("organizations")
-    .update(update)
-    .eq("id", org.orgId)
-
-  if (error) throw new Error(error.message)
+  const error = await writeOrganization(org.orgId, form)
+  if (error) throw new Error(error)
 }
 
 /**

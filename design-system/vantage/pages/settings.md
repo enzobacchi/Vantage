@@ -3,7 +3,7 @@
 > Overrides `MASTER.md` where the two differ. Everything else in `MASTER.md` applies.
 > Behind the `experience_v2` organisation switch. A v1 organisation keeps today's Settings tabs unchanged.
 > Designed with the `ui-ux-pro-max` skill (2026-12-10) from the approved Slice 3 plan. Owner's decisions the same day: year-end statements send through Mailings, and also to people who unsubscribed from group email; owners and admins rename, merge and delete funds, fields, tags and templates (members can still add one on the fly); the three in-app notification switches go.
-> **Status: spec, not built.** Three releases: 3a (the frame and Settings itself), 3b (donor set-up on Giving and Donors), 3c (templates and year-end statements on Mailings).
+> **Status: 3a built (2026-12-10, branch `feat/settings-v2`); 3b and 3c not built.** Three releases: 3a (the frame and Settings itself), 3b (donor set-up on Giving and Donors), 3c (templates and year-end statements on Mailings).
 
 ## The job
 
@@ -221,6 +221,12 @@ The server fills the three blanks for every Gmail send, one person at a time, wi
 ## Left out
 
 Profile pictures; changing your sign-in email yourself; resending an invite (cancel and invite again); scopes on API keys; tag colours; printing statements and mailing labels (Slice 7); Scout drafting templates (Slice 5); in-app notifications.
+
+## As built in 3a (where the build differs from this page)
+
+- **Activity log sentences** are the sentence each change stored when it was made (`audit_logs.summary`, which names what changed); the "{action} on a {thing}" wording is only for a row without one. Nothing marks a change as made through Scout yet, so "Scout, for Jane" is not shown.
+- **Gifts** is offered under Show only once something of that kind is logged; adding a gift writes no log line today, so it does not appear.
+- **Tax ID** is checked as 12-3456789 on the v2 page only; v1 saves what it always accepted, so a stored ID in another shape never blocks a v1 save.
 
 ## Where this departs from the ui-ux-pro-max recommendation
 

@@ -1,6 +1,7 @@
 "use client"
 
 import React from "react"
+import { usePathname } from "next/navigation"
 
 import { AppHeader } from "@/components/app-header"
 import { AppShellProvider } from "@/components/app-shell"
@@ -102,6 +103,9 @@ export default function DashboardShell({
   /** A QuickBooks organisation is waiting to be linked to this user (dashboard layout). */
   pendingOrg?: boolean
 }) {
+  // The first-run wizard belongs to the dashboard, as it did before Settings shared this frame:
+  // coming back to Settings from QuickBooks mid-setup must not open it over the page.
+  const onSettings = usePathname()?.startsWith("/settings") ?? false
   return (
     <UiScope ui={ui}>
       <AutoSyncTrigger />
@@ -109,7 +113,12 @@ export default function DashboardShell({
       <StripeCheckoutLinker />
       <TosAcceptanceDialog open={!tosAccepted} />
       <NavProvider>
-        <AppShellProvider ui={ui} org={session?.org} captureVoice={session?.captureVoice ?? false}>
+        <AppShellProvider
+          ui={ui}
+          org={session?.org}
+          captureVoice={session?.captureVoice ?? false}
+          role={session?.role ?? null}
+        >
         <SidebarProvider
           defaultOpen={true}
           style={
@@ -156,7 +165,7 @@ export default function DashboardShell({
           <CommandMenu />
           {/* Wizard lives inside ChatProvider so its seed-prompt chips can call useChatOverlay().
               v1 only: in v2, Home's "Getting set up" is the first-run guide. */}
-          {tosAccepted && ui !== "v2" && <OnboardingWizard open={!onboardingDone} planSummary={planSummary} />}
+          {tosAccepted && ui !== "v2" && !onSettings && <OnboardingWizard open={!onboardingDone} planSummary={planSummary} />}
         </ScoutScope>
         </DonorPopupProvider>
         </ChatProvider>

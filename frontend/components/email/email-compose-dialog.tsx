@@ -6,7 +6,7 @@ import { Mail } from "lucide-react"
 import { toast } from "sonner"
 
 import { listReceiptTemplates, type ReceiptTemplate } from "@/app/actions/receipt-templates"
-import { applyEmailTemplate } from "@/app/settings/settings-email-templates"
+import { applyEmailTemplate } from "@/app/(app)/settings/settings-email-templates"
 import { getEmailRateLimit, type EmailRateLimit } from "@/app/actions/email-rate-limit"
 import { Button } from "@/components/ui/button"
 import {

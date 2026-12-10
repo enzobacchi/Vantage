@@ -17,6 +17,18 @@ export type OrgAssignee = {
 }
 
 export async function listOrgMembers(orgId: string): Promise<MemberProfile[]> {
+  try {
+    return await listOrgMembersOrThrow(orgId)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * As `listOrgMembers`, but a failed read throws instead of looking like an empty team, for a
+ * screen that would otherwise show nobody (or "someone who has left") when the read failed.
+ */
+export async function listOrgMembersOrThrow(orgId: string): Promise<MemberProfile[]> {
   const supabase = createAdminClient()
   const { data: rows, error } = await supabase
     .from("organization_members")
@@ -24,7 +36,8 @@ export async function listOrgMembers(orgId: string): Promise<MemberProfile[]> {
     .eq("organization_id", orgId)
     .order("created_at", { ascending: false })
 
-  if (error || !rows?.length) return []
+  if (error) throw error
+  if (!rows?.length) return []
 
   return resolveMemberProfiles(rows as MemberRow[], async (userId) => {
     const { data } = await supabase.auth.admin.getUserById(userId)

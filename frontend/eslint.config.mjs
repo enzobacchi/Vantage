@@ -49,7 +49,7 @@ const KEPT_COLOURS = [
   // Tag colours.
   { files: ["components/donors/donor-tags-card.tsx", "components/donors/donor-filters.tsx"], allow: ["red", "blue"] },
   // Audit-log action pills.
-  { files: ["app/settings/settings-audit-log.tsx"], allow: ["emerald", "blue", "red", "amber"] },
+  { files: ["app/(app)/settings/settings-audit-log.tsx"], allow: ["emerald", "blue", "red", "amber"] },
   // Map pin ranges (saved in users' browsers).
   { files: ["components/views/donor-map-view.tsx"], allow: ["blue", "red"] },
   // Daily-insight icons.

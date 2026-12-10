@@ -3,24 +3,21 @@
 import dynamic from "next/dynamic"
 import { useSearchParams, useRouter } from "next/navigation"
 
-import { SettingsAuditLog } from "@/app/settings/settings-audit-log"
-import { SettingsBilling } from "@/app/settings/settings-billing"
-import { SettingsApiKeys } from "@/app/settings/settings-api-keys"
-import { SettingsCustomFields } from "@/app/settings/settings-custom-fields"
-import { SettingsDonationOptions } from "@/app/settings/settings-donation-options"
-import { SettingsEmailTemplates } from "@/app/settings/settings-email-templates"
-import { SettingsIntegrations } from "@/app/settings/settings-integrations"
-import { SettingsNotifications } from "@/app/settings/settings-notifications"
-import { SettingsOrganization } from "@/app/settings/settings-organization"
-import { SettingsProfile } from "@/app/settings/settings-profile"
-import { SettingsTeam } from "@/app/settings/settings-team"
-import { SettingsYearEndReceipts } from "@/app/settings/settings-year-end-receipts"
-import { SettingsSidebarNav } from "@/app/settings/settings-sidebar-nav"
-import { VALID_TABS, SETTINGS_NAV } from "@/app/settings/settings-nav-config"
+import { SettingsAuditLog } from "@/app/(app)/settings/settings-audit-log"
+import { SettingsBilling } from "@/app/(app)/settings/settings-billing"
+import { SettingsApiKeys } from "@/app/(app)/settings/settings-api-keys"
+import { SettingsCustomFields } from "@/app/(app)/settings/settings-custom-fields"
+import { SettingsDonationOptions } from "@/app/(app)/settings/settings-donation-options"
+import { SettingsEmailTemplates } from "@/app/(app)/settings/settings-email-templates"
+import { SettingsIntegrations } from "@/app/(app)/settings/settings-integrations"
+import { SettingsNotifications } from "@/app/(app)/settings/settings-notifications"
+import { SettingsOrganization } from "@/app/(app)/settings/settings-organization"
+import { SettingsProfile } from "@/app/(app)/settings/settings-profile"
+import { SettingsTeam } from "@/app/(app)/settings/settings-team"
+import { SettingsYearEndReceipts } from "@/app/(app)/settings/settings-year-end-receipts"
+import { SettingsSidebarNav } from "@/app/(app)/settings/settings-sidebar-nav"
+import { VALID_TABS, SETTINGS_NAV } from "@/app/(app)/settings/settings-nav-config"
 import { useAppShell } from "@/components/app-shell"
-import { BillingSkeleton } from "@/components/v2/billing/billing-skeleton"
-import { ConnectionsSkeleton } from "@/components/v2/connections/connections-skeleton"
-import { SettingsFrameV2 } from "@/components/v2/connections/settings-frame-v2"
 import {
   Select,
   SelectContent,
@@ -29,30 +26,19 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-const ConnectionsV2 = dynamic(() => import("@/components/v2/connections/connections-v2"), {
-  loading: () => <ConnectionsSkeleton />,
-})
-
-const BillingV2 = dynamic(() => import("@/components/v2/billing/billing-v2"), {
-  loading: () => <BillingSkeleton />,
+// v2 Settings: its own side list and pages, with Connections at `tab=integrations`. Loaded on
+// demand, so a v1 organisation downloads none of it.
+const SettingsV2 = dynamic(() => import("@/components/v2/settings/settings-v2"), {
+  loading: () => <div aria-busy="true" className="min-h-[50vh]" />,
 })
 
 /**
- * Settings. v1 organisations get today's pages unchanged. In v2 the Integrations address is the
- * Connections page and the Billing address is the Billing page, which stand on their own; every other tab is still today's page under today's
- * "Settings" heading (the v2 layout leaves the heading to this file, since only the page knows the tab).
+ * Settings. v1 organisations get today's pages unchanged (the "Settings" heading is drawn by
+ * `settings-heading-v1.tsx`). v2 is `components/v2/settings/settings-v2.tsx`.
  */
 export default function SettingsPage() {
   const { ui } = useAppShell()
-  const searchParams = useSearchParams()
-  if (ui !== "v2") return <SettingsPageV1 />
-  if (searchParams.get("tab") === "integrations") return <ConnectionsV2 />
-  if (searchParams.get("tab") === "billing") return <BillingV2 />
-  return (
-    <SettingsFrameV2>
-      <SettingsPageV1 />
-    </SettingsFrameV2>
-  )
+  return ui === "v2" ? <SettingsV2 /> : <SettingsPageV1 />
 }
 
 function SettingsPageV1() {

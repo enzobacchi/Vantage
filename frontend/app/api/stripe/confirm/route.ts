@@ -4,6 +4,7 @@ import { readJsonObject } from "@/lib/http"
 import { getStripe } from "@/lib/stripe"
 import { confirmCheckoutSession } from "@/lib/stripe-subscription-sync"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { thankAfterCheckout } from "@/lib/trial-emails/service"
 
 /**
  * POST /api/stripe/confirm  { session_id }
@@ -45,6 +46,12 @@ export async function POST(req: NextRequest) {
         if (error) throw new Error(error.message)
       },
     })
+
+    // Once per organisation, whether this or the webhook records the checkout first. Not on
+    // "already_synced": a reload of an old checkout's return address is not a new payment.
+    if (result.status === "confirmed") {
+      await thankAfterCheckout(auth.orgId)
+    }
 
     if (result.status === "forbidden" || result.status === "invalid") {
       console.warn(`[stripe/confirm] ${result.status} session=${sessionId} org=${auth.orgId}`)

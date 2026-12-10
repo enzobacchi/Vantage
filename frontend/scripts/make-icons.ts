@@ -42,22 +42,23 @@ function ico(images: ReadonlyArray<{ size: number; data: Buffer }>): Buffer {
 }
 
 async function main(): Promise<void> {
-  const rounded = iconSvg()
+  const bare = iconSvg()
   const write = (name: string, data: Buffer | string) => {
     fs.writeFileSync(path.join(publicDir, name), data)
     const bytes = typeof data === "string" ? Buffer.byteLength(data) : data.length
     console.log(`${name}\t${bytes} bytes`)
   }
 
-  write("icon.svg", rounded)
-  write("icon-32.png", await png(rounded, 32))
+  write("icon.svg", iconSvg({ adaptive: true }))
+  write("icon-32.png", await png(bare, 32))
   write("apple-icon.png", await png(iconSvg({ square: true }), 180))
-  write("icon-192.png", await png(rounded, 192))
-  write("icon-512.png", await png(rounded, 512))
+  const tile = iconSvg({ tile: true })
+  write("icon-192.png", await png(tile, 192))
+  write("icon-512.png", await png(tile, 512))
   write("icon-maskable-512.png", await png(iconSvg({ maskable: true }), 512))
 
   const sizes = [16, 32, 48]
-  const images = await Promise.all(sizes.map(async (size) => ({ size, data: await png(rounded, size) })))
+  const images = await Promise.all(sizes.map(async (size) => ({ size, data: await png(bare, size) })))
   write("favicon.ico", ico(images))
 }
 

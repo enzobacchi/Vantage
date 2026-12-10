@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import {
   ICON_FILES,
   ICON_INDIGO,
+  ICON_INDIGO_DARK,
   ICON_MARIGOLD,
   ICON_SIZE,
   ICON_WHITE,
@@ -29,20 +30,45 @@ describe("mark numbers", () => {
 })
 
 describe("iconSvg", () => {
-  it("uses the three colours and is self-contained", () => {
+  it("uses the brand colours and is self-contained", () => {
     expect(ICON_INDIGO).toBe("#312E81")
+    expect(ICON_INDIGO_DARK).toBe("#A5A3F7")
     expect(ICON_WHITE).toBe("#FFFFFF")
     expect(ICON_MARIGOLD).toBe("#F5A20B")
-    const svg = iconSvg()
-    expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"')
-    expect(svg).toContain('viewBox="0 0 512 512"')
-    for (const c of [ICON_INDIGO, ICON_WHITE, ICON_MARIGOLD]) expect(svg).toContain(c)
-    expect(svg).not.toMatch(/<style|class=|href=|url\(/)
+    for (const svg of [iconSvg(), iconSvg({ adaptive: true }), iconSvg({ tile: true }), iconSvg({ square: true }), iconSvg({ maskable: true })]) {
+      expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"')
+      expect(svg).toContain('viewBox="0 0 512 512"')
+      expect(svg).toContain(`stroke="${ICON_INDIGO}"`)
+      expect(svg).toContain(`fill="${ICON_MARIGOLD}"`)
+      expect(svg).not.toMatch(/class=|href=|url\(|@import/)
+    }
   })
-  it("rounds the default tile and not the maskable one", () => {
-    expect(iconSvg()).toContain('rx="113"')
-    expect(iconSvg({ maskable: true })).not.toContain("rx=")
-    expect(iconSvg({ square: true })).not.toContain("rx=")
+  it("draws the bare mark with no tile where the background shows through", () => {
+    expect(iconSvg()).not.toContain("<rect")
+    expect(iconSvg({ adaptive: true })).not.toContain("<rect")
+    expect(iconSvg()).not.toContain("<style")
+  })
+  it("puts the opaque home-screen icons on a full white square", () => {
+    for (const svg of [iconSvg({ square: true }), iconSvg({ maskable: true })]) {
+      expect(svg).toContain(`<rect width="512" height="512" fill="${ICON_WHITE}"/>`)
+      expect(svg).not.toContain("rx=")
+      expect(svg).not.toContain("<style")
+    }
+  })
+  it("rounds only the installed app's white tile", () => {
+    expect(iconSvg({ tile: true })).toContain(`<rect width="512" height="512" rx="113" ry="113" fill="${ICON_WHITE}"/>`)
+  })
+  it("lightens the V in a dark browser only in the adaptive tab icon", () => {
+    const svg = iconSvg({ adaptive: true })
+    expect(svg).toContain(`@media (prefers-color-scheme: dark){#v{stroke:${ICON_INDIGO_DARK}}}`)
+    expect(svg).toContain('<path id="v"')
+  })
+  it("keeps the bare mark inside the canvas", () => {
+    const { scale, tx, ty } = markTransform(1.2)
+    expect(MARK_BOUNDS.minX * scale + tx).toBeGreaterThanOrEqual(0)
+    expect(MARK_BOUNDS.maxX * scale + tx).toBeLessThanOrEqual(ICON_SIZE)
+    expect(MARK_BOUNDS.minY * scale + ty).toBeGreaterThanOrEqual(0)
+    expect(MARK_BOUNDS.maxY * scale + ty).toBeLessThanOrEqual(ICON_SIZE)
   })
   it("keeps the maskable mark inside the centre 80% circle", () => {
     const { scale, tx, ty } = markTransform(0.56)

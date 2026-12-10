@@ -24,9 +24,11 @@ export async function GET(
 
   // Check AI usage limit before proceeding
   const limitHit = await isLimitExceeded(orgId, "ai_insights")
+  // Read once, before the model is called: a failed read then fails the request
+  // before anything is generated or counted, never after.
+  const sub = await getOrgSubscription(orgId)
+  const plan = resolveTrialLimits(sub.planId, sub.trialTier)
   if (limitHit) {
-    const sub = await getOrgSubscription(orgId)
-    const plan = resolveTrialLimits(sub.planId, sub.trialTier)
     return NextResponse.json(
       {
         error: "AI insight limit reached",
@@ -176,8 +178,6 @@ export async function GET(
   await incrementUsage(orgId, "ai_insights")
 
   // Return result with current usage info
-  const sub = await getOrgSubscription(orgId)
-  const plan = resolveTrialLimits(sub.planId, sub.trialTier)
   const now = new Date()
   const periodStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
   const { data: usageRow } = await supabase

@@ -12,10 +12,9 @@ import {
   readPendingTrialTier,
   type TrialTier,
 } from "@/lib/subscription";
-import { welcomeTrialEmailHtml } from "@/lib/email-templates";
 import { claimFirstOrganization } from "@/lib/first-organization";
-
-const FROM_EMAIL = "Vantage <notifications@vantagedonorai.com>";
+import { cleanPhone } from "@/lib/signup-follow-up/phone";
+import type { NewSignup } from "@/lib/signup-follow-up/send";
 
 export type CurrentUserOrg = {
   userId: string;
@@ -175,7 +174,9 @@ export async function getSessionContext(
     role: "owner",
     orgName: created.orgName,
     orgLogoUrl: null,
-    features: resolveFeatures([]),
+    // Read, not assumed: a new organisation starts with switches on (`startNewOrgFeatures`), and
+    // the request that makes it must already show what every later request will.
+    features: await getOrgFeatures(created.orgId),
   };
 }
 
@@ -277,10 +278,14 @@ async function createFirstOrganization(
     return null;
   }
   if (claim.created) {
-    await sendWelcomeEmail({
+    await welcomeNewSignup({
       email: user.email ?? null,
-      fullName: (user.user_metadata?.full_name as string | undefined) ?? null,
+      fullName: (user.user_metadata?.full_name as string | undefined)?.trim() || null,
+      phone: cleanPhone(user.user_metadata?.phone),
+      orgName: claim.orgName,
+      trialTier,
       trialEndsAt,
+      signedUpAt: user.created_at ? new Date(user.created_at) : new Date(),
     });
   }
   return { orgId: claim.orgId, orgName: claim.orgName };
@@ -317,34 +322,26 @@ async function startTrialSubscription(opts: {
   }
 }
 
-/** The welcome email for a new trial; sent once, by the request that made the organisation. */
-async function sendWelcomeEmail(opts: {
-  email: string | null
-  fullName: string | null
-  trialEndsAt: string
-}): Promise<void> {
-  if (!opts.email) return;
-
+/**
+ * Enzo's welcome to a new signup and his heads-up about them (lib/signup-follow-up); sent once,
+ * by the request that made the organisation. Loaded only then, so other requests skip Resend.
+ */
+async function welcomeNewSignup(signup: NewSignup): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) return;
-
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "https://vantagedonorai.com";
   try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
-    await resend.emails.send({
-      from: FROM_EMAIL,
-      to: opts.email,
-      subject: "Welcome to Vantage — your free trial is active",
-      html: welcomeTrialEmailHtml({
-        firstName: opts.fullName?.split(" ")[0] ?? null,
-        trialEndsAt: opts.trialEndsAt,
-        trialDurationDays: TRIAL_DURATION_DAYS,
-        appUrl: `${appUrl}/dashboard`,
-      }),
+    const { welcomeNewSignup: send, resendSender } = await import("@/lib/signup-follow-up/send");
+    await send(signup, {
+      send: resendSender(apiKey),
+      env: {
+        FOUNDER_EMAIL_FROM: process.env.FOUNDER_EMAIL_FROM,
+        FOUNDER_BOOKING_URL: process.env.FOUNDER_BOOKING_URL,
+        FEEDBACK_EMAIL_TO: process.env.FEEDBACK_EMAIL_TO,
+        NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+      },
     });
   } catch (e) {
-    console.error("[auth/startFreeTrial] welcome email failed", e instanceof Error ? e.message : e);
+    console.error("[auth/startFreeTrial] signup emails failed", e instanceof Error ? e.message : e);
   }
 }
 

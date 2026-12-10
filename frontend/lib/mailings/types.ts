@@ -7,6 +7,8 @@
  * import it freely.
  */
 
+import type { MailingLimits } from "./caps"
+
 // ── What an email is made of ────────────────────────────────────────────────
 
 /** "branded" has the organisation's logo at the top; "plain" reads like a typed email. */
@@ -312,6 +314,8 @@ export interface MailingEditorData {
   imageBase: string
   /** Group emails this organisation has sent this calendar month (UTC), for the cap sentence. */
   sentThisMonth: number
+  /** This organisation's limits: the free trial's small allowance, or the full ones on a chosen plan. */
+  limits: MailingLimits
 }
 
 /** One person in "See who they are". */

@@ -6,6 +6,7 @@ import {
   SIGNUP_INTERVAL_KEY,
   effectiveDonorCap,
   getOrgSubscription,
+  type OrgSubscription,
   parseBillingInterval,
   resolveTrialLimits,
 } from "@/lib/subscription"
@@ -19,7 +20,13 @@ export async function GET() {
   const auth = await requireUserOrg()
   if (!auth.ok) return auth.response
 
-  const sub = await getOrgSubscription(auth.orgId)
+  let sub: OrgSubscription
+  try {
+    sub = await getOrgSubscription(auth.orgId)
+  } catch (error) {
+    console.error("[stripe/status] subscription read failed", error)
+    return NextResponse.json({ error: "Could not load billing information" }, { status: 503 })
+  }
   const plan = resolveTrialLimits(sub.planId, sub.trialTier)
 
   // Get current usage counts

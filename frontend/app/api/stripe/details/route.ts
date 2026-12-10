@@ -14,11 +14,12 @@ export async function GET() {
   const caller = await billingCaller({ manage: false })
   if (!caller.ok) return caller.response
 
-  const sub = await getOrgSubscription(caller.orgId)
-  if (sub.planId === "enterprise") {
-    return NextResponse.json({ subscription: null, card: null, creditCents: 0, invoices: [] })
-  }
   try {
+    // Throws when the row can't be read; the catch answers without database text.
+    const sub = await getOrgSubscription(caller.orgId)
+    if (sub.planId === "enterprise") {
+      return NextResponse.json({ subscription: null, card: null, creditCents: 0, invoices: [] })
+    }
     return NextResponse.json(await getBillingDetails(caller.orgId))
   } catch (e) {
     return billingErrorResponse(e, "details")

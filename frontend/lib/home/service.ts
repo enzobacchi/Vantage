@@ -21,6 +21,7 @@ import {
   type RecentGiftRow,
 } from "./derive"
 import { buildNeedsYou, detectSlipping } from "./needs-you"
+import type { MovedState } from "./moved"
 import type { SetupProgress } from "./setup"
 import type {
   MeterReading,
@@ -483,5 +484,28 @@ export async function loadSetupState(
       hasTouchpoint: (touchpoint.data ?? []).length > 0,
     },
     role,
+  }
+}
+
+/**
+ * When the organisation was made and when `experience_v2` was switched on for it, for Home's
+ * "Where things moved" panel. No switch row (the default applies) reads as never moved.
+ */
+export async function loadMovedState(admin: Admin, orgId: string): Promise<MovedState> {
+  const [org, feature] = await Promise.all([
+    admin.from("organizations").select("created_at").eq("id", orgId).maybeSingle(),
+    admin
+      .from("org_features")
+      .select("enabled, updated_at")
+      .eq("org_id", orgId)
+      .eq("feature_key", "experience_v2")
+      .maybeSingle(),
+  ])
+  if (org.error) throw new Error(`moved organization failed: ${org.error.message}`)
+  if (feature.error) throw new Error(`moved feature failed: ${feature.error.message}`)
+  const row = feature.data as { enabled: boolean | null; updated_at: string | null } | null
+  return {
+    orgCreatedAt: (org.data as { created_at: string | null } | null)?.created_at ?? null,
+    v2Since: row?.enabled ? row.updated_at : null,
   }
 }

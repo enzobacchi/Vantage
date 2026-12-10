@@ -69,6 +69,7 @@ A paused email (the tab was closed mid-way) opens on step 3 with "Paused. 1,200 
 - Links must start with `http://`, `https://` or `mailto:`. Anything else is refused beside the field: "That link needs to start with https://".
 - Forty blocks at most. Subject 150 characters at most.
 - The caps are said in words when reached: "A group email can go to 5,000 people at most. This group has 6,214." / "Your organisation has sent 14,800 of 15,000 group emails this month, so this one cannot go until next month."
+- On the free trial (no plan chosen) the caps are 50 people an email and 100 emails a month, and the words say what is left and how to lift it: "On the free trial a group email can go to 50 people at most. This group has 120. Choose a plan to lift the limit." / "Your free trial has 3 of 100 group emails left this month, and this one would go to 5 people. Choose a plan to lift the limit." A "Choose a plan" link to billing sits under the sentence. While there is room, one quiet line under the count says the allowance: "Free trial: up to 50 people an email, 63 of 100 group emails left this month."
 - Deleting a draft and stopping a send always ask first, name what will happen, and use `--red`.
 - Dates: "December 4" in the current year, "December 4, 2025" otherwise.
 

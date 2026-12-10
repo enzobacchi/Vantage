@@ -90,3 +90,47 @@ export async function setOrgFeature(
   })
   return { ok: true }
 }
+
+/** The features a brand-new organisation starts with: every entry marked `onForNewOrgs`. */
+export const NEW_ORG_FEATURE_KEYS: readonly OrgFeatureKey[] = ORG_FEATURE_KEYS.filter(
+  (key) => ORG_FEATURES[key].onForNewOrgs && !ORG_FEATURES[key].onForEveryone
+)
+
+/**
+ * Switch on the features a brand-new organisation starts with, and record it
+ * in the audit log. Called once, by the request that made the organisation
+ * (lib/first-organization.ts), before its first member is added. Organisations
+ * that already exist are never touched. Never throws.
+ */
+export async function startNewOrgFeatures(
+  input: { orgId: string; actorUserId: string },
+  admin: FeaturesAdmin = createAdminClient()
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (NEW_ORG_FEATURE_KEYS.length === 0) return { ok: true }
+  try {
+    const at = new Date().toISOString()
+    const { error } = await admin.from("org_features").upsert(
+      NEW_ORG_FEATURE_KEYS.map((key) => ({
+        org_id: input.orgId,
+        feature_key: key,
+        enabled: true,
+        updated_by: input.actorUserId,
+        updated_at: at,
+      })),
+      { onConflict: "org_id,feature_key" }
+    )
+    if (error) return { ok: false, error: error.message }
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) }
+  }
+
+  await logAuditEvent({
+    orgId: input.orgId,
+    userId: input.actorUserId,
+    action: "org_feature.enabled",
+    entityType: "org_feature",
+    summary: `New organisation started with ${NEW_ORG_FEATURE_KEYS.map((k) => ORG_FEATURES[k].label).join(", ")}`,
+    details: { features: [...NEW_ORG_FEATURE_KEYS], enabled: true, reason: "new_organisation" },
+  })
+  return { ok: true }
+}

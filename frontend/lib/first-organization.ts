@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { startNewOrgFeatures } from "@/lib/org-features";
 import type { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -125,7 +126,8 @@ export async function claimFirstOrganization(
 }
 
 /**
- * The request that inserted the organisation adds the trial and the membership. If either
+ * The request that inserted the organisation adds the trial, the features every new organisation
+ * starts with (`onForNewOrgs` in lib/org-features) and the membership. If the trial or the membership
  * fails, it removes the organisation again (the trial goes with it), so the next request can
  * make it afresh under the same id instead of waiting on one that will never get a member.
  */
@@ -138,6 +140,12 @@ async function finishMaking(
   let failure: string | null = null;
   try {
     await beforeMembership?.(orgId);
+    // Before the membership, so a request that finds the organisation through it also finds its
+    // features. A failure leaves the organisation on the defaults rather than failing the sign-up.
+    const features = await startNewOrgFeatures({ orgId, actorUserId: userId }, admin);
+    if (!features.ok) {
+      console.error("[first-organization] could not switch on the new organisation's features", orgId, features.error);
+    }
     const { error: linkError } = await admin
       .from("organization_members")
       .upsert(

@@ -13,6 +13,7 @@ import {
   signUpProblem,
   type SignUpField,
 } from "@/lib/signed-out/messages"
+import { cleanPhone } from "@/lib/signup-follow-up/phone"
 import { FormMessage } from "@/components/v2/signed-out/form-message"
 import { PasswordField } from "@/components/v2/signed-out/password-field"
 import {
@@ -80,6 +81,7 @@ export function SignupForm({
   const [name, setName] = useState("")
   const [orgName, setOrgName] = useState("")
   const [email, setEmail] = useState("")
+  const [phone, setPhone] = useState("")
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
   const [trialSize, setTrialSize] = useState<TrialSize>(
@@ -188,6 +190,9 @@ export function SignupForm({
             // (lib/auth.ts). Kept on the account so it survives email
             // confirmation in a different browser, where the cookie is absent.
             trial_tier: isJoinFlow ? undefined : trialSize,
+            // Optional, so Enzo can call to help them get set up; it goes in his
+            // signup heads-up (lib/signup-follow-up). Not asked when joining a team.
+            phone: isJoinFlow ? undefined : cleanPhone(phone) ?? undefined,
             // Read by /api/stripe/status so Settings → Billing opens on it.
             [SIGNUP_INTERVAL_KEY]: isJoinFlow ? undefined : billingInterval ?? undefined,
           },
@@ -325,6 +330,26 @@ export function SignupForm({
             className={FIELD_INPUT}
           />
         </div>
+        {!isJoinFlow && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="phone" className={FIELD_LABEL}>
+              Phone (optional)
+            </label>
+            <input
+              id="phone"
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              autoComplete="tel"
+              maxLength={40}
+              aria-describedby="phone-help"
+              className={FIELD_INPUT}
+            />
+            <p id="phone-help" className={FIELD_HELP}>
+              If you&apos;d like a hand getting set up.
+            </p>
+          </div>
+        )}
         <PasswordField
           id="password"
           label="Password"

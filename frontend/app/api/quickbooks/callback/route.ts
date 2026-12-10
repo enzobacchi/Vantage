@@ -10,7 +10,8 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { encrypt } from "@/lib/encryption";
 import { encryptQbToken } from "@/lib/quickbooks/token-crypto";
 import { logAuditEvent } from "@/lib/audit";
-import { pickBestMembership } from "@/lib/auth";
+import { getCurrentUserOrg, pickBestMembership } from "@/lib/auth";
+import { PENDING_QB_ORG_COOKIE } from "@/lib/pending-qb-org";
 import {
   QB_FORBIDDEN_ROLE_PARAM,
   QB_REALM_CLAIMED_LOGIN_ERROR,
@@ -72,7 +73,7 @@ export async function GET(request: Request) {
     const {
       data: { user },
     } = await serverSupabase.auth.getUser();
-    const membership = user?.id ? await pickBestMembership(user.id) : null;
+    let membership = user?.id ? await pickBestMembership(user.id) : null;
 
     if (user?.id && !mayBindQuickBooks(membership)) {
       const forwardedHost = request.headers.get("x-forwarded-host");
@@ -112,6 +113,22 @@ export async function GET(request: Request) {
     const admin = createAdminClient();
 
     let orgId: string | null = null;
+
+    if (user?.id && !membership) {
+      // Signed in with no organisation yet: it gets its first one the way every first organisation
+      // is made (getCurrentUserOrg → claimFirstOrganization in lib/auth.ts): named from signup,
+      // with the trial at the size picked and the welcome sent once, and never twice when the
+      // dashboard's first load is making it at the same moment. It then connects below as its owner.
+      await getCurrentUserOrg();
+      membership = await pickBestMembership(user.id);
+      if (!membership || !mayBindQuickBooks(membership)) {
+        console.error("[QB callback] Could not make a first organisation for", user.id);
+        return NextResponse.json(
+          { error: "Failed to save tokens to Supabase." },
+          { status: 500 }
+        );
+      }
+    }
 
     if (user?.id) {
       // Authenticated user: update their EXISTING org with QB tokens
@@ -200,34 +217,11 @@ export async function GET(request: Request) {
 
         orgId = membership.organization_id;
       } else {
-        // User has no org yet (rare) — create one
-        const { data: newOrg, error: createError } = await admin
-          .from("organizations")
-          .insert({
-            name: "Default Organization",
-            qb_realm_id: realmId,
-            qb_access_token: storedAccessToken,
-            qb_refresh_token: storedRefreshToken,
-            updated_at: new Date().toISOString(),
-          })
-          .select("id")
-          .single();
-
-        if (createError || !newOrg?.id) {
-          console.error("[QB callback] Failed to create org:", createError?.message);
-          return NextResponse.json(
-            { error: "Failed to save tokens to Supabase." },
-            { status: 500 }
-          );
-        }
-
-        orgId = newOrg.id;
-
-        await admin.from("organization_members").insert({
-          user_id: user.id,
-          organization_id: orgId,
-          role: "owner",
-        });
+        // Unreachable: a signed-in login without an organisation was given one above.
+        return NextResponse.json(
+          { error: "Failed to save tokens to Supabase." },
+          { status: 500 }
+        );
       }
     } else {
       // Not authenticated: upsert org by realm ID (pending org cookie flow).
@@ -318,11 +312,16 @@ export async function GET(request: Request) {
 
     res.cookies.delete("qb_oauth_state");
     res.cookies.delete("qb_confirm_realm_move");
+    if (user?.id) {
+      // A cookie left by an earlier signed-out attempt names an organisation this login must not
+      // also be added to (PendingOrgLinker would): it has just connected its own.
+      res.cookies.delete(PENDING_QB_ORG_COOKIE);
+    }
     if (!user?.id && orgId) {
       // Encrypt (AES-256-GCM) so the cookie can't be forged: only the browser
       // that actually completed this QB OAuth holds a valid token. link-pending-org
       // rejects anything that doesn't decrypt.
-      res.cookies.set("qb_pending_org_id", encrypt(orgId), {
+      res.cookies.set(PENDING_QB_ORG_COOKIE, encrypt(orgId), {
         httpOnly: true,
         sameSite: "lax",
         secure: process.env.NODE_ENV === "production",

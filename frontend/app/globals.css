@@ -429,3 +429,63 @@ html.dark[data-ui="v2"], .dark [data-ui="v2"] {
     }
   }
 }
+
+/* Scout's live dot (`ScoutLiveDot`, components/v2/scout-dot.tsx): one 10px dot at rest, three
+   circling while Scout thinks. The box is 20px so the ring fits, pulled in by 5px a side so it
+   takes exactly the room of the resting dot. Transform only; with reduced motion it fades. */
+[data-ui="v2"] .scout-live-dot {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: -5px;
+}
+[data-ui="v2"] .scout-live-dot > i {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--marigold);
+  transition: transform 250ms ease-out;
+}
+[data-ui="v2"] .scout-live-dot[data-state="thinking"] {
+  animation: scout-dot-orbit 1.2s linear infinite;
+}
+[data-ui="v2"] .scout-live-dot[data-state="thinking"] > i:nth-child(1) {
+  transform: translate(0, -6px) scale(0.5);
+}
+[data-ui="v2"] .scout-live-dot[data-state="thinking"] > i:nth-child(2) {
+  transform: translate(5.2px, 3px) scale(0.5);
+}
+[data-ui="v2"] .scout-live-dot[data-state="thinking"] > i:nth-child(3) {
+  transform: translate(-5.2px, 3px) scale(0.5);
+}
+@keyframes scout-dot-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes scout-dot-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-ui="v2"] .scout-live-dot[data-state="thinking"] {
+    animation: none;
+  }
+  [data-ui="v2"] .scout-live-dot > i {
+    transition: none;
+  }
+  /* `:nth-child(n)` so this outweighs the three placed dots above. */
+  [data-ui="v2"] .scout-live-dot[data-state="thinking"] > i:nth-child(n) {
+    transform: none;
+    animation: scout-dot-fade 600ms ease-in-out infinite alternate;
+  }
+}

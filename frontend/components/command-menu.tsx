@@ -40,7 +40,11 @@ import {
   CommandSeparator,
 } from "@/components/ui/command"
 import { Spinner } from "@/components/ui/spinner"
+import { cn } from "@/lib/utils"
 import { ScoutDot } from "@/components/v2/scout-dot"
+import { ScoutMessage, ScoutThinking, TEXT_BUTTON } from "@/components/v2/scout/scout-messages"
+import { useScoutIfMounted } from "@/components/v2/scout/scout-session"
+import { needsPanel, QUICK_ANSWER_MAX_CHARS, wordsOf, workingWords, type Part } from "@/lib/scout/parts"
 import { V2_WINDOW_TOP } from "@/components/v2/phone/window-fit"
 import { isQuestion } from "@/lib/capture/question"
 
@@ -138,6 +142,8 @@ export function CommandMenu() {
   const v2 = ui === "v2"
   const quickLog = useQuickLog()
   const { open, setOpen, captureOpen, setCaptureOpen, captureSeed, openCapture } = useCommandMenu()
+  // v2: Scout's conversation, so a question can be answered here, under the box.
+  const scout = useScoutIfMounted()
   // `search` is what was typed. `highlighted` is the entry the arrow keys are on (the
   // dialog's own `value`): the two are different things and were once wired as one.
   const [search, setSearch] = React.useState("")
@@ -194,14 +200,41 @@ export function CommandMenu() {
     if (v2 && typed && donors !== null && donors.length === 0) setHighlighted(sendTo)
   }, [v2, typed, donors, sendTo])
 
+  const endQuick = scout?.endQuick
   // However the box was closed (an entry, Escape, Cmd+K), it opens empty next time.
   React.useEffect(() => {
     if (!open) {
       setSearch("")
       setHighlighted("")
       enterQueued.current = false
+      endQuick?.()
     }
-  }, [open])
+  }, [open, endQuick])
+
+  // v2: a question is answered in this window. Without Scout's conversation (never in v2) it goes to the window.
+  const askQuick = scout?.askQuick
+  const askHere = React.useCallback(
+    (text: string) => {
+      // Scout busy with another answer: the question waits its turn in the panel instead of being lost.
+      if (askQuick?.(text)) return
+      setOpen(false)
+      openWithMessage(text)
+    },
+    [askQuick, setOpen, openWithMessage]
+  )
+
+  // v2: a quick answer is words only. A card, a chart, something to save or a long answer moves to
+  // the panel, where there is room for it and where saving is confirmed.
+  const quick = scout?.quick === true
+  const quickLast = quick ? scout.messages[scout.messages.length - 1] : undefined
+  const quickParts = (quickLast?.role === "assistant" ? quickLast.parts : undefined) as Part[] | undefined
+  const quickTooBig =
+    quick && (needsPanel(quickParts) || (!scout.working && wordsOf(quickParts).length > QUICK_ANSWER_MAX_CHARS))
+  React.useEffect(() => {
+    if (!open || !quickTooBig) return
+    setOpen(false)
+    chatOpen()
+  }, [open, quickTooBig, setOpen, chatOpen])
 
   const run = React.useCallback(
     (fn: () => void) => {
@@ -224,9 +257,9 @@ export function CommandMenu() {
     if (!enterQueued.current || donors === null) return
     enterQueued.current = false
     if (firstDonorId) goToDonor(firstDonorId)
-    else if (isQuestion(typed)) run(() => openWithMessage(typed))
+    else if (isQuestion(typed)) askHere(typed)
     else openCapture(typed)
-  }, [donors, firstDonorId, typed, goToDonor, run, openWithMessage, openCapture])
+  }, [donors, firstDonorId, typed, goToDonor, askHere, openCapture])
 
   const donorGroup = (
     <CommandGroup heading="Donors">
@@ -274,7 +307,7 @@ export function CommandMenu() {
       <CommandItem
         key={SCOUT_ASK}
         value={SCOUT_ASK}
-        onSelect={() => run(() => (typed ? openWithMessage(typed) : chatOpen()))}
+        onSelect={() => (typed ? askHere(typed) : run(chatOpen))}
       >
         <ScoutDot className="mr-2" />
         <span className="truncate">{typed ? `Ask Scout: \u201c${typed}\u201d` : "Ask Scout"}</span>
@@ -307,6 +340,12 @@ export function CommandMenu() {
             }}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.nativeEvent.isComposing || e.keyCode === 229 || !typed) return
+              // With an answer showing there are no rows: Enter asks what is in the box now.
+              if (quick) {
+                e.preventDefault()
+                askHere(typed)
+                return
+              }
               // Until the donor lookup answers, the highlight is still on a menu entry: hold Enter
               // and act on it when the answer arrives, so nobody has to press it twice.
               if (donors === null) {
@@ -315,7 +354,53 @@ export function CommandMenu() {
               }
             }}
           />
-          <CommandList className="max-h-[320px] max-md:max-h-[min(320px,40dvh)]">
+          {quick && scout && (
+            <div data-testid="quick-answer" className="flex max-h-[min(420px,60dvh)] flex-col gap-3 overflow-y-auto px-5 pt-5 pb-3 text-base leading-6 text-ink">
+              {quickLast?.role === "assistant" && (
+                <ScoutMessage
+                  message={quickLast}
+                  streaming={scout.streaming}
+                  latest={false}
+                  onReply={() => {}}
+                  onOpenDonor={(id) => run(() => router.push(`/dashboard/donors/${id}`))}
+                />
+              )}
+              {scout.working && !wordsOf(quickParts).trim() && <ScoutThinking words={workingWords(quickParts)} />}
+              {scout.failed && (
+                <p data-testid="quick-failed" className="font-scout m-0 text-[17px] leading-[27px]">
+                  I couldn&rsquo;t answer that just now.
+                </p>
+              )}
+              <p aria-live="polite" className="sr-only">
+                {scout.working ? "Scout is thinking" : wordsOf(quickParts).replace(/\[([^\]]+)\]\(donor:[^)]+\)/g, "$1").replace(/\*\*/g, "")}
+              </p>
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  data-testid="quick-keep-talking"
+                  className={TEXT_BUTTON}
+                  onClick={() => run(chatOpen)}
+                >
+                  Keep talking
+                </button>
+                {scout.failed && (
+                  <button type="button" className={TEXT_BUTTON} onClick={scout.retry}>
+                    Try again
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="quick-done"
+                  className={cn(TEXT_BUTTON, "text-ink-2")}
+                  onClick={() => setOpen(false)}
+                >
+                  Done
+                </button>
+              </div>
+            </div>
+          )}
+          {/* The list stays mounted under an answer (hidden): cmdk fails if its list is removed while open. */}
+          <CommandList className={cn("max-h-[320px] max-md:max-h-[min(320px,40dvh)]", quick && "hidden")}>
             <CommandEmpty>No results found.</CommandEmpty>
             {typed && (
               <>

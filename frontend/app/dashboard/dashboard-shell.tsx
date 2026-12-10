@@ -13,6 +13,8 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { AppHeaderV2 } from "@/components/v2/app-header-v2"
 import { AppSidebarV2 } from "@/components/v2/app-sidebar-v2"
 import { PhoneBar } from "@/components/v2/phone/bottom-bar"
+import { ScoutPanel } from "@/components/v2/scout/scout-panel"
+import { ScoutSessionProvider } from "@/components/v2/scout/scout-session"
 import { ChatBar } from "@/components/chat/chat-bar"
 import { ChatOverlay } from "@/components/chat/chat-overlay"
 import { ChatProvider } from "@/components/chat/chat-provider"
@@ -33,6 +35,29 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar"
 import { useAutoSync } from "@/hooks/use-auto-sync"
+
+/**
+ * v2: Scout's one conversation, shared by the panel beside the page and the quick answer in the
+ * capture window. v1 gets its children back unchanged (its Scout is the centred window).
+ */
+function ScoutScope({ ui, children }: { ui: ShellUi; children: React.ReactNode }) {
+  return ui === "v2" ? <ScoutSessionProvider>{children}</ScoutSessionProvider> : children
+}
+
+/**
+ * v2: the page and, when it is open, Scout side by side under the header. From 1280px Scout is a
+ * column that narrows the page; below that it lies over the page's right edge (so the row is
+ * `relative`). v1 has no row: the page-scroll box stays a direct child of the frame, as before.
+ */
+function PageRow({ ui, children }: { ui: ShellUi; children: React.ReactNode }) {
+  if (ui !== "v2") return children
+  return (
+    <div data-slot="page-row" className="relative flex min-h-0 flex-1">
+      {children}
+      <ScoutPanel />
+    </div>
+  )
+}
 
 function AutoSyncTrigger() {
   useAutoSync()
@@ -98,6 +123,7 @@ export default function DashboardShell({
         <QuickLogProvider enabled={session?.quickLog.enabled ?? false}>
         <ChatProvider>
         <DonorPopupProvider>
+        <ScoutScope ui={ui}>
           {ui === "v2" ? <AppSidebarV2 /> : <AppSidebar />}
           {/* v2: the column may shrink, so a wide table scrolls inside it instead of widening the page.
               It is also held to the window's height, so the content area below scrolls rather than the
@@ -110,24 +136,28 @@ export default function DashboardShell({
             {/* v2: `relative` so absolutely placed parts of a page (screen-reader-only labels) scroll and
                 clip with it instead of stretching the window. Under 768px it ends with 12px of extra room,
                 so a page's last row clears the Capture button, which stands 18px above the phone bar. */}
-            <div
-              data-slot={ui === "v2" ? "page-scroll" : undefined}
-              className={cn(
-                "flex min-h-0 flex-1 flex-col overflow-auto bg-background",
-                ui === "v2" && "relative max-md:after:h-3 max-md:after:shrink-0 max-md:after:content-['']"
-              )}
-            >
-              <PageSlot>{children}</PageSlot>
-            </div>
+            <PageRow ui={ui}>
+              <div
+                data-slot={ui === "v2" ? "page-scroll" : undefined}
+                className={cn(
+                  "flex min-h-0 flex-1 flex-col overflow-auto bg-background",
+                  ui === "v2" && "relative min-w-0 max-md:after:h-3 max-md:after:shrink-0 max-md:after:content-['']"
+                )}
+              >
+                <PageSlot>{children}</PageSlot>
+              </div>
+            </PageRow>
             {/* v2 on a phone: the bar sits under the scrolling area, in the flow, so it never covers the page. */}
             {ui === "v2" && <PhoneBar />}
           </SidebarInset>
           {ui !== "v2" && <ChatBar />}
-          <ChatOverlay />
+          {/* v1: Scout is the centred window. v2: the panel beside the page (PageRow above). */}
+          {ui !== "v2" && <ChatOverlay />}
           <CommandMenu />
           {/* Wizard lives inside ChatProvider so its seed-prompt chips can call useChatOverlay().
               v1 only: in v2, Home's "Getting set up" is the first-run guide. */}
           {tosAccepted && ui !== "v2" && <OnboardingWizard open={!onboardingDone} planSummary={planSummary} />}
+        </ScoutScope>
         </DonorPopupProvider>
         </ChatProvider>
         </QuickLogProvider>

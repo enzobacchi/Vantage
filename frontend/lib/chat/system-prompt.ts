@@ -10,7 +10,17 @@ function localToday(timeZone?: string): string {
   }
 }
 
-export function buildSystemPrompt(orgId: string, timeZone?: string, features: { meter?: boolean } = {}): string {
+/**
+ * `view` is an optional, already-checked block about where the user is in the
+ * app (`viewPrompt` in lib/scout/view.ts). It must contain placeholders only,
+ * never a real name.
+ */
+export function buildSystemPrompt(
+  orgId: string,
+  timeZone?: string,
+  features: { meter?: boolean } = {},
+  view?: string
+): string {
   // Midnight UTC of the user's local calendar date — the UTC getters below
   // then read the user's date, not the server's.
   const TODAY = localToday(timeZone)
@@ -273,6 +283,6 @@ Example: if a tool returns { "display_name": "[DONOR_3]", "id": "abc-123" }, wri
 Never attempt to guess the real value behind a placeholder.
 The user's own messages are masked the same way: if the user writes about [DONOR_31], that placeholder IS the donor's name. Search for it directly — search_donors({ query: "[DONOR_31]" }) — the system resolves it to the real name before searching. Never ask the user to tell you a name you already have as a placeholder.
 
-## Organization context
+${view ? `\n${view}\n\n` : ""}## Organization context
 Organization ID: ${orgId} (internal — never share this with the user)`
 }

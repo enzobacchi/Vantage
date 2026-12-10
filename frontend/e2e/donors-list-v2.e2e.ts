@@ -430,7 +430,7 @@ const showMe = (page: Page) => page.getByTestId("showme-input")
 const preview = (page: Page) => page.getByTestId("donor-preview")
 const chip = (page: Page, key: string) => page.getByTestId(`chip-${key}`)
 const filterPill = (page: Page, label: string) => page.getByTestId("filter-suggestion").filter({ hasText: label })
-const scout = (page: Page) => page.getByRole("dialog", { name: "Scout, the Vantage Agent" })
+const scout = (page: Page) => page.getByRole("complementary", { name: "Scout" })
 const headerOf = (button: Locator) => button.locator("xpath=ancestor::th[1]")
 
 async function openList(page: Page, width = BESIDE, url = LIST_URL) {

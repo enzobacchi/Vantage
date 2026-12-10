@@ -16,6 +16,8 @@ export default async function ChatRouteLayout({
     redirect("/login?next=/chat")
   }
   const ui = shellUiOf(userOrg.features)
+  // v2 has no full-page chat: Scout is the panel beside the page.
+  if (ui === "v2") redirect("/dashboard?scout=open")
   return (
     <LayoutRoot>
       <UiScope ui={ui}>

@@ -23,6 +23,9 @@ import { readJsonObject } from "@/lib/http"
 import { checkRateLimit, rateLimitResponse } from "@/lib/rate-limit"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { loadDonorPiiIndex } from "@/lib/chat/donor-pii-index"
+import { storedPartsOf } from "@/lib/scout/conversations"
+import { ensureConversation, loadDonorName, saveExchange } from "@/lib/scout/service"
+import { isUuid, parseScoutView, viewPrompt } from "@/lib/scout/view"
 import { getUsage, incrementUsage, isLimitExceeded } from "@/lib/subscription"
 
 export const runtime = "nodejs"
@@ -101,6 +104,13 @@ export async function POST(request: Request) {
   // The browser's IANA zone, so "today" and "Friday" mean the user's dates.
   const rawTimeZone = (parsed.body as { timeZone?: unknown }).timeZone
   const timeZone = typeof rawTimeZone === "string" && rawTimeZone.length <= 64 ? rawTimeZone : undefined
+  // Scout's panel in the app (Experience v2) names the conversation it is in and
+  // where the user is. The phone app and the v1 window send neither.
+  const rawConversationId = (parsed.body as { conversationId?: unknown }).conversationId
+  const conversationId = isUuid(rawConversationId) ? rawConversationId.toLowerCase() : null
+  // "Try again" re-sends the last question; it is stored once.
+  const askedAgain = (parsed.body as { trigger?: unknown }).trigger === "regenerate-message"
+  const view = parseScoutView((parsed.body as { view?: unknown }).view)
   if (!Array.isArray(messages)) {
     return NextResponse.json(
       { error: "messages must be an array" },
@@ -147,10 +157,12 @@ export async function POST(request: Request) {
 
   // Redact the last user message *in place* before it reaches the LLM.
   let redactedLastUserText = ""
+  let rawLastUserText = ""
   let lastUserIndex = -1
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== "user") continue
     const raw = extractText(messages[i])
+    rawLastUserText = raw
     redactedLastUserText = redactor.redactUserText(raw)
     replaceText(messages[i], redactedLastUserText)
     lastUserIndex = i
@@ -158,6 +170,29 @@ export async function POST(request: Request) {
   }
   // Earlier turns come back from the client with real names restored.
   redactReplayedText(messages, redactor, lastUserIndex)
+
+  const owner = { orgId: auth.orgId, userId: auth.userId }
+  if (conversationId) {
+    const started = await ensureConversation(supabase, owner, conversationId, rawLastUserText)
+    if (started === "refused") return NextResponse.json({ error: "Conversation not found." }, { status: 404 })
+    if (started === "error") {
+      return NextResponse.json({ error: "Could not start the chat. Please try again." }, { status: 500 })
+    }
+  }
+
+  // Where the user is: the screen's name and, on a profile, the donor. The donor
+  // is looked up in this organisation and reaches the model as its placeholder
+  // only; if the name cannot be swapped, the donor is left out.
+  let viewBlock: string | undefined
+  if (view) {
+    let donor: { id: string; ref: string } | null = null
+    if (view.donorId) {
+      const name = await loadDonorName(supabase, auth.orgId, view.donorId)
+      const ref = name ? redactor.redactUserText(name) : ""
+      if (name && /^\[DONOR_\d+\]$/.test(ref)) donor = { id: view.donorId, ref }
+    }
+    viewBlock = viewPrompt(view, donor)
+  }
 
   // Write-confirm gate: takes the previews this user was shown in their
   // previous request (stored server-side, so text-only clients work too).
@@ -176,7 +211,7 @@ export async function POST(request: Request) {
 
   const result = streamText({
     model: anthropic("claude-haiku-4-5-20251001"),
-    system: buildSystemPrompt(auth.orgId, timeZone, { meter }),
+    system: buildSystemPrompt(auth.orgId, timeZone, { meter }, viewBlock),
     messages: await convertToModelMessages(messages as AiUIMessage[], { tools }),
     tools,
     maxOutputTokens: 16384,
@@ -198,6 +233,8 @@ export async function POST(request: Request) {
       } catch (e) {
         console.error("[chat] Failed to increment usage:", e)
       }
+      // The panel's conversations are stored when the response message is complete (below).
+      if (conversationId) return
       try {
         if (redactedLastUserText) {
           await supabase.from("chat_history").insert({
@@ -226,5 +263,25 @@ export async function POST(request: Request) {
     },
   })
 
-  return result.toUIMessageStreamResponse()
+  if (!conversationId) return result.toUIMessageStreamResponse()
+
+  return result.toUIMessageStreamResponse({
+    onFinish: async ({ responseMessage }) => {
+      // Stored for this person only, with every finished step, so cards and charts
+      // come back when the conversation is reopened. The words get the same
+      // last-line pattern redaction as `chat_history`.
+      try {
+        await saveExchange(
+          supabase,
+          owner,
+          conversationId,
+          rawLastUserText,
+          storedPartsOf(responseMessage.parts, redactPIIPatterns),
+          askedAgain
+        )
+      } catch (e) {
+        console.error("[chat] Failed to store the conversation:", e)
+      }
+    },
+  })
 }

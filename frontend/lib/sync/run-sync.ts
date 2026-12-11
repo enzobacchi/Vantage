@@ -16,6 +16,7 @@ import { QBApiError, createQBTokenManager } from "@/lib/quickbooks/request";
 import { decryptQbToken } from "@/lib/quickbooks/token-crypto";
 import { parseVantageMarker, pushPendingForOrg } from "@/lib/quickbooks/writeback";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { buildFundLookup, missingFundNames, type FundRow } from "@/lib/sync/fund-lookup";
 import { geocodeAddress } from "@/lib/geocode";
 import { effectiveDonorCap, getOrgSubscription, resolveTrialLimits } from "@/lib/subscription";
 
@@ -173,6 +174,31 @@ function normalizePaymentMethod(qbMethod: string | null | undefined): string {
   if (lower.includes("online") || lower.includes("stripe")) return "online";
   if (lower.includes("daf") || lower.includes("donor advised")) return "daf";
   return "other";
+}
+
+/**
+ * The organisation's funds for matching receipts. Reads qb_name when the column
+ * exists; a database without it yet (migration 20261220000000 not applied)
+ * answers with names only, exactly as before.
+ */
+async function loadFundRows(
+  supabase: ReturnType<typeof createAdminClient>,
+  orgId: string
+): Promise<FundRow[]> {
+  const withQbName = await supabase
+    .from("org_donation_options")
+    .select("id, name, qb_name")
+    .eq("org_id", orgId)
+    .eq("type", "fund")
+    .order("created_at", { ascending: true })
+    .order("id", { ascending: true });
+  if (!withQbName.error) return (withQbName.data ?? []) as FundRow[];
+  const { data } = await supabase
+    .from("org_donation_options")
+    .select("id, name")
+    .eq("org_id", orgId)
+    .eq("type", "fund");
+  return (data ?? []) as FundRow[];
 }
 
 /**
@@ -769,27 +795,15 @@ export async function runSyncForOrg(
       // org_donation_options(type='fund') so designations flow into Vantage,
       // auto-creating any fund the org hasn't defined yet — so a new fund on
       // the donation form just works without manual setup first.
-      const fundIdByName = new Map<string, string>(); // lower(name) -> option id
+      // A fund renamed in Vantage keeps the name QuickBooks sends in qb_name,
+      // so its gifts keep arriving in it and the old name is not recreated
+      // (rules in ./fund-lookup.ts).
+      let fundIdByName = new Map<string, string>(); // lower(name or qb_name) -> option id
       {
-        const { data: existingFunds } = await supabase
-          .from("org_donation_options")
-          .select("id, name")
-          .eq("org_id", orgId)
-          .eq("type", "fund");
-        for (const o of (existingFunds ?? []) as { id: string; name: string }[]) {
-          fundIdByName.set(o.name.toLowerCase().trim(), o.id);
-        }
+        fundIdByName = buildFundLookup(await loadFundRows(supabase, orgId));
 
-        // Distinct fund names seen on these receipts but not yet defined.
-        const newFundNames = new Map<string, string>(); // lower(name) -> original
-        for (const r of receipts) {
-          const fundName = extractFundName(r);
-          if (!fundName) continue;
-          const key = fundName.toLowerCase().trim();
-          if (!fundIdByName.has(key) && !newFundNames.has(key)) {
-            newFundNames.set(key, fundName);
-          }
-        }
+        // Distinct fund names seen on these receipts that no fund answers to.
+        const newFundNames = missingFundNames(receipts.map(extractFundName), fundIdByName);
 
         if (newFundNames.size > 0) {
           // Insert new funds; tolerate races with a concurrent sync (the
@@ -803,15 +817,7 @@ export async function runSyncForOrg(
           );
           // Re-read so the map reflects what actually exists, regardless of
           // which rows this sync vs. a concurrent one created.
-          const { data: allFunds } = await supabase
-            .from("org_donation_options")
-            .select("id, name")
-            .eq("org_id", orgId)
-            .eq("type", "fund");
-          fundIdByName.clear();
-          for (const o of (allFunds ?? []) as { id: string; name: string }[]) {
-            fundIdByName.set(o.name.toLowerCase().trim(), o.id);
-          }
+          fundIdByName = buildFundLookup(await loadFundRows(supabase, orgId));
         }
       }
 

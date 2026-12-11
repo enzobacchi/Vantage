@@ -4,6 +4,9 @@
  * `components/v2/settings/settings-v2.tsx`.
  */
 
+import { FIELDS_HREF } from "@/lib/donor-setup/rules"
+import { FUNDS_HREF } from "@/lib/giving/options"
+
 export type SettingsRole = "owner" | "admin" | "member"
 
 export type SettingsTab =
@@ -14,18 +17,14 @@ export type SettingsTab =
   | "billing"
   | "api-keys"
   | "audit-log"
-  | "donation-options"
-  | "custom-fields"
   | "email-templates"
   | "year-end"
 
 export type SettingsRow = { tab: SettingsTab; label: string }
 export type SettingsGroup = { id: string; label: string; rows: readonly SettingsRow[] }
 
-/** Today's pages that are moving to the screen where that work happens (3b and 3c). */
+/** Today's pages that are moving to the screen where that work happens (3c). */
 export const MOVING_TO: Partial<Record<SettingsTab, string>> = {
-  "donation-options": "Giving",
-  "custom-fields": "Donors",
   "email-templates": "Mailings",
   "year-end": "Mailings",
 }
@@ -60,8 +59,6 @@ const GROUPS: readonly SettingsGroup[] = [
     id: "moving",
     label: "Moving soon",
     rows: [
-      { tab: "donation-options", label: "Funds and categories" },
-      { tab: "custom-fields", label: "Custom fields" },
       { tab: "email-templates", label: "Email templates" },
       { tab: "year-end", label: "Year-end statements" },
     ],
@@ -96,17 +93,25 @@ export function rowLabel(tab: SettingsTab): string {
   return tab
 }
 
+/** Pages that have moved out of Settings (3b): the old address opens the sheet where the work is. */
+export const MOVED: Readonly<Record<string, string>> = {
+  "donation-options": FUNDS_HREF,
+  "custom-fields": FIELDS_HREF,
+}
+
 /**
- * What `/settings?tab=` opens. `integrations` is Connections, a page of its own with no list.
+ * What `/settings?tab=` opens. A page that has moved answers with where it went. `integrations` is Connections, a page of its own with no list.
  * No tab is the list on a phone and Profile from 1024px (`implicit`: the screen shows both and
  * lets the width decide). An unknown tab, or one this person may not open, is Profile.
  */
 export type SettingsView =
   | { kind: "connections" }
+  | { kind: "moved"; href: string }
   | { kind: "page"; tab: SettingsTab; implicit: boolean }
 
 export function settingsView(rawTab: string | null, role: SettingsRole): SettingsView {
   if (rawTab === "integrations") return { kind: "connections" }
+  if (rawTab !== null && Object.hasOwn(MOVED, rawTab)) return { kind: "moved", href: MOVED[rawTab] }
   if (rawTab === null || rawTab === "") return { kind: "page", tab: "profile", implicit: true }
   if (ALL_TABS.has(rawTab) && mayOpen(rawTab as SettingsTab, role)) {
     return { kind: "page", tab: rawTab as SettingsTab, implicit: false }

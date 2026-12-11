@@ -31,7 +31,7 @@ A back link, "All mailings", then the subject as the page title ("New group emai
    - People a teammate looks after (a select; "You" first)
    - People who gave last year and not yet this year
    - The Major gifts list
-   - A saved report (a select; only reports whose filters can be run again)
+   - A saved report (a select; only reports the Reports screen can run again, never a fixed copy; the group is exactly the list that report shows today)
 
    Under the list, as soon as a choice is made: "412 people." then, only when any apply, "9 have no email address, 3 have unsubscribed and 2 share an address with someone else, so they are left out." **See who they are** opens a sheet from the right with the people (name, address, a tick-box each); unticking leaves that person out and the count follows. **Add addresses** opens a small field for up to 20 typed or pasted addresses.
 2. **What it says** — the subject; a two-way choice of look (**With your logo** / **Plain, like a personal email**); a two-way choice of who it is from ("Dana Whitfield, Sample Outreach" / "Sample Outreach") with the address it will come from and where replies go shown under it in `--ink-2`; then the blocks. Each block is a hairline box with its kind as a small label, its fields, and three icon buttons with labels for screen readers: Move up, Move down, Remove. **Add a block** is a menu: Greeting, Heading, Text, Picture, Video, Button, Divider. The footer is shown under the blocks as a fixed, greyed box: the organisation's name, postal address and "Unsubscribe", with "Always included" beside it.

@@ -54,6 +54,16 @@ describe("settingsView", () => {
     expect(settingsView("api-keys", "member")).toEqual({ kind: "page", tab: "profile", implicit: false })
     expect(settingsView("nonsense", "owner")).toEqual({ kind: "page", tab: "profile", implicit: false })
   })
+  it("sends the pages that moved to Giving and Donors, for every role", () => {
+    expect(settingsView("donation-options", "member")).toEqual({
+      kind: "moved",
+      href: "/dashboard?view=donations&funds=1",
+    })
+    expect(settingsView("custom-fields", "owner")).toEqual({ kind: "moved", href: "/dashboard?view=donor-crm&fields=1" })
+    const tabs = settingsGroups("owner").flatMap((g) => g.rows.map((r) => r.tab as string))
+    expect(tabs).not.toContain("donation-options")
+    expect(tabs).not.toContain("custom-fields")
+  })
 })
 
 describe("dates", () => {

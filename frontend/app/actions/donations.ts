@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { IN_CHUNK_SIZE, fetchAllByIds } from "@/lib/supabase/fetch-all"
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getCurrentUserOrg, getCurrentUserOrgWithRole } from "@/lib/auth"
+import { qbNamePatch } from "@/lib/giving/options-service"
+import { canManageOptions } from "@/lib/giving/options"
 import { notifyNewDonation, checkAndNotifyMilestones } from "@/lib/notifications"
 import { tryPushDonationInline } from "@/lib/quickbooks/writeback"
 import { recalcDonorTotals } from "@/lib/recalc-donor-totals"
@@ -136,19 +138,34 @@ export async function createOrgDonationOption(
   return data as OrgDonationOptionRow
 }
 
+/** Renaming, reordering and deleting labels is for owners and admins; anyone on the team can add one. */
+const OPTION_MANAGERS_ONLY = "Only owners and admins can change funds and categories."
+
+async function requireOptionManager(): Promise<{ userId: string; orgId: string }> {
+  const org = await getCurrentUserOrgWithRole()
+  if (!org) throw new Error("Unauthorized")
+  if (!canManageOptions(org.role)) throw new Error(OPTION_MANAGERS_ONLY)
+  return { userId: org.userId, orgId: org.orgId }
+}
+
 /**
- * Update a donation option.
+ * Update a donation option. Owners and admins only.
  */
 export async function updateOrgDonationOption(
   id: string,
   updates: { name?: string; sort_order?: number }
 ): Promise<void> {
-  const org = await getCurrentUserOrg()
-  if (!org) throw new Error("Unauthorized")
+  const org = await requireOptionManager()
 
   const supabase = createAdminClient()
   const payload: Record<string, unknown> = { updated_at: new Date().toISOString() }
-  if (updates.name !== undefined) payload.name = updates.name.trim()
+  if (updates.name !== undefined) {
+    const name = updates.name.trim()
+    if (!name) throw new Error("Name is required")
+    payload.name = name
+    // A renamed fund keeps the name QuickBooks knows it by, so the sync still finds it.
+    Object.assign(payload, await qbNamePatch(supabase, org.orgId, id, name))
+  }
   if (updates.sort_order !== undefined) payload.sort_order = updates.sort_order
 
   const { error } = await supabase
@@ -157,18 +174,20 @@ export async function updateOrgDonationOption(
     .eq("id", id)
     .eq("org_id", org.orgId)
 
-  if (error) throw new Error(error.message)
+  if (error) {
+    if (error.code === "23505") throw new Error("An option with this name already exists.")
+    throw new Error(error.message)
+  }
 
   revalidatePath("/settings")
   revalidatePath("/dashboard/donations/entry")
 }
 
 /**
- * Delete a donation option.
+ * Delete a donation option. Owners and admins only.
  */
 export async function deleteOrgDonationOption(id: string): Promise<void> {
-  const org = await getCurrentUserOrg()
-  if (!org) throw new Error("Unauthorized")
+  const org = await requireOptionManager()
 
   const supabase = createAdminClient()
   const { error } = await supabase

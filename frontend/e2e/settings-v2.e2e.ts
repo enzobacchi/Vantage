@@ -26,8 +26,6 @@ const TABS = [
   ["billing", "Billing"],
   ["api-keys", "API keys"],
   ["audit-log", "Activity log"],
-  ["donation-options", "Funds and categories"],
-  ["custom-fields", "Custom fields"],
   ["email-templates", "Email templates"],
   ["year-end", "Year-end statements"],
 ] as const

@@ -21,8 +21,10 @@ import { BulkBar } from "@/components/v2/donors/bulk-bar"
 import { DonorPreview } from "@/components/v2/donors/donor-preview"
 import { DonorsSkeleton } from "@/components/v2/donors/donors-skeleton"
 import { DonorsTable } from "@/components/v2/donors/donors-table"
+import { FieldsTagsSheet } from "@/components/v2/donors/fields-tags-sheet"
 import { ShowMe } from "@/components/v2/donors/show-me"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
+import { FIELDS_PARAM, SETUP_WORDS } from "@/lib/donor-setup/rules"
 import { CHIP_LABEL, visibleChips } from "@/lib/donors-list/chips"
 import { isDonorId, peopleCount, showingLine } from "@/lib/donors-list/format"
 import { DEFAULT_LIST_STATE, LIST_STATE_KEY, parseListState, serialiseListState } from "@/lib/donors-list/list-state"
@@ -99,6 +101,7 @@ export function DonorsListV2() {
   const [ticked, setTicked] = React.useState<ReadonlySet<string>>(EMPTY_TICKS)
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [adding, setAdding] = React.useState(false)
+  const [setup, setSetup] = React.useState(false)
 
   const requestId = React.useRef(0)
   const hasData = React.useRef(false)
@@ -241,6 +244,27 @@ export function DonorsListV2() {
       window.history.replaceState(null, "", q ? `/dashboard?${q}` : "/dashboard?view=donor-crm")
     }
   }, [donorIdFromUrl, pathname, searchParams])
+
+  // "?fields=1" (the old Settings address lands here): open the sheet once and take the word out.
+  const fieldsAsked = searchParams.has(FIELDS_PARAM)
+  const onScreen = activeView === "donor-crm"
+  React.useEffect(() => {
+    if (!fieldsAsked || !onScreen || pathname !== "/dashboard") return
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has(FIELDS_PARAM)) return
+    params.delete(FIELDS_PARAM)
+    const rest = params.toString()
+    window.history.replaceState(null, "", `/dashboard${rest ? `?${rest}` : ""}`)
+    void Promise.resolve().then(() => {
+      setSelectedId(null)
+      setSetup(true)
+    })
+  }, [fieldsAsked, onScreen, pathname])
+
+  // Leaving Donors puts the sheet away for good.
+  React.useEffect(() => {
+    if (!onScreen) void Promise.resolve().then(() => setSetup(false))
+  }, [onScreen])
 
   // ── What shows ────────────────────────────────────────────────────────────
 
@@ -550,6 +574,17 @@ export function DonorsListV2() {
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <ViewToggle current="list" />
+          <button
+            type="button"
+            data-testid="open-fields-tags"
+            onClick={() => {
+              if (!wide) setSelectedId(null)
+              setSetup(true)
+            }}
+            className={BTN_TEXT}
+          >
+            {SETUP_WORDS.open}
+          </button>
           <button type="button" data-testid="add-person" onClick={() => setAdding(true)} className={BTN_SECONDARY}>
             <Plus aria-hidden="true" size={18} strokeWidth={1.75} />
             Add a person
@@ -614,6 +649,16 @@ export function DonorsListV2() {
           </SheetContent>
         </Sheet>
       )}
+
+      <FieldsTagsSheet
+        open={setup && onScreen}
+        onClose={() => setSetup(false)}
+        onChanged={() => void reload()}
+        onShowTag={(id) => {
+          setSetup(false)
+          change({ tagId: id, q: "", chip: "everyone", owner: null })
+        }}
+      />
 
       <AddPersonDialog open={adding} onOpenChange={setAdding} onAdded={(person) => void added(person)} />
     </div>

@@ -112,7 +112,18 @@ If the first import after connecting fails: "QuickBooks is connected, but the fi
 
 ## Bring in a spreadsheet
 
-"Donors or past gifts from a CSV file, for anything that lives outside these tools." Under it, when known: "Last brought in on November 12." **Choose a file** (secondary) opens the existing import steps in place, in a plain section with a **Close** text button. The steps are the v1 wizard, unchanged. Closing re-reads the page's numbers.
+"Donors or past gifts from a CSV file, for anything that lives outside these tools." Under it, when known: "Last brought in on November 12." **Choose a file** (secondary) opens the existing import steps in place, in a plain section with a **Close** text button. The steps are the import screen shared with v1 (`components/import/csv-import-wizard.tsx`). Closing re-reads the page's numbers; **Close** is off while a file is being sent.
+
+The steps' own states (2026-12-11, the same in v1 and v2, built from shadcn tokens so both looks and both themes follow):
+
+- **Review**: one sentence of what will come in ("1,204 people and 3,000 gifts will be brought in."), in the same numbers that are then saved. If anything will not come in, a neutral notice says how much ("14 gifts won't come in (the people still will), and 2 rows will be left out."), lists the first five with the spreadsheet's own row number and the reason, and offers **Download these rows**: a CSV of every such row as it was in the file, with the reason, to fix and bring in again. A second notice names any funds, campaigns or categories that will be added. The start button says what it will do: "Bring in 1,204 people".
+- **Sending**: a progress bar and "Bringing in 2,400 of 9,273 rows… Keep this page open." (a polite live region); Back and the start button are off, and the browser asks before the tab is closed.
+- **Lost touch**: if a request gets no answer, the same line reads "Lost touch with Vantage for a moment. Waiting a minute before trying again, so nothing is added twice. Keep this page open." The screen then sends that batch once more by itself.
+- **Stopped partway**: a red notice in words ("The import stopped after 2,400 of 9,273 rows. Those rows are saved. Try again to bring in the rest; nothing will be added twice."), focus on **Try again**, which carries on from the batch that failed (after the same minute's wait, if the stop was a lost request).
+- **Finished**: a short list (people added, people updated, gifts added, already in Vantage, left out), the same download, and what to do next ("Fix these rows in your file, then bring it in again. Nothing will be added twice."). Focus moves to the heading.
+- A file that is not CSV is refused in words that say what to do ("That's an Excel file. In Excel choose File, Save As, CSV, then bring that file in.").
+
+Colour never carries a state alone: each notice has an icon and says it in words.
 
 ## Your data is yours
 

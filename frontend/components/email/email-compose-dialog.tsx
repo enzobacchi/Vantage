@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useRef, useState, useCallback } from "react"
 import { Mail } from "lucide-react"
 import { toast } from "sonner"
 
@@ -27,6 +27,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
+import { blankDate, checkBlanks } from "@/lib/email/blanks"
+import { TEMPLATES_WORDS, insertAt } from "@/lib/templates/rules"
 
 export type EmailRecipient = {
   donorId: string
@@ -38,6 +40,11 @@ type EmailComposeDialogProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   onSent?: () => void
+  /**
+   * Where "Manage templates" leads. Passed by the v2 screens only: with it the window also says
+   * that blanks are filled in when the email is sent. Without it (v1) neither is shown.
+   */
+  manageTemplatesHref?: string
 } & (
   | { mode: "single"; recipient: EmailRecipient }
   | { mode: "bulk"; recipients: EmailRecipient[] }
@@ -51,8 +58,17 @@ type GmailStatus =
 
 const VARIABLE_HINTS = ["{{donor_name}}", "{{org_name}}", "{{date}}"] as const
 
+/** The sender's time zone, so "today" in {{date}} is their today. */
+const timeZone = (): string | undefined => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone
+  } catch {
+    return undefined
+  }
+}
+
 export function EmailComposeDialog(props: EmailComposeDialogProps) {
-  const { open, onOpenChange, onSent } = props
+  const { open, onOpenChange, onSent, manageTemplatesHref } = props
 
   const [templates, setTemplates] = useState<ReceiptTemplate[]>([])
   const [rateLimit, setRateLimit] = useState<EmailRateLimit | null>(null)
@@ -60,6 +76,10 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
   const [subject, setSubject] = useState("")
   const [body, setBody] = useState("")
   const [sending, setSending] = useState(false)
+  /** "This email has a blank Vantage doesn't know: {{donor_nam}}.", shown under the message. */
+  const [blankError, setBlankError] = useState<string | null>(null)
+  /** False until the message has been typed in: a blank then goes at the end, not at a cursor nobody placed. */
+  const bodyTouched = useRef(false)
 
   const isBulk = props.mode === "bulk"
   const recipients = isBulk ? props.recipients : [props.recipient]
@@ -93,6 +113,8 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
     if (open) {
       setSubject("")
       setBody("")
+      setBlankError(null)
+      bodyTouched.current = false
       setGmail({ state: "loading" })
       loadData()
     }
@@ -104,14 +126,26 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
     const applied = applyEmailTemplate(template, {
       donor_name: isBulk ? "{{donor_name}}" : (props.recipient.donorName ?? ""),
       org_name: "{{org_name}}",
-      date: new Date().toLocaleDateString(),
+      // Written out as the server writes it when it fills the blank ("December 11, 2026").
+      date: blankDate(new Date(), timeZone()),
     })
     setSubject(applied.subject)
     setBody(applied.body)
+    setBlankError(null)
   }
 
+  /** Puts a blank in at the cursor (or over the selection) of the message. */
   function insertVariable(variable: string) {
-    setBody((prev) => prev + variable)
+    const el = document.getElementById("email-body") as HTMLTextAreaElement | null
+    const touched = bodyTouched.current
+    const next = insertAt(body, variable, touched ? (el?.selectionStart ?? null) : null, touched ? (el?.selectionEnd ?? null) : null)
+    setBody(next.text)
+    setBlankError(null)
+    bodyTouched.current = true
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(next.cursor, next.cursor)
+    })
   }
 
   async function handleSend() {
@@ -121,6 +155,12 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
     }
     if (withEmail.length === 0) {
       toast.error("No recipients have email addresses.")
+      return
+    }
+    // A blank Vantage does not know (a typo) is caught here; the server refuses it too.
+    const blanks = checkBlanks(subject, body)
+    if (!blanks.ok) {
+      setBlankError(blanks.sentence)
       return
     }
     if (rateLimit && withEmail.length > rateLimit.remaining) {
@@ -144,11 +184,16 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
             })),
             subject: subject.trim(),
             message: body.trim(),
+            timeZone: timeZone(),
           }),
         })
         const data = await res.json()
         if (res.status === 412 && (data.code === "gmail_not_connected" || data.code === "gmail_needs_reauth")) {
           setGmail({ state: data.code === "gmail_needs_reauth" ? "needs_reauth" : "not_connected" })
+          return
+        }
+        if (res.status === 400 && data.code === "unknown_blank" && typeof data.error === "string") {
+          setBlankError(data.error)
           return
         }
         if (!res.ok) {
@@ -178,11 +223,16 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
             donorEmail: recipient.donorEmail,
             subject: subject.trim(),
             message: body.trim(),
+            timeZone: timeZone(),
           }),
         })
         const data = await res.json()
         if (res.status === 412 && (data.code === "gmail_not_connected" || data.code === "gmail_needs_reauth")) {
           setGmail({ state: data.code === "gmail_needs_reauth" ? "needs_reauth" : "not_connected" })
+          return
+        }
+        if (res.status === 400 && data.code === "unknown_blank" && typeof data.error === "string") {
+          setBlankError(data.error)
           return
         }
         if (!res.ok) {
@@ -276,21 +326,36 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
               </div>
 
               {/* Template picker */}
-              {templates.length > 0 && (
+              {(templates.length > 0 || manageTemplatesHref) && (
                 <div>
                   <Label className="text-xs text-muted-foreground">Template</Label>
-                  <Select onValueChange={handleTemplateSelect}>
-                    <SelectTrigger className="mt-1">
-                      <SelectValue placeholder="Choose a template..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {templates.map((t) => (
-                        <SelectItem key={t.id} value={t.id}>
-                          {t.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  {templates.length > 0 && (
+                    <Select onValueChange={handleTemplateSelect}>
+                      <SelectTrigger className="mt-1">
+                        <SelectValue placeholder="Choose a template..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {templates.map((t) => (
+                          <SelectItem key={t.id} value={t.id}>
+                            {t.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  {manageTemplatesHref && (
+                    <p className="mt-1.5 text-sm">
+                      <Link
+                        href={manageTemplatesHref}
+                        prefetch={false}
+                        data-testid="manage-templates"
+                        onClick={() => onOpenChange(false)}
+                        className="rounded-sm font-semibold text-indigo-text hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
+                      >
+                        {TEMPLATES_WORDS.manage}
+                      </Link>
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -300,7 +365,10 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
                 <Input
                   id="email-subject"
                   value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
+                  onChange={(e) => {
+                    setSubject(e.target.value)
+                    setBlankError(null)
+                  }}
                   placeholder="Email subject..."
                   className="mt-1"
                 />
@@ -312,11 +380,24 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
                 <Textarea
                   id="email-body"
                   value={body}
-                  onChange={(e) => setBody(e.target.value)}
+                  onChange={(e) => {
+                    setBody(e.target.value)
+                    setBlankError(null)
+                  }}
+                  onFocus={() => {
+                    bodyTouched.current = true
+                  }}
                   placeholder="Write your message..."
                   rows={6}
                   className="mt-1"
+                  aria-invalid={blankError ? true : undefined}
+                  aria-describedby={blankError ? "email-blank-error" : undefined}
                 />
+                {blankError && (
+                  <p id="email-blank-error" role="alert" data-testid="email-blank-error" className="mt-1.5 text-sm text-destructive">
+                    {blankError}
+                  </p>
+                )}
                 <div className="mt-1.5 flex flex-wrap gap-1">
                   {VARIABLE_HINTS.map((v) => (
                     <button
@@ -329,6 +410,9 @@ export function EmailComposeDialog(props: EmailComposeDialogProps) {
                     </button>
                   ))}
                 </div>
+                {manageTemplatesHref && (
+                  <p className="mt-1.5 text-xs text-muted-foreground">{TEMPLATES_WORDS.filledWhenSent}</p>
+                )}
               </div>
 
               {/* Rate limit info */}

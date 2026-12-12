@@ -13,13 +13,11 @@ import {
   CreditCard,
   FileText,
   KeyRound,
-  Mail,
   User,
   Users,
   type LucideIcon,
 } from "lucide-react"
 
-import { SettingsEmailTemplates } from "@/app/(app)/settings/settings-email-templates"
 import { SettingsYearEndReceipts } from "@/app/(app)/settings/settings-year-end-receipts"
 import { useAppShell } from "@/components/app-shell"
 import { BillingSkeleton } from "@/components/v2/billing/billing-skeleton"
@@ -61,12 +59,10 @@ const ICON: Record<SettingsTab, LucideIcon> = {
   billing: CreditCard,
   "api-keys": KeyRound,
   "audit-log": ClipboardList,
-  "email-templates": Mail,
   "year-end": FileText,
 }
 
 const V1_PAGE: Partial<Record<SettingsTab, React.ComponentType>> = {
-  "email-templates": SettingsEmailTemplates,
   "year-end": SettingsYearEndReceipts,
 }
 

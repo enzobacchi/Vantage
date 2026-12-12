@@ -234,7 +234,8 @@ export function LabelList<T extends LabelItem>(props: LabelListProps<T>) {
   )
 }
 
-function RowMenu({
+/** The "⋯" button of a ruled row and its menu. Also used by lists outside a set-up sheet (Templates on Mailings). */
+export function RowMenu({
   id,
   name,
   busy,
@@ -368,7 +369,8 @@ function RenameField<T extends LabelItem>({
   )
 }
 
-function DeletePanel({
+/** The confirm that opens under a row: what will happen in words, Cancel first, then the red button. */
+export function DeletePanel({
   kind,
   lines,
   label,

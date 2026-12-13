@@ -110,7 +110,7 @@ Open items from `docs/AUDIT-2026-07.md` (rationale stays in the audit doc):
 - [ ] Drop the donation-options backup table once stable
 - [ ] Verify and drop the unused-index advisories
 - [ ] Adopt a shared `parseJson(schema)` helper on the remaining mutation routes
-- [ ] Add a total-row cap to import
+- [x] Add a total-row cap to import (2026-12-11: the server refuses more than 500 rows in one request and the screen sends a file in batches; see `CLAUDE.md` → Spreadsheet import)
 - [ ] Remove `dangerouslySetInnerHTML` from the year-end-receipts settings component
 
 User-action items from `AUDIT_REPORT.md` (superseded in scope by the July audit; these remain):

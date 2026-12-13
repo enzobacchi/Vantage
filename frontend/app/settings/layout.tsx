@@ -8,6 +8,12 @@ import DashboardShell from "@/app/dashboard/dashboard-shell"
 import { LayoutRoot } from "@/components/layout-root"
 import { Separator } from "@/components/ui/separator"
 
+// Bringing in a spreadsheet runs from this page, a batch of rows per server action. A batch
+// reads the whole organisation, looks addresses up for the map and writes hundreds of rows,
+// so it gets the same minute the sync and export routes have. (The page itself is a client
+// component, where this setting has no effect; the layout is where it counts.)
+export const maxDuration = 60
+
 export default async function SettingsLayout({
   children,
 }: {

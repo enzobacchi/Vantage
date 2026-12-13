@@ -49,8 +49,18 @@ export interface FailedList {
   error: boolean
 }
 
+/** What a queue step supplied by the screen answers: the email it queued, or the sentence to show. */
+export type QueueStepResult = { ok: true; id: string; total: number } | { ok: false; notice: string }
+
 interface Options {
-  mailingId: string
+  /** The email being sent. Null when the queue step makes it (a year-end statement send). */
+  mailingId: string | null
+  /**
+   * Queues the send in place of `queueMailingV2` and names the email it made;
+   * every later step (batches, stop) uses that id. `expected` is the number the
+   * person confirmed.
+   */
+  queue?: (expected: number) => Promise<QueueStepResult>
   /** An email already `sending` when the page opened starts paused, with these counts. */
   pausedCounts: RecipientCounts | null
   /** Open the loop straight away (the person pressed Continue on the list). */
@@ -72,7 +82,14 @@ type BatchResult = Awaited<ReturnType<typeof sendMailingBatchV2>>
 
 /** The send flow: confirm, a 10 second hold, queueing, batches until done, stop, and the failed ones again. */
 export function useSend(opts: Options) {
-  const { mailingId, flush, sentThisMonth, limits, onCountChanged, onInvalid } = opts
+  const { flush, sentThisMonth, limits, onCountChanged, onInvalid } = opts
+  const [mailingId, setMailingId] = React.useState<string | null>(opts.mailingId)
+  // The loop reads the id from here, so a send queued a moment ago is sent under the id it was given.
+  const idRef = React.useRef<string | null>(opts.mailingId)
+  const queueRef = React.useRef(opts.queue)
+  React.useEffect(() => {
+    queueRef.current = opts.queue
+  })
   const [state, setState] = React.useState<SendState>(
     opts.pausedCounts ? { kind: "paused", counts: opts.pausedCounts } : { kind: "idle" }
   )
@@ -90,9 +107,11 @@ export function useSend(opts: Options) {
   useBeforeUnload(state.kind === "starting" || state.kind === "sending" || state.kind === "stopping")
 
   const loadFailed = React.useCallback(async () => {
+    const id = idRef.current
+    if (!id) return
     setFailed({ rows: null, loading: true, error: false })
     try {
-      const result = await getMailingRecipientsV2({ id: mailingId })
+      const result = await getMailingRecipientsV2({ id })
       if (result.ok) {
         const rows = result.rows.filter((r) => r.status === "failed" || r.status === "unconfirmed")
         setFailed({ rows, loading: false, error: false })
@@ -100,7 +119,7 @@ export function useSend(opts: Options) {
     } catch {
       setFailed({ rows: null, loading: false, error: true })
     }
-  }, [mailingId])
+  }, [])
 
   const finish = React.useCallback(
     (data: BatchProgress) => {
@@ -116,11 +135,13 @@ export function useSend(opts: Options) {
       let counts = start
       let trouble = 0
       let idle = 0
+      const id = idRef.current
+      if (!id) return
       setState({ kind: "sending", counts, trouble: false })
       while (run.current === mine) {
         let result: BatchResult
         try {
-          result = await sendMailingBatchV2({ id: mailingId })
+          result = await sendMailingBatchV2({ id })
         } catch {
           result = { ok: false, reason: "error" }
         }
@@ -159,7 +180,7 @@ export function useSend(opts: Options) {
         return
       }
     },
-    [mailingId, finish]
+    [finish]
   )
 
   const start = React.useCallback(async () => {
@@ -173,9 +194,34 @@ export function useSend(opts: Options) {
       setNotice("Couldn't save your changes, so nothing was sent. Try again.")
       return
     }
+    // A screen with its own queue step (year-end statements): it makes the email and names it.
+    const ownQueue = queueRef.current
+    if (ownQueue) {
+      let queued: QueueStepResult
+      try {
+        queued = await ownQueue(expected.current)
+      } catch {
+        queued = { ok: false, notice: "Couldn't start sending. Nothing was sent. Try again." }
+      }
+      if (run.current !== mine) return
+      if (queued.ok) {
+        idRef.current = queued.id
+        setMailingId(queued.id)
+        void loop(mine, { ...ZERO_COUNTS, total: queued.total, queued: queued.total })
+      } else {
+        setNotice(queued.notice)
+        setState({ kind: "idle" })
+      }
+      return
+    }
+    const id = idRef.current
+    if (!id) {
+      setState({ kind: "idle" })
+      return
+    }
     let result: QueueResult
     try {
-      result = await queueMailingV2({ id: mailingId, expectedCount: expected.current, timeZone: browserTimeZone() })
+      result = await queueMailingV2({ id, expectedCount: expected.current, timeZone: browserTimeZone() })
     } catch {
       result = { ok: false, reason: "error" }
     }
@@ -221,7 +267,7 @@ export function useSend(opts: Options) {
         setNotice(result.message ?? "Couldn't start sending. Nothing was sent. Try again.")
     }
     setState({ kind: "idle" })
-  }, [flush, mailingId, loop, onCountChanged, onInvalid, sentThisMonth, limits])
+  }, [flush, loop, onCountChanged, onInvalid, sentThisMonth, limits])
 
   // The 10 second hold: a tick a second; unmounting cancels it, and nothing has been queued yet.
   const startRef = React.useRef(start)
@@ -266,6 +312,8 @@ export function useSend(opts: Options) {
 
   return {
     state,
+    /** The email being sent; null until a screen's own queue step has made it. */
+    mailingId,
     notice,
     stopAsk,
     failed,
@@ -292,11 +340,13 @@ export function useSend(opts: Options) {
       // A paused email can be stopped too, so it never has to be continued just to end it.
       if (s.kind !== "sending" && s.kind !== "paused" && s.kind !== "halted") return
       const counts = s.counts
+      const id = idRef.current
+      if (!id) return
       run.current++
       setState({ kind: "stopping", counts })
       let result: Awaited<ReturnType<typeof stopMailingV2>>
       try {
-        result = await stopMailingV2({ id: mailingId })
+        result = await stopMailingV2({ id })
       } catch {
         result = { ok: false, reason: "error" }
       }
@@ -307,11 +357,13 @@ export function useSend(opts: Options) {
       const s = stateRef.current
       if (s.kind !== "done") return
       const counts = s.counts
+      const id = idRef.current
+      if (!id) return
       const mine = ++run.current
       setState({ kind: "sending", counts, trouble: false })
       let result: Awaited<ReturnType<typeof retryFailedV2>>
       try {
-        result = await retryFailedV2({ id: mailingId })
+        result = await retryFailedV2({ id })
       } catch {
         result = { ok: false, reason: "error" }
       }

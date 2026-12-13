@@ -3,10 +3,11 @@
  * Group emails is the page as it always was; the others are added beside it.
  */
 
-export type MailingsTab = "emails" | "templates"
+export type MailingsTab = "emails" | "statements" | "templates"
 
 export const MAILINGS_TABS: readonly { key: MailingsTab; label: string }[] = [
   { key: "emails", label: "Group emails" },
+  { key: "statements", label: "Year-end statements" },
   { key: "templates", label: "Templates" },
 ]
 

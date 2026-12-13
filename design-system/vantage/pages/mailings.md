@@ -12,7 +12,7 @@ Tell a group of people something, and be sure it went to the right people, once.
 
 ### Mailings (`/dashboard/mailings`)
 
-0. **Tabs** — under the header: **Group emails** · **Templates** (`settings.md` → Release 3c; Year-end statements joins them later). Everything below is the Group emails tab, and "Write a group email" shows only there.
+0. **Tabs** — under the header: **Group emails** · **Year-end statements** · **Templates** (`settings.md` → Release 3c). Everything below is the Group emails tab, and "Write a group email" shows only there.
 1. **Header** — "Mailings", then one line: "Nothing leaves Vantage until you have read it and pressed send." Button: **Write a group email** (the screen's one filled button).
 2. **Sending details** — shown in place of the lists until an owner or admin has filled it in, and reachable afterwards from a text button "Sending details". Three fields: the name donors see, the organisation's postal address, the giving-page link (optional). One line says why the address is asked for: "The law asks for a postal address at the bottom of every group email." A member sees "An owner or admin needs to fill in the sending details first."
 3. **Still sending** — only when an email stopped half-way: subject, "Paused, 1,200 of 3,000 sent", **Continue** (secondary) and Open.
@@ -129,7 +129,7 @@ Not inside the app frame; no menu, no sign-in. Centred, calm, the organisation's
 Nothing is on screen that is not real. These wait for the feature behind them:
 
 - The board's **Thank-yous** queue and Scout's drafted letters (the next release).
-- The board's **Year-end statements** card.
+- The board's **Year-end statements** card (statements themselves are built: the Year-end statements tab, `settings.md` → Release 3c).
 - The board's Scout line in Appeals ("86 people gave last year-end…") and "Draft it". No AI model is called anywhere on these screens.
 - Delivered, bounced and complaint results per person (the release after this one).
 - Open and click counts. They need tracking pictures and rewritten links, which hurt delivery and privacy.
@@ -137,7 +137,7 @@ Nothing is on screen that is not real. These wait for the feature behind them:
 - Setting up the organisation's own mail domain from the screen (it comes with Connections).
 - Menu badges.
 
-Not carried over from v1: the Gmail compose window stays where it is (the donors list, the profile) for one-to-one and small sends; the v1 year-end receipts screen is unchanged.
+Not carried over from v1: the Gmail compose window stays where it is (the donors list, the profile) for one-to-one and small sends; the v1 year-end receipts screen is unchanged, and v2 organisations use the Year-end statements tab instead.
 
 ## Where this departs from the ui-ux-pro-max recommendation
 

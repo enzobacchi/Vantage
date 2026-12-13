@@ -136,7 +136,8 @@ export function SendControls(props: SendControlsProps) {
   )
 }
 
-function HoldLine({ send }: { send: SendHook }) {
+/** "Sending in 7 seconds." with Undo, which takes focus. */
+export function HoldLine({ send }: { send: SendHook }) {
   const state = send.state
   const secondsLeft = state.kind === "hold" ? Math.max(0, state.secondsLeft) : 0
   const undoRef = React.useRef<HTMLButtonElement>(null)
@@ -223,10 +224,12 @@ interface SendProgressProps {
   canSend: boolean
   /** Opens the sent email (reads it again, now that it is sent). */
   onOpenSent: () => void
+  /** A year-end statement send: the ones that failed are sent again from the statements tab, never from here. */
+  noRetry?: boolean
 }
 
 /** Everything after the hold: starting, the progress bar, paused, trouble, stopped and the results. */
-export function SendProgress({ send, canSend, onOpenSent }: SendProgressProps) {
+export function SendProgress({ send, canSend, onOpenSent, noRetry = false }: SendProgressProps) {
   const state = send.state
   const counts = countsOf(state)
 
@@ -301,7 +304,7 @@ export function SendProgress({ send, canSend, onOpenSent }: SendProgressProps) {
 
       {state.kind === "done" && (
         <>
-          <FailedPeople send={send} counts={state.counts} canSend={canSend} />
+          <FailedPeople send={send} counts={state.counts} canSend={canSend && !noRetry} />
           <div>
             <button type="button" className={BTN_SECONDARY} onClick={onOpenSent}>
               See who it went to

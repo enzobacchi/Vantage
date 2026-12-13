@@ -21,6 +21,7 @@ import {
   SECTION_TITLE,
   browserTimeZone,
 } from "@/components/v2/mailings/shared"
+import { StatementsTab } from "@/components/v2/mailings/statements-tab"
 import { TemplatesTab } from "@/components/v2/mailings/templates-tab"
 import { TabBar, panelDomId, tabDomId, takeTabFromAddress } from "@/components/v2/tab-bar"
 import { listStatus, mailingDate } from "@/lib/mailings/format"
@@ -52,8 +53,8 @@ export function MailingsV2() {
     setOpened((seen) => (seen.has(next) ? seen : new Set(seen).add(next)))
   }, [])
 
-  // A tab named in the address ("?tab=templates": Manage templates, the old Settings address) is
-  // opened once and then taken out of the address.
+  // A tab named in the address ("?tab=templates": Manage templates; "?tab=statements": the old
+  // Settings address for year-end statements) is opened once and then taken out of the address.
   React.useEffect(() => {
     const named = takeTabFromAddress(mailingsTabOf)
     if (named !== null) void Promise.resolve().then(() => chooseTab(named))
@@ -292,9 +293,18 @@ export function MailingsV2() {
     <Shell>
       <Heading action={tab === "emails" ? action : null} />
       <TabBar label="Mailings" prefix={TABS} tabs={MAILINGS_TABS} current={tab} onChange={chooseTab} />
-      {/* Every panel always exists, so each tab's aria-controls points at something; Templates loads on first open. */}
+      {/* Every panel always exists, so each tab's aria-controls points at something; the other tabs load on first open. */}
       <div role="tabpanel" id={panelDomId(TABS, "emails")} aria-labelledby={tabDomId(TABS, "emails")} hidden={tab !== "emails"} className="min-w-0">
         <div className="flex flex-col gap-10">{emails}</div>
+      </div>
+      <div
+        role="tabpanel"
+        id={panelDomId(TABS, "statements")}
+        aria-labelledby={tabDomId(TABS, "statements")}
+        hidden={tab !== "statements"}
+        className="min-w-0"
+      >
+        {opened.has("statements") && <StatementsTab onOpenEmails={() => chooseTab("emails")} />}
       </div>
       <div
         role="tabpanel"

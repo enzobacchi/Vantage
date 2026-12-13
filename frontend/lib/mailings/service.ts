@@ -5,8 +5,9 @@ import { UNNAMED_DONOR } from "@/lib/home/derive"
 import { fiscalYearWindow, isOpenStatus } from "@/lib/major-gifts/asks"
 import { loadAsks, loadFiscalStartMonth, loadPeople, loadRules } from "@/lib/major-gifts/service"
 import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
-import { filtersArraySchema, type ValidatedFilterRow } from "@/lib/reports/filter-schema"
-import { MAX_ROWS, runFilterQuery } from "@/lib/reports/run-filter-query"
+import { classifyStored } from "@/lib/reports-v2/criteria"
+import { listStoredReports, loadStoredReport, runCriteria } from "@/lib/reports-v2/service"
+import type { Criteria, StoredReport } from "@/lib/reports-v2/types"
 import type { createAdminClient } from "@/lib/supabase/admin"
 import type { SubscriptionPlan } from "@/types/database"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
@@ -549,9 +550,6 @@ function previousYear(today: string): { from: string; to: string } {
   return { from: `${y}-01-01`, to: `${y}-12-31` }
 }
 
-/** A saved report visible to the viewer in the Reports list (app/api/reports/route.ts). */
-type ReportRow = { id: string; title: string | null; filter_criteria: unknown; created_at: string }
-
 async function reportIdsSharedWith(admin: Admin, userId: string): Promise<string[]> {
   const rows = await fetchAllRows<{ report_id: string }>(
     (from, to) =>
@@ -565,23 +563,23 @@ async function reportIdsSharedWith(admin: Admin, userId: string): Promise<string
   return rows.map((r) => r.report_id)
 }
 
-function visibleTo(row: { visibility?: string | null; created_by_user_id?: string | null; id: string }, viewerId: string, shared: Set<string>): boolean {
-  return (
-    row.visibility === "shared" ||
-    row.created_by_user_id === viewerId ||
-    row.created_by_user_id === null ||
-    row.created_by_user_id === undefined ||
-    shared.has(row.id)
-  )
+/** A saved report visible to the viewer in the Reports list (app/api/reports/route.ts). */
+function visibleTo(report: StoredReport, viewerId: string, shared: Set<string>): boolean {
+  return report.visibility === "shared" || report.createdBy === viewerId || report.createdBy === null || shared.has(report.id)
 }
 
-function reportFilters(filterCriteria: unknown): ValidatedFilterRow[] | null {
-  if (filterCriteria === null || typeof filterCriteria !== "object") return null
-  const raw = (filterCriteria as { filters?: unknown }).filters
-  if (!Array.isArray(raw) || raw.length === 0) return null
-  const parsed = filtersArraySchema.safeParse(raw)
-  return parsed.success ? parsed.data : null
+/**
+ * The conditions the Reports screen runs for this report, or null when Reports
+ * shows it as a fixed copy (a list, or filters it cannot read). The one reader
+ * is Reports' own `classifyStored`, so the two screens cannot disagree about
+ * what a report means; a fixed copy is never offered as a group.
+ */
+function reportCriteria(report: StoredReport): Criteria | null {
+  const kind = classifyStored(report)
+  return kind.kind === "live" ? kind.criteria : null
 }
+
+const reportName = (report: StoredReport) => report.title?.trim() || "Untitled report"
 
 /** The report by id AND organisation AND the viewer's visibility; null otherwise. */
 export async function loadVisibleReport(
@@ -589,44 +587,24 @@ export async function loadVisibleReport(
   orgId: string,
   viewerId: string,
   reportId: string,
-): Promise<{ id: string; name: string; filters: ValidatedFilterRow[] | null } | null> {
-  const { data, error } = await admin
-    .from("saved_reports")
-    .select("id, title, filter_criteria, created_at, visibility, created_by_user_id")
-    .eq("id", reportId)
-    .eq("organization_id", orgId)
-    .maybeSingle()
-  if (error) throw new Error(error.message)
-  if (!data) return null
-  const row = data as ReportRow & { visibility: string | null; created_by_user_id: string | null }
+): Promise<{ id: string; name: string; criteria: Criteria | null } | null> {
+  const report = await loadStoredReport(admin, orgId, reportId)
+  if (!report) return null
   const shared = new Set(await reportIdsSharedWith(admin, viewerId))
-  if (!visibleTo(row, viewerId, shared)) return null
-  return { id: row.id, name: row.title?.trim() || "Untitled report", filters: reportFilters(row.filter_criteria) }
+  if (!visibleTo(report, viewerId, shared)) return null
+  return { id: report.id, name: reportName(report), criteria: reportCriteria(report) }
 }
 
-/** Visible saved reports whose filters can be run again, newest first, at most 200. */
+/** Visible saved reports that Reports can run again, newest first, at most 200. */
 export async function listRunnableReports(admin: Admin, orgId: string, viewerId: string): Promise<PickOption[]> {
-  type Row = ReportRow & { visibility: string | null; created_by_user_id: string | null }
-  const [rows, sharedIds] = await Promise.all([
-    fetchAllRows<Row>(
-      (from, to) =>
-        admin
-          .from("saved_reports")
-          .select("id, title, filter_criteria, created_at, visibility, created_by_user_id")
-          .eq("organization_id", orgId)
-          .order("created_at", { ascending: false })
-          .order("id")
-          .range(from, to) as unknown as PageResult<Row>,
-    ),
-    reportIdsSharedWith(admin, viewerId),
-  ])
+  const [reports, sharedIds] = await Promise.all([listStoredReports(admin, orgId), reportIdsSharedWith(admin, viewerId)])
   const shared = new Set(sharedIds)
   const out: PickOption[] = []
-  for (const r of rows) {
+  for (const r of reports) {
     if (out.length >= 200) break
     if (!visibleTo(r, viewerId, shared)) continue
-    if (!reportFilters(r.filter_criteria)) continue
-    out.push({ id: r.id, name: r.title?.trim() || "Untitled report" })
+    if (!reportCriteria(r)) continue
+    out.push({ id: r.id, name: reportName(r) })
   }
   return out
 }
@@ -778,26 +756,21 @@ export async function loadCandidates(
     }
 
     case "report": {
+      // The same run as the Reports screen (`runCriteria`), with today's dates: the
+      // group is exactly the list the report shows. Never the engine rows stored at
+      // `filter_criteria.filters`: they leave out "looked after by", "stopped monthly
+      // giving" and a total in the period, and their dates are those of the day it was saved.
       const report = await loadVisibleReport(admin, orgId, ctx.viewerId, group.reportId)
-      if (!report || !report.filters) return "not_found"
-      const result = await runFilterQuery({ orgId, filters: report.filters, selectedColumns: [], allowEmpty: true })
-      if (result.rowCount >= MAX_ROWS) return "report_too_large"
-      // The engine cuts the donor fetch at MAX_ROWS BEFORE it applies these two filters,
-      // so a short result can still be a cut one. Check the uncut size without them.
-      const postFilters = new Set(["gift_count", "first_donation_date"])
-      if (report.filters.some((f) => postFilters.has(f.field))) {
-        const pre = await runFilterQuery({
-          orgId,
-          filters: report.filters.filter((f) => !postFilters.has(f.field)),
-          selectedColumns: [],
-          allowEmpty: true,
-        })
-        if (pre.rowCount >= MAX_ROWS) return "report_too_large"
-      }
-      const ids = [
-        ...new Set(result.rows.map((r) => r.id).filter((id): id is string => typeof id === "string" && id !== "")),
-      ]
-      return donorsByIds(admin, orgId, ids)
+      if (!report || !report.criteria) return "not_found"
+      const fiscalYearStartMonth = await loadFiscalStartMonth(admin, orgId)
+      const answer = await runCriteria(admin, orgId, {
+        criteria: report.criteria,
+        clock: { today: ctx.today, fiscalYearStartMonth },
+        touchpointMeter: false,
+      })
+      // Reports says such a list "may be incomplete"; an email is refused rather than sent to part of it.
+      if (answer.mayBeIncomplete) return "report_too_large"
+      return donorsByIds(admin, orgId, [...new Set(answer.rows.map((r) => r.id))])
     }
   }
 }

@@ -35,7 +35,7 @@ zod, Vitest (node), Playwright on the local stack, `@radix-ui/react-popover` / `
 - Screen loaders read the team with `listOrgAssignees(orgId)` / `loadTeam(admin, orgId)`, never
   the team server actions.
 - Local stack only for browser tests: port 3117, `E2E_ORG_NAME="Sample Outreach (Lists)"`,
-  rows named `Zz23 …`, logins `zz23-…@example.test`. Never `supabase db reset`.
+  rows named `Zz24 …`, logins `zz24-…@example.test`. Never `supabase db reset`.
 - Local commits on the slice's branch as each task passes. Push, PR, merge and any production
   step are each asked of Enzo separately.
 
@@ -100,7 +100,7 @@ Modify:
 
 - [ ] Add `vantage-lists` (port 3117) to `.claude/launch.json`; seed
   `E2E_ORG_NAME="Sample Outreach (Lists)" npx tsx scripts/seed-sample-org.ts`.
-- [ ] Record handle, port, organisation and `Zz23` in `.claude/v2-parallel/README.md` (main checkout).
+- [ ] Record handle, port, organisation and `Zz24` in `.claude/v2-parallel/README.md` (main checkout).
 - [ ] Bring in the design doc, which is already committed on the local branch
   `docs/modular-vantage-design` (c57a327, not pushed): `git cherry-pick c57a327` unless it has
   reached `main` by then. Then commit the page spec and this plan (one docs commit). The main
@@ -378,10 +378,10 @@ engine filters and no owner. It never builds rows. `openListV2` answers `not_fou
 that is not this organisation's, not visible to the viewer (`canSee`), or not `live`; and
 `needs_attention` when `namesOnlyOwnOrg` is false. `getListsV2` lists only `live` reports.
 
-- [ ] **Write the failing browser tests** (fixtures: people "Zz23 …" with gifts, tag "Zz23 Board",
+- [ ] **Write the failing browser tests** (fixtures: people "Zz24 …" with gifts, tag "Zz24 Board",
   a teammate, reports inserted with `buildFilterCriteria`: tagged, owner, gave-with-total,
   everyone-with-columns, one shared by the teammate, one private to the teammate, one naming a
-  deleted tag; a second organisation "Zz23 Other Organisation" with its own list and person)
+  deleted tag; a second organisation "Zz24 Other Organisation" with its own list and person)
   1. with no list chosen the page is today's: no list bar, the usual columns, the suggestions
   2. Lists opens the picker: Everyone first, Your lists then Shared with you, newest first; the teammate's private list is not there
   3. choosing a list narrows to its people; the header says "N on this list"; the suggestions are replaced by the bar
@@ -460,7 +460,7 @@ listColumns })` for Save changes. Rename and Delete call `/api/reports/[id]`; Sh
 
 - [ ] **Write the failing browser tests**
   1. New list with nothing added shows everyone as "Not saved yet"; Save as a list proposes "Everyone"
-  2. New list while "Tagged Zz23 Board" is on starts with that condition
+  2. New list while "Tagged Zz24 Board" is on starts with that condition
   3. Save as a list: named, private, in the picker, and in Reports under the same name
   4. the maker changes columns and people, Save changes; the teammate's next load shows both
   5. Undo changes puts the stored columns and people back

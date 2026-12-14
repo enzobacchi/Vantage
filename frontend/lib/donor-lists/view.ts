@@ -1,7 +1,7 @@
 /** What the list bar and the table show for a chosen list. Pure: no React, no I/O. */
 
 import { readColumns, sameColumns } from "@/lib/catalogue/columns"
-import type { ColumnId } from "@/lib/catalogue/parts"
+import { columnOf, type ColumnId } from "@/lib/catalogue/parts"
 import type { IndexRow, ListChoice, SortKey } from "@/lib/donors-list/types"
 import { sameCriteria } from "@/lib/reports-v2/criteria"
 import type { FieldDef } from "@/lib/reports-v2/fields"
@@ -72,4 +72,24 @@ const SORT_COLUMN: Partial<Record<SortKey, ColumnId>> = {
 export function sortFor(sort: SortKey, columns: readonly ColumnId[]): SortKey {
   const needs = SORT_COLUMN[sort]
   return needs !== undefined && !columns.includes(needs) ? "name_asc" : sort
+}
+
+/**
+ * The choice with only the columns that still exist. A column remembered in the browser tab can
+ * name a field that has since been deleted; it is never drawn, compared or sent to the server.
+ * With the fields not known yet (`null`) the choice comes back as it is.
+ */
+export function liveChoice(choice: ListChoice | null, fields: readonly FieldDef[] | null): ListChoice | null {
+  if (choice === null || choice.columns === null || fields === null) return choice
+  const columns = choice.columns.filter((id) => columnOf(id, fields) !== null)
+  return columns.length === choice.columns.length ? choice : { ...choice, columns }
+}
+
+/** How many characters of a field's label its column header shows before the ellipsis. */
+export const HEADER_CHARS = 24
+
+/** A field column's header: the label, cut with an ellipsis past 24 characters. */
+export function headerLabel(label: string): string {
+  const chars = Array.from(label)
+  return chars.length > HEADER_CHARS ? `${chars.slice(0, HEADER_CHARS).join("").trimEnd()}…` : label
 }

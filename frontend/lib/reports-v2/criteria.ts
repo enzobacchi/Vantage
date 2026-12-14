@@ -13,6 +13,7 @@ import { fiscalYearOf, fiscalYearRange } from "@/lib/fiscal-year"
 import { addDays, addMonths } from "@/lib/home/week"
 import { filtersArraySchema } from "@/lib/reports/filter-schema"
 
+import { defaultFieldTest, fieldProblem, type FieldCondition, type FieldDef, type FieldTest } from "./fields"
 import {
   AMOUNT_OPS,
   LIFECYCLES,
@@ -130,6 +131,34 @@ function dateTest<K extends "last_gift_date" | "first_gift">(kind: K) {
   ] as const
 }
 
+/**
+ * A test on one of the organisation's own fields (lib/reports-v2/fields.ts). Numbers are finite (a
+ * new row's NaN never parses), dates are real YYYY-MM-DD days, text is 1 to 100 characters and
+ * choices 1 to 30 of 1 to 60 characters, all after trimming. Whether the field exists, is the
+ * organisation's and is of this kind is checked by the server against its definitions.
+ */
+const fieldTestSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("text"), op: z.enum(["contains", "is"]), text: z.string().trim().min(1).max(100) }),
+  z.object({
+    type: z.literal("number"),
+    op: z.enum(["eq", "gte", "lte", "between"]),
+    value: z.number().finite(),
+    value2: z.number().finite().optional(),
+  }),
+  z.object({
+    type: z.literal("date"),
+    op: z.enum(["on", "on_or_after", "on_or_before", "between"]),
+    date: isoDateSchema,
+    date2: isoDateSchema.optional(),
+  }),
+  z.object({
+    type: z.literal("choice"),
+    op: z.enum(["one_of", "not_one_of"]),
+    choices: z.array(z.string().trim().min(1).max(60)).min(1).max(30),
+  }),
+  z.object({ type: z.literal("any"), op: z.enum(["filled", "empty"]) }),
+])
+
 const conditionSchema = z.union([
   z.object({
     kind: z.literal("gave"),
@@ -163,6 +192,7 @@ const conditionSchema = z.union([
   z.object({ kind: z.literal("lifecycle"), status: z.enum(LIFECYCLES) }),
   z.object({ kind: z.literal("owner"), who: z.union([z.literal(NO_OWNER), z.string().uuid()]) }),
   z.object({ kind: z.literal("monthly_missed") }),
+  z.object({ kind: z.literal("field"), fieldId: z.string().uuid(), test: fieldTestSchema }),
 ])
 
 /** "Ignored otherwise": drop a stray `amount2` unless the test is "between". */
@@ -173,12 +203,40 @@ function withoutStrayAmount2<T extends AmountTest>(c: T): T {
   return copy
 }
 
+/** A field test without a stray second value (unless "between") or a repeated choice. */
+function normaliseFieldTest(t: FieldTest): FieldTest {
+  if (t.type === "number" && t.op !== "between" && t.value2 !== undefined) {
+    const copy = { ...t }
+    delete copy.value2
+    return copy
+  }
+  if (t.type === "date" && t.op !== "between" && t.date2 !== undefined) {
+    const copy = { ...t }
+    delete copy.date2
+    return copy
+  }
+  if (t.type === "choice") {
+    // Answers are matched ignoring capitals, so "Grace" and "grace" are one choice; the first is kept.
+    const seen = new Set<string>()
+    const choices = t.choices.filter((choice) => {
+      const k = choice.toLowerCase()
+      if (seen.has(k)) return false
+      seen.add(k)
+      return true
+    })
+    return { ...t, choices }
+  }
+  return t
+}
+
 function normalise(c: Condition): Condition {
   switch (c.kind) {
     case "lifetime":
     case "last_gift_amount":
     case "gift_count":
       return withoutStrayAmount2(c)
+    case "field":
+      return { ...c, test: normaliseFieldTest(c.test) }
     default:
       return c
   }
@@ -189,7 +247,20 @@ export const criteriaSchema = z
   .object({ conditions: z.array(conditionSchema).max(MAX_CONDITIONS) })
   .superRefine((value, ctx) => {
     const seen = new Set<ConditionKind>()
+    const fieldIds = new Set<string>()
     value.conditions.forEach((c, index) => {
+      if (c.kind === "field") {
+        if (fieldIds.has(c.fieldId)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["conditions", index], message: "a field may appear once" })
+        }
+        fieldIds.add(c.fieldId)
+        // The window's own rule, so what it lets through is exactly what parses: a "between" needs
+        // a second end that is not smaller (numbers compared in cents) or earlier.
+        const problem = fieldProblem(c.test)
+        if (problem !== null) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["conditions", index, "test"], message: `field test: ${problem}` })
+        }
+      }
       if (SINGLE_KINDS.includes(c.kind)) {
         if (seen.has(c.kind)) {
           ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["conditions", index], message: `${c.kind} may appear once` })
@@ -266,6 +337,7 @@ export function compile(criteria: Criteria, clock: Clock): Compiled {
   let owner: string | null = null
   let monthlyMissed = false
   let narrowsLate = false
+  const fields: FieldCondition[] = []
 
   for (const c of criteria.conditions) {
     switch (c.kind) {
@@ -324,6 +396,11 @@ export function compile(criteria: Criteria, clock: Clock): Compiled {
         monthlyMissed = true
         narrowsLate = true
         break
+      case "field":
+        // Answers live in `donors.custom_fields`, which the engine cannot read: checked afterwards.
+        fields.push(c)
+        narrowsLate = true
+        break
     }
   }
 
@@ -331,7 +408,7 @@ export function compile(criteria: Criteria, clock: Clock): Compiled {
   if (!check.success) {
     throw new Error(`reports-v2 compiled filters the engine rejects: ${check.error.message}`)
   }
-  return { filters, windows, owner, monthlyMissed, narrowsLate }
+  return { filters, windows, owner, monthlyMissed, narrowsLate, fields }
 }
 
 // ── Reading engine filters back ──────────────────────────────────────────
@@ -559,8 +636,11 @@ export const SUGGESTIONS: ReadonlyArray<{ id: string; label: string; criteria: C
 
 // ── The conditions window ────────────────────────────────────────────────
 
+/** Kinds that are not one of the organisation's own fields: those have their own menu group. */
+type BuiltInKind = Exclude<ConditionKind, "field">
+
 /** The spec's table order. */
-const KIND_ORDER: readonly ConditionKind[] = [
+const KIND_ORDER: readonly BuiltInKind[] = [
   "gave",
   "no_gift",
   "lifetime",
@@ -579,7 +659,7 @@ const KIND_ORDER: readonly ConditionKind[] = [
 ]
 
 /** Kinds the "Add a condition" menu may still offer. */
-export function addableKinds(criteria: Criteria, opts: { teamSize: number }): ConditionKind[] {
+export function addableKinds(criteria: Criteria, opts: { teamSize: number }): BuiltInKind[] {
   if (criteria.conditions.length >= MAX_CONDITIONS) return []
   const present = new Set(criteria.conditions.map((c) => c.kind))
   return KIND_ORDER.filter((kind) => {
@@ -596,7 +676,7 @@ export function addableKinds(criteria: Criteria, opts: { teamSize: number }): Co
  * picks a tag or types a value, so the window must collect that before it
  * enables "Show these people".
  */
-export function defaultCondition(kind: ConditionKind, opts: { viewerId: string }): Condition {
+export function defaultCondition(kind: BuiltInKind, opts: { viewerId: string }): Condition {
   switch (kind) {
     case "gave":
       return { kind, period: { preset: "this_year" } }
@@ -631,6 +711,18 @@ export function defaultCondition(kind: ConditionKind, opts: { viewerId: string }
   }
 }
 
+/** The organisation's fields the "Your fields" menu group may still offer: each once, none at the limit. */
+export function addableFields(criteria: Criteria, defs: readonly FieldDef[]): FieldDef[] {
+  if (criteria.conditions.length >= MAX_CONDITIONS) return []
+  const used = new Set(criteria.conditions.flatMap((c) => (c.kind === "field" ? [c.fieldId] : [])))
+  return defs.filter((def) => !used.has(def.id))
+}
+
+/** A newly added field's row: its kind's first rule, unfinished, so it does not parse until filled in. */
+export function defaultFieldCondition(def: FieldDef): FieldCondition {
+  return { kind: "field", fieldId: def.id, test: defaultFieldTest(def) }
+}
+
 // ── Comparing ────────────────────────────────────────────────────────────
 
 function canonical(v: unknown): string {
@@ -644,10 +736,19 @@ function canonical(v: unknown): string {
   return JSON.stringify(v) ?? "null"
 }
 
-/** Tags are "any of", so their order does not matter; condition order does (the first "gave" is the Gave column). */
+/**
+ * Tags and a field's choices are "any of", so their order does not matter; condition order does
+ * (the first "gave" is the Gave column).
+ */
 function comparable(c: Criteria): string {
   return canonical({
-    conditions: c.conditions.map((x) => (x.kind === "tagged" ? { ...x, tagIds: [...x.tagIds].sort() } : x)),
+    conditions: c.conditions.map((x) => {
+      if (x.kind === "tagged") return { ...x, tagIds: [...x.tagIds].sort() }
+      if (x.kind === "field" && x.test.type === "choice") {
+        return { ...x, test: { ...x.test, choices: [...x.test.choices].sort() } }
+      }
+      return x
+    }),
   })
 }
 

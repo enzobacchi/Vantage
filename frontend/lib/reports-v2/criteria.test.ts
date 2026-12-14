@@ -4,12 +4,14 @@ import { filtersArraySchema } from "@/lib/reports/filter-schema"
 
 import {
   SUGGESTIONS,
+  addableFields,
   addableKinds,
   buildFilterCriteria,
   classifyStored,
   compile,
   criteriaSchema,
   defaultCondition,
+  defaultFieldCondition,
   fromEngineFilters,
   listColumnsToWrite,
   parseCriteria,
@@ -29,6 +31,7 @@ import {
   type PeriodPreset,
   type StoredReport,
 } from "./types"
+import type { FieldCondition, FieldDef, FieldTest } from "./fields"
 
 const TODAY = "2026-12-04"
 const TAG_A = "11111111-1111-4111-8111-111111111111"
@@ -240,6 +243,7 @@ describe("compile: every condition kind", () => {
       owner: null,
       monthlyMissed: false,
       narrowsLate: false,
+      fields: [],
     })
   })
 
@@ -1060,7 +1064,7 @@ describe("addableKinds", () => {
 
 describe("defaultCondition", () => {
   it("starting values for each kind that validate (except where documented)", () => {
-    const needsInput: ConditionKind[] = ["tagged", "city", "state", "zip"]
+    const needsInput: Array<Exclude<ConditionKind, "field">> = ["tagged", "city", "state", "zip"]
     for (const kind of ALL_KINDS) {
       const cond = defaultCondition(kind, { viewerId: USER })
       expect(cond.kind).toBe(kind)
@@ -1074,7 +1078,7 @@ describe("defaultCondition", () => {
   })
 
   it("has the documented values", () => {
-    const d = (k: ConditionKind) => defaultCondition(k, { viewerId: USER })
+    const d = (k: Exclude<ConditionKind, "field">) => defaultCondition(k, { viewerId: USER })
     expect(d("gave")).toEqual({ kind: "gave", period: { preset: "this_year" } })
     expect(d("lifetime")).toEqual({ kind: "lifetime", op: "gte", amount: 1000 })
     expect(d("gift_count")).toEqual({ kind: "gift_count", op: "gte", amount: 2 })
@@ -1088,7 +1092,7 @@ describe("defaultCondition", () => {
   })
 })
 
-const ALL_KINDS: ConditionKind[] = [
+const ALL_KINDS: Array<Exclude<ConditionKind, "field">> = [
   "gave",
   "no_gift",
   "lifetime",
@@ -1160,5 +1164,196 @@ describe("sameCriteria", () => {
   it("is false when either side does not parse", () => {
     const bad: Criteria = { conditions: [{ kind: "tagged", tagIds: [] }] }
     expect(sameCriteria(bad, bad)).toBe(false)
+  })
+})
+
+// ── Field conditions ─────────────────────────────────────────────────────
+
+const FIELD_A = "44444444-4444-4444-8444-444444444444"
+const FIELD_B = "55555555-5555-4555-8555-555555555555"
+const FIELD_C = "66666666-6666-4666-8666-666666666666"
+
+const field = (test: FieldTest, fieldId = FIELD_A): FieldCondition => ({ kind: "field", fieldId, test })
+const one = (c: unknown) => parseCriteria({ conditions: [c] })
+
+describe("parseCriteria: field conditions", () => {
+  it.each<[string, FieldTest]>([
+    ["text contains", { type: "text", op: "contains", text: "prayer" }],
+    ["text is", { type: "text", op: "is", text: "Grace" }],
+    ["number eq", { type: "number", op: "eq", value: 500 }],
+    ["number gte", { type: "number", op: "gte", value: -3.5 }],
+    ["number lte", { type: "number", op: "lte", value: 0 }],
+    ["number between", { type: "number", op: "between", value: 100, value2: 500 }],
+    ["number between equal ends", { type: "number", op: "between", value: 100, value2: 100 }],
+    ["date on", { type: "date", op: "on", date: "2024-03-01" }],
+    ["date on_or_after", { type: "date", op: "on_or_after", date: "2024-03-01" }],
+    ["date on_or_before", { type: "date", op: "on_or_before", date: "2024-03-01" }],
+    ["date between", { type: "date", op: "between", date: "2024-03-01", date2: "2024-03-31" }],
+    ["choice one_of", { type: "choice", op: "one_of", choices: ["Grace", "Hope"] }],
+    ["choice not_one_of", { type: "choice", op: "not_one_of", choices: ["Grace"] }],
+    ["any filled", { type: "any", op: "filled" }],
+    ["any empty", { type: "any", op: "empty" }],
+  ])("accepts %s", (_n, test) => {
+    expect(one(field(test))).toEqual({ conditions: [field(test)] })
+  })
+
+  it("refuses a field id that is not a UUID", () => {
+    expect(one(field({ type: "any", op: "filled" }, "church"))).toBeNull()
+  })
+
+  it("refuses two conditions on the same field, allows two fields", () => {
+    const a = field({ type: "any", op: "filled" })
+    const b = field({ type: "choice", op: "one_of", choices: ["Grace"] })
+    expect(parseCriteria({ conditions: [a, b] })).toBeNull()
+    expect(parseCriteria({ conditions: [a, { ...b, fieldId: FIELD_B }] })).not.toBeNull()
+  })
+
+  it("refuses text that is empty or over 100 characters, and trims it", () => {
+    expect(one(field({ type: "text", op: "is", text: "x".repeat(101) }))).toBeNull()
+    expect(one(field({ type: "text", op: "is", text: "   " }))).toBeNull()
+    expect(one(field({ type: "text", op: "is", text: "x".repeat(100) }))).not.toBeNull()
+    expect(one(field({ type: "text", op: "is", text: " Grace " }))).toEqual({
+      conditions: [field({ type: "text", op: "is", text: "Grace" })],
+    })
+  })
+
+  it("refuses a number between whose second end is smaller or missing", () => {
+    expect(one(field({ type: "number", op: "between", value: 500, value2: 100 }))).toBeNull()
+    expect(one(field({ type: "number", op: "between", value: 500 }))).toBeNull()
+  })
+
+  it("refuses a number that is not finite (an unfinished row)", () => {
+    expect(one(field({ type: "number", op: "eq", value: Number.NaN }))).toBeNull()
+    expect(one(field({ type: "number", op: "gte", value: Number.POSITIVE_INFINITY }))).toBeNull()
+    expect(one(field({ type: "number", op: "between", value: 1, value2: Number.NaN }))).toBeNull()
+  })
+
+  it("refuses a date that is not a real day, or not written YYYY-MM-DD", () => {
+    expect(one(field({ type: "date", op: "on", date: "2024-02-30" }))).toBeNull()
+    expect(one(field({ type: "date", op: "on", date: "3/1/2024" }))).toBeNull()
+    expect(one(field({ type: "date", op: "on", date: "" }))).toBeNull()
+    expect(one(field({ type: "date", op: "between", date: "2024-03-01" }))).toBeNull()
+    expect(one(field({ type: "date", op: "between", date: "2024-03-31", date2: "2024-03-01" }))).toBeNull()
+  })
+
+  it("refuses 31 choices, a choice over 60 characters, and no choices", () => {
+    const many = Array.from({ length: 31 }, (_, i) => `C${i}`)
+    expect(one(field({ type: "choice", op: "one_of", choices: many }))).toBeNull()
+    expect(one(field({ type: "choice", op: "one_of", choices: many.slice(0, 30) }))).not.toBeNull()
+    expect(one(field({ type: "choice", op: "one_of", choices: ["x".repeat(61)] }))).toBeNull()
+    expect(one(field({ type: "choice", op: "one_of", choices: [] }))).toBeNull()
+    expect(one(field({ type: "choice", op: "one_of", choices: ["  "] }))).toBeNull()
+  })
+
+  it("refuses an any test with another op, and an unknown test type", () => {
+    expect(one({ kind: "field", fieldId: FIELD_A, test: { type: "any", op: "is" } })).toBeNull()
+    expect(one({ kind: "field", fieldId: FIELD_A, test: { type: "checkbox", op: "filled" } })).toBeNull()
+    expect(one({ kind: "field", fieldId: FIELD_A, test: { type: "text", op: "between", text: "a" } })).toBeNull()
+  })
+
+  it("drops a stray second value when the op is not between", () => {
+    expect(one(field({ type: "number", op: "gte", value: 5, value2: 9 }))).toEqual({
+      conditions: [field({ type: "number", op: "gte", value: 5 })],
+    })
+    expect(one(field({ type: "date", op: "on", date: "2024-03-01", date2: "2024-04-01" }))).toEqual({
+      conditions: [field({ type: "date", op: "on", date: "2024-03-01" })],
+    })
+  })
+
+  it("removes duplicate choices (after trimming, ignoring capitals), keeping the first", () => {
+    expect(one(field({ type: "choice", op: "one_of", choices: ["Grace", " Hope", "grace", "Hope "] }))).toEqual({
+      conditions: [field({ type: "choice", op: "one_of", choices: ["Grace", "Hope"] })],
+    })
+  })
+
+  it("counts field conditions toward the limit of twelve", () => {
+    const ids = Array.from({ length: 13 }, (_, i) => `${String(i).padStart(8, "0")}-4444-4444-8444-444444444444`)
+    const conds = ids.map((id) => field({ type: "any", op: "filled" }, id))
+    expect(parseCriteria({ conditions: conds.slice(0, 12) })).not.toBeNull()
+    expect(parseCriteria({ conditions: conds })).toBeNull()
+  })
+})
+
+describe("compile: field conditions", () => {
+  it("adds no engine filter, collects the condition and narrows late", () => {
+    const f = field({ type: "choice", op: "one_of", choices: ["Grace"] })
+    const out = compile({ conditions: [{ kind: "state", code: "FL" }, f] }, clock())
+    expect(out.filters).toEqual([{ field: "state", operator: "is_exactly", value: "FL" }])
+    expect(out.fields).toEqual([f])
+    expect(out.narrowsLate).toBe(true)
+  })
+
+  it("a report of only a field condition compiles to no filters", () => {
+    const out = compile({ conditions: [field({ type: "any", op: "empty" })] }, clock())
+    expect(out.filters).toEqual([])
+    expect(out.fields).toHaveLength(1)
+  })
+})
+
+describe("classifyStored: field conditions", () => {
+  it("a report whose only condition is a field is live", () => {
+    const v2 = { conditions: [field({ type: "any", op: "filled" })] }
+    expect(
+      classifyStored({
+        id: "r1",
+        title: "A report",
+        type: "CSV",
+        createdAt: "2026-03-11T00:00:00Z",
+        createdBy: null,
+        visibility: "private",
+        folderId: null,
+        source: "v2",
+        filters: [],
+        v2,
+        selectedColumns: null,
+        listColumns: null,
+      })
+    ).toEqual({ kind: "live", criteria: v2 })
+  })
+})
+
+describe("sameCriteria: field conditions", () => {
+  it("ignores the order of choices", () => {
+    expect(
+      sameCriteria(
+        { conditions: [field({ type: "choice", op: "one_of", choices: ["Hope", "Grace"] })] },
+        { conditions: [field({ type: "choice", op: "one_of", choices: ["Grace", "Hope"] })] }
+      )
+    ).toBe(true)
+  })
+
+  it("tells one_of from not_one_of and one field from another", () => {
+    const a = field({ type: "choice", op: "one_of", choices: ["Grace"] })
+    expect(sameCriteria({ conditions: [a] }, { conditions: [{ ...a, test: { ...a.test, op: "not_one_of" } as FieldTest }] })).toBe(false)
+    expect(sameCriteria({ conditions: [a] }, { conditions: [{ ...a, fieldId: FIELD_B }] })).toBe(false)
+  })
+})
+
+describe("addableFields and defaultFieldCondition", () => {
+  const defs: FieldDef[] = [
+    { id: FIELD_A, key: "church", label: "Church", kind: "choice", choices: ["Grace", "Hope"] },
+    { id: FIELD_B, key: "joined", label: "Joined", kind: "date", choices: [] },
+    { id: FIELD_C, key: "pledge", label: "Pledge amount", kind: "number", choices: [] },
+  ]
+
+  it("offers every field not yet used, in their own order", () => {
+    expect(addableFields({ conditions: [] }, defs)).toEqual(defs)
+    expect(addableFields({ conditions: [field({ type: "any", op: "filled" }, FIELD_B)] }, defs)).toEqual([defs[0], defs[2]])
+  })
+
+  it("offers nothing at twelve conditions", () => {
+    const full: Criteria = {
+      conditions: Array.from({ length: MAX_CONDITIONS }, () => ({ kind: "gave", period: { preset: "this_year" } })),
+    }
+    expect(addableFields(full, defs)).toEqual([])
+  })
+
+  it("starts a field's row on its kind's first rule, unfinished", () => {
+    expect(defaultFieldCondition(defs[0])).toEqual({
+      kind: "field",
+      fieldId: FIELD_A,
+      test: { type: "choice", op: "one_of", choices: [] },
+    })
+    for (const def of defs) expect(parseCriteria({ conditions: [defaultFieldCondition(def)] })).toBeNull()
   })
 })

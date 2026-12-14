@@ -11,6 +11,7 @@ const compiled = (over: Partial<Compiled> = {}): Compiled => ({
   owner: null,
   monthlyMissed: false,
   narrowsLate: false,
+  fields: [],
   ...over,
 })
 

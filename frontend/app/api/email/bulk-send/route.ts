@@ -3,6 +3,7 @@ import { requireUserOrg } from "@/lib/auth"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { loadTouchpointKinds, logTouchpoint } from "@/lib/meter/log-touchpoint"
 import { emailEnabledServer } from "@/lib/features"
+import { blankDate, checkBlanks, fillBlanks, needsBlank } from "@/lib/email/blanks"
 import {
   GmailNeedsReauthError,
   GmailNotConnectedError,
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
     return auth.response
   }
 
-  let body: { recipients: Recipient[]; subject: string; message: string }
+  let body: { recipients: Recipient[]; subject: string; message: string; timeZone?: unknown }
   try {
     body = await request.json()
   } catch {
@@ -55,6 +56,16 @@ export async function POST(request: Request) {
   }
   if (!message || typeof message !== "string") {
     return NextResponse.json({ error: "message is required" }, { status: 400 })
+  }
+
+  // A blank Vantage does not know (a typo such as {{donor_nam}}) stops the
+  // whole send here, before the first email: it must never reach a donor as typed.
+  const blanks = checkBlanks(subject, message)
+  if (!blanks.ok) {
+    return NextResponse.json(
+      { error: blanks.sentence, code: "unknown_blank", blanks: blanks.blanks },
+      { status: 400 }
+    )
   }
 
   const supabase = createAdminClient()
@@ -115,6 +126,24 @@ export async function POST(request: Request) {
 
   const touchpointKinds = await loadTouchpointKinds(supabase, auth.orgId)
 
+  // The organisation's stored name and today's date, once for the whole send.
+  let orgName = ""
+  if (needsBlank("org_name", subject, message)) {
+    const { data: org, error: orgError } = await supabase
+      .from("organizations")
+      .select("name")
+      .eq("id", auth.orgId)
+      .maybeSingle()
+    if (orgError || !org?.name) {
+      return NextResponse.json(
+        { error: "Could not read your organisation's name. Nothing was sent. Try again." },
+        { status: 500 }
+      )
+    }
+    orgName = org.name
+  }
+  const today = blankDate(new Date(), typeof body.timeZone === "string" ? body.timeZone : null)
+
   for (const recipient of recipients) {
     const donor = donorById.get(recipient.donorId)
     if (!donor) {
@@ -128,12 +157,14 @@ export async function POST(request: Request) {
     }
     const donorName = donor.name ?? ""
 
-    const personalizedMessage = message
-      .replace(/\{\{donor_name\}\}/g, donorName)
-      .replace(/\{\{date\}\}/g, new Date().toLocaleDateString())
-    const personalizedSubject = subject
-      .replace(/\{\{donor_name\}\}/g, donorName)
-      .replace(/\{\{date\}\}/g, new Date().toLocaleDateString())
+    const values = { donor_name: donorName, org_name: orgName, date: today }
+    const personalizedMessage = fillBlanks(message, values)
+    const personalizedSubject = fillBlanks(subject, values).trim()
+    if (!personalizedSubject) {
+      // The subject was only a blank, and this person has no name on file.
+      failed.push({ donorId: recipient.donorId, donorEmail, error: "The subject is empty once its blank is filled in." })
+      continue
+    }
     const html = `<p>${personalizedMessage
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")

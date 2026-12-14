@@ -12,6 +12,7 @@ Tell a group of people something, and be sure it went to the right people, once.
 
 ### Mailings (`/dashboard/mailings`)
 
+0. **Tabs** — under the header: **Group emails** · **Templates** (`settings.md` → Release 3c; Year-end statements joins them later). Everything below is the Group emails tab, and "Write a group email" shows only there.
 1. **Header** — "Mailings", then one line: "Nothing leaves Vantage until you have read it and pressed send." Button: **Write a group email** (the screen's one filled button).
 2. **Sending details** — shown in place of the lists until an owner or admin has filled it in, and reachable afterwards from a text button "Sending details". Three fields: the name donors see, the organisation's postal address, the giving-page link (optional). One line says why the address is asked for: "The law asks for a postal address at the bottom of every group email." A member sees "An owner or admin needs to fill in the sending details first."
 3. **Still sending** — only when an email stopped half-way: subject, "Paused, 1,200 of 3,000 sent", **Continue** (secondary) and Open.

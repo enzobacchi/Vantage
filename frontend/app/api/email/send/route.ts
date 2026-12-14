@@ -3,6 +3,7 @@ import { requireUserOrg } from "@/lib/auth"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { logTouchpoint } from "@/lib/meter/log-touchpoint"
 import { emailEnabledServer } from "@/lib/features"
+import { blankDate, checkBlanks, fillBlanks, needsBlank } from "@/lib/email/blanks"
 import {
   GmailNeedsReauthError,
   GmailNotConnectedError,
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
     return auth.response
   }
 
-  let body: { donorEmail: string; subject: string; message: string; donorId: string }
+  let body: { donorEmail: string; subject: string; message: string; donorId: string; timeZone?: unknown }
   try {
     body = await request.json()
   } catch {
@@ -70,11 +71,21 @@ export async function POST(request: Request) {
     )
   }
 
+  // A blank Vantage does not know (a typo such as {{donor_nam}}) stops the
+  // send here, before any quota is used: it must never reach a donor as typed.
+  const blanks = checkBlanks(subject, message)
+  if (!blanks.ok) {
+    return NextResponse.json(
+      { error: blanks.sentence, code: "unknown_blank", blanks: blanks.blanks },
+      { status: 400 }
+    )
+  }
+
   const supabase = createAdminClient()
 
   const { data: donor, error: donorError } = await supabase
     .from("donors")
-    .select("id")
+    .select("id, display_name")
     .eq("id", donorId)
     .eq("org_id", auth.orgId)
     .maybeSingle()
@@ -83,6 +94,39 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "Donor not found or access denied" },
       { status: 404 }
+    )
+  }
+
+  // The blanks are filled here, on the server, with the organisation's stored
+  // name and the donor's own row: nothing the browser typed stands in for them.
+  let orgName = ""
+  if (needsBlank("org_name", subject, message)) {
+    const { data: org, error: orgError } = await supabase
+      .from("organizations")
+      .select("name")
+      .eq("id", auth.orgId)
+      .maybeSingle()
+    if (orgError || !org?.name) {
+      return NextResponse.json(
+        { error: "Could not read your organisation's name. Nothing was sent. Try again." },
+        { status: 500 }
+      )
+    }
+    orgName = org.name
+  }
+  const values = {
+    donor_name: donor.display_name ?? "",
+    org_name: orgName,
+    date: blankDate(new Date(), typeof body.timeZone === "string" ? body.timeZone : null),
+  }
+  const filledSubject = fillBlanks(subject, values).trim()
+  const filledMessage = fillBlanks(message, values)
+
+  if (!filledSubject) {
+    // The subject was only a blank, and this person has no name on file.
+    return NextResponse.json(
+      { error: "The subject is empty once its blank is filled in. Nothing was sent." },
+      { status: 400 }
     )
   }
 
@@ -114,7 +158,7 @@ export async function POST(request: Request) {
     )
   }
 
-  const html = `<p>${message
+  const html = `<p>${filledMessage
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/\n/g, "<br>")}</p>`
@@ -125,7 +169,7 @@ export async function POST(request: Request) {
       userId: auth.userId,
       orgId: auth.orgId,
       to: donorEmail.trim(),
-      subject: subject.trim(),
+      subject: filledSubject,
       html,
     })
   } catch (err) {
@@ -168,8 +212,8 @@ export async function POST(request: Request) {
     donorId,
     kind: "email",
     direction: "outbound",
-    subject: subject.trim(),
-    content: message.trim(),
+    subject: filledSubject,
+    content: filledMessage.trim(),
   })
 
   if (!logged.ok) {

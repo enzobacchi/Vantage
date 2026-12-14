@@ -654,7 +654,7 @@ test.describe("Donor set-up v2 (funds, fields and tags)", () => {
     const list = page.getByTestId("settings-v2")
     await expect(list.getByRole("link", { name: "Funds and categories" })).toHaveCount(0)
     await expect(list.getByRole("link", { name: "Custom fields" })).toHaveCount(0)
-    await expect(list.getByRole("link", { name: "Email templates" })).toBeVisible()
+    await expect(list.getByRole("link", { name: "Year-end statements" })).toBeVisible()
   })
 
   for (const scheme of ["light", "dark"] as const) {

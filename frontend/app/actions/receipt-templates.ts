@@ -1,7 +1,8 @@
 "use server"
 
 import { createAdminClient } from "@/lib/supabase/admin"
-import { getCurrentUserOrg } from "@/lib/auth"
+import { getCurrentUserOrg, getCurrentUserOrgWithRole } from "@/lib/auth"
+import { canManageTemplates } from "@/lib/templates/rules"
 import type { ReceiptTemplateCategory } from "@/types/database"
 
 export type ReceiptTemplate = {
@@ -14,6 +15,8 @@ export type ReceiptTemplate = {
   created_at: string
   updated_at: string
 }
+
+const TEMPLATE_MANAGERS_ONLY = "Only owners and admins can change email templates."
 
 export async function listReceiptTemplates(): Promise<ReceiptTemplate[]> {
   const org = await getCurrentUserOrg()
@@ -79,8 +82,9 @@ export async function updateReceiptTemplate(
     body?: string
   }
 ): Promise<{ success: boolean; error?: string }> {
-  const org = await getCurrentUserOrg()
+  const org = await getCurrentUserOrgWithRole()
   if (!org) return { success: false, error: "Unauthorized" }
+  if (!canManageTemplates(org.role)) return { success: false, error: TEMPLATE_MANAGERS_ONLY }
 
   const supabase = createAdminClient()
 
@@ -113,8 +117,9 @@ export async function updateReceiptTemplate(
 export async function deleteReceiptTemplate(
   id: string
 ): Promise<{ success: boolean; error?: string }> {
-  const org = await getCurrentUserOrg()
+  const org = await getCurrentUserOrgWithRole()
   if (!org) return { success: false, error: "Unauthorized" }
+  if (!canManageTemplates(org.role)) return { success: false, error: TEMPLATE_MANAGERS_ONLY }
 
   const supabase = createAdminClient()
   const { error } = await supabase

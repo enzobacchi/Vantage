@@ -15,6 +15,28 @@ export function MailingsSkeleton() {
         </div>
         <Skel className="h-11 w-52" />
       </div>
+      <div className="flex gap-2">
+        <Skel className="h-11 w-36" />
+        <Skel className="h-11 w-28" />
+      </div>
+      <Sections />
+    </div>
+  )
+}
+
+/** The lists alone, for the Group emails tab while it loads under the real heading and tabs. */
+export function MailingsListSkeleton() {
+  return (
+    <div aria-busy="true" className="flex flex-col gap-10">
+      <span className="sr-only">Loading Mailings</span>
+      <Sections />
+    </div>
+  )
+}
+
+function Sections() {
+  return (
+    <>
       {[0, 1].map((section) => (
         <div key={section} className="flex flex-col gap-3">
           <Skel className="h-7 w-32" />
@@ -23,6 +45,6 @@ export function MailingsSkeleton() {
           ))}
         </div>
       ))}
-    </div>
+    </>
   )
 }

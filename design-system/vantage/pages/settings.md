@@ -239,6 +239,20 @@ Profile pictures; changing your sign-in email yourself; resending an invite (can
 - **The old addresses** `?tab=donation-options` and `?tab=custom-fields` go to Giving and Donors with the sheet open (`?funds=1`, `?fields=1`, each read once and removed). Both rows are gone from Settings' "Moving soon".
 - **v1 is unchanged on screen**, but its fund and category rename and delete (and the phone app's) are now for owners and admins too; a member gets "Only owners and admins can change funds and categories."
 
+## As built in 3c, part A (where the build differs from this page)
+
+Part A is Templates and "Blanks are always filled". Year-end statements is part B.
+
+- **Two tabs for now**: Group emails · Templates. Year-end statements takes its place between them in part B, and its Settings row stays under "Moving soon" until then.
+- **Who may**: anyone on the team can add a template; **Edit** and **Delete** are for owners and admins (the "⋯" menu is not drawn for a member, who sees "Only owners and admins can change these."). The v1 Email templates page looks the same, but its edit and delete are now for owners and admins too.
+- **One filled button per tab**: "Write a group email" shows on Group emails, "New template" on Templates.
+- **A blank goes where the cursor is**, in the subject or the message, whichever was typed in last (the message when neither was).
+- **A template with a blank Vantage doesn't know is refused when it is saved**: "This template has a blank Vantage doesn't know: {{donor_nam}}." Everything wrong with the form is shown at once.
+- **Closing the sheet with changes asks first**, in place: "You have changes that aren't saved." Keep editing · Close without saving.
+- **More than three templates**: a database rule allowed one per old category. Migration `20261221000000_template_limit` removes it; new templates are stored as Standard.
+- **The Write window**: picking a template puts the person's name in for reading (when writing to one person) and today's date, written "December 11, 2026" as the server writes it; the organisation's name is filled in when it is sent, and one line says so: "Blanks like {{org_name}} are filled in when it's sent." The blank buttons there now also insert at the cursor.
+- **The old address** `?tab=email-templates` opens Mailings on Templates (`?tab=templates`, read once and removed).
+
 ## Where this departs from the ui-ux-pro-max recommendation
 
 - The skill's `--design-system` answer for "nonprofit CRM settings" was a bold, block-based red palette meant for consumer apps. `MASTER.md` is kept; the skill's UX rules are what was used here.

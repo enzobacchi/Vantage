@@ -11,6 +11,7 @@ import { BTN_PRIMARY, BTN_SECONDARY } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
 import { ScoutLine } from "@/components/v2/scout-line"
 import { emailEnabled } from "@/lib/features"
+import { TEMPLATES_HREF } from "@/lib/templates/rules"
 import { cn } from "@/lib/utils"
 import { initialsOf, mailtoHref, meterPercent, meterText, townOf } from "@/lib/donors-list/format"
 import type { DonorPreview as DonorPreviewData, IndexRow } from "@/lib/donors-list/types"
@@ -245,6 +246,7 @@ export function DonorPreview({
           onOpenChange={setComposeOpen}
           mode="single"
           recipient={{ donorId, donorEmail: current.email, donorName: current.name }}
+          manageTemplatesHref={TEMPLATES_HREF}
         />
       )}
     </section>

@@ -1058,6 +1058,7 @@ export type Database = {
           id: string
           name: string
           org_id: string
+          qb_name: string | null
           sort_order: number
           type: string
           updated_at: string
@@ -1067,6 +1068,7 @@ export type Database = {
           id?: string
           name: string
           org_id: string
+          qb_name?: string | null
           sort_order?: number
           type: string
           updated_at?: string
@@ -1076,6 +1078,7 @@ export type Database = {
           id?: string
           name?: string
           org_id?: string
+          qb_name?: string | null
           sort_order?: number
           type?: string
           updated_at?: string

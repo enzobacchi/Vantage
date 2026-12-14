@@ -1,25 +1,54 @@
 import { NextResponse } from "next/server";
 
-import { requireUserOrg } from "@/lib/auth";
+import { getCurrentUserOrgWithRole } from "@/lib/auth";
+import { canManageOptions } from "@/lib/giving/options";
+import { qbNamePatch } from "@/lib/giving/options-service";
+import { readJsonObject } from "@/lib/http";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
+
+/**
+ * Renaming, reordering and deleting a label is for owners and admins. Anyone on
+ * the team can still list labels and add one (GET and POST in ../route.ts).
+ */
+async function requireOptionManager(): Promise<
+  { ok: true; orgId: string } | { ok: false; response: NextResponse }
+> {
+  const ctx = await getCurrentUserOrgWithRole();
+  if (!ctx) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Unauthorized", details: "Sign in and connect an organization." },
+        { status: 401 }
+      ),
+    };
+  }
+  if (!canManageOptions(ctx.role)) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Only owners and admins can change funds and categories." },
+        { status: 403 }
+      ),
+    };
+  }
+  return { ok: true, orgId: ctx.orgId };
+}
 
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireUserOrg();
+  const auth = await requireOptionManager();
   if (!auth.ok) return auth.response;
 
   const { id } = await params;
 
-  let body: { name?: unknown; sort_order?: unknown };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request);
+  if (!parsed.ok) return parsed.response;
+  const body: { name?: unknown; sort_order?: unknown } = parsed.body;
 
   const payload: Record<string, unknown> = { updated_at: new Date().toISOString() };
 
@@ -38,6 +67,10 @@ export async function PATCH(
   }
 
   const supabase = createAdminClient();
+  // A renamed fund keeps the name QuickBooks knows it by, so the sync still finds it.
+  if (typeof payload.name === "string") {
+    Object.assign(payload, await qbNamePatch(supabase, auth.orgId, id, payload.name));
+  }
   const { error } = await supabase
     .from("org_donation_options")
     .update(payload)
@@ -62,7 +95,7 @@ export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const auth = await requireUserOrg();
+  const auth = await requireOptionManager();
   if (!auth.ok) return auth.response;
 
   const { id } = await params;

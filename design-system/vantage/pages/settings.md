@@ -228,6 +228,17 @@ Profile pictures; changing your sign-in email yourself; resending an invite (can
 - **Gifts** is offered under Show only once something of that kind is logged; adding a gift writes no log line today, so it does not appear.
 - **Tax ID** is checked as 12-3456789 on the v2 page only; v1 saves what it always accepted, so a stored ID in another shape never blocks a v1 save.
 
+## As built in 3b (where the build differs from this page)
+
+- **A renamed fund keeps its QuickBooks name.** The first rename stores the old name (`org_donation_options.qb_name`), and the sync matches a receipt by either name, so a renamed fund keeps receiving its gifts and no duplicate appears. When QuickBooks is connected, a fund's Delete confirm adds: "If QuickBooks still uses this fund, it will come back on the next sync."
+- **Deleting a tag says what else uses it**, when anything does: "2 saved reports use this tag and will come up empty." and "1 draft email will ask for its group again." **Merging repoints them** in the same step and says so: "1 saved report and 1 draft email will use Board members instead." Sent emails are never changed.
+- **Add a tag**: a field at the foot of the tag list, open to every team member, so the first tag no longer needs a profile.
+- **Type** in "Add a field" is a drop-down of four, not radio buttons: it keeps the panel short inside a 440px sheet. Choices are typed one per line.
+- **Move up / Move down** say the new place to screen readers ("Missions is now 2 of 5.") and keep focus on the row's menu.
+- **A tag name is unique without regard to case** in the sheet (Board and board cannot both be made here); the database itself still only refuses an exact match.
+- **The old addresses** `?tab=donation-options` and `?tab=custom-fields` go to Giving and Donors with the sheet open (`?funds=1`, `?fields=1`, each read once and removed). Both rows are gone from Settings' "Moving soon".
+- **v1 is unchanged on screen**, but its fund and category rename and delete (and the phone app's) are now for owners and admins too; a member gets "Only owners and admins can change funds and categories."
+
 ## Where this departs from the ui-ux-pro-max recommendation
 
 - The skill's `--design-system` answer for "nonprofit CRM settings" was a bold, block-based red palette meant for consumer apps. `MASTER.md` is kept; the skill's UX rules are what was used here.

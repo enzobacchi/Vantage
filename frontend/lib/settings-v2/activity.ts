@@ -12,7 +12,11 @@ export const ACTIVITY_GROUPS: readonly { id: ActivityGroupId; label: string; typ
   { id: "gifts", label: "Gifts", types: ["donation"] },
   { id: "mailings", label: "Group email", types: ["mailing"] },
   { id: "campaigns", label: "Campaigns and grants", types: ["campaign", "grant"] },
-  { id: "team", label: "Team and settings", types: ["organization", "org_feature", "member", "invitation"] },
+  {
+    id: "team",
+    label: "Team and settings",
+    types: ["organization", "org_feature", "member", "invitation", "fund", "category", "tag", "custom_field"],
+  },
   { id: "api-keys", label: "API keys", types: ["api_key"] },
 ]
 
@@ -45,6 +49,10 @@ const THING: Record<string, string> = {
   member: "team member",
   invitation: "invitation",
   api_key: "API key",
+  fund: "fund",
+  category: "category",
+  tag: "tag",
+  custom_field: "custom field",
 }
 
 function plain(words: string): string {

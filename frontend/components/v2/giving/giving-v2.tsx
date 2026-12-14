@@ -10,9 +10,11 @@ import { AllGifts } from "@/components/v2/giving/all-gifts"
 import { GivingSkeleton } from "@/components/v2/giving/giving-skeleton"
 import { GivingTabs, panelDomId, tabDomId } from "@/components/v2/giving/giving-tabs"
 import { Trends } from "@/components/v2/giving/trends"
-import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
+import { FundsSheet } from "@/components/v2/giving/funds-sheet"
+import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
 import { ADD_GIFT_PARAM } from "@/lib/giving/add-gift"
+import { FUNDS_PARAM, OPTIONS_WORDS } from "@/lib/giving/options"
 import { DEFAULT_QUERY } from "@/lib/giving/query"
 import {
   DEFAULT_GIVING_STATE,
@@ -25,25 +27,32 @@ import type { GiftsQuery, GivingListState, GivingShell, GivingTab, IsoDate, Tren
 const COLUMN = "mx-auto flex w-full min-w-0 max-w-[1440px] flex-col gap-7 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
 const STALE_AFTER_MS = 60_000
 
-function Header({ onAdd }: { onAdd?: () => void }) {
+function Header({ onAdd, onFunds }: { onAdd?: () => void; onFunds?: () => void }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <h1 className="m-0 text-[28px]/[36px] font-bold tracking-[-0.025em] text-ink md:text-[32px]/[40px]">Giving</h1>
       {/* Only once the frame has loaded: the sheet needs today and the organisation's labels. */}
       {onAdd && (
-        <button type="button" data-testid="add-gift-by-hand" onClick={onAdd} className={BTN_SECONDARY}>
-          Add a gift by hand
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          {onFunds && (
+            <button type="button" data-testid="open-funds" onClick={onFunds} className={BTN_TEXT}>
+              {OPTIONS_WORDS.open}
+            </button>
+          )}
+          <button type="button" data-testid="add-gift-by-hand" onClick={onAdd} className={BTN_SECONDARY}>
+            Add a gift by hand
+          </button>
+        </div>
       )}
     </header>
   )
 }
 
-/** True once when the address asks for the add-a-gift sheet ("?add=1"); the word is then taken out of the address. */
-function takeAddFromAddress(): boolean {
+/** True once when the address asks for a sheet ("?add=1", "?funds=1"); the word is then taken out of the address. */
+function takeWordFromAddress(word: string): boolean {
   const params = new URLSearchParams(window.location.search)
-  if (!params.has(ADD_GIFT_PARAM)) return false
-  params.delete(ADD_GIFT_PARAM)
+  if (!params.has(word)) return false
+  params.delete(word)
   const rest = params.toString()
   window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`)
   return true
@@ -75,7 +84,10 @@ export function GivingV2() {
   const [addedVersion, setAddedVersion] = React.useState(0)
   const [adding, setAdding] = React.useState(false)
   // Read so that asking for the sheet again while Giving is already on screen (the search box's "Log a gift") is noticed.
-  const addAsked = useSearchParams().has(ADD_GIFT_PARAM)
+  const search = useSearchParams()
+  const addAsked = search.has(ADD_GIFT_PARAM)
+  const [funds, setFunds] = React.useState(false)
+  const fundsAsked = search.has(FUNDS_PARAM)
 
   const requestId = React.useRef(0)
   const hasShell = React.useRef(false)
@@ -134,12 +146,32 @@ export function GivingV2() {
 
   React.useEffect(() => {
     if (!onScreen || !addAsked) return
-    if (takeAddFromAddress()) void Promise.resolve().then(() => setAdding(true))
+    if (takeWordFromAddress(ADD_GIFT_PARAM)) {
+      void Promise.resolve().then(() => {
+        setFunds(false)
+        setAdding(true)
+      })
+    }
   }, [onScreen, addAsked])
+
+  React.useEffect(() => {
+    if (!onScreen || !fundsAsked) return
+    if (takeWordFromAddress(FUNDS_PARAM)) {
+      void Promise.resolve().then(() => {
+        setAdding(false)
+        setFunds(true)
+      })
+    }
+  }, [onScreen, fundsAsked])
 
   // Leaving Giving puts the sheet away for good; it must not come back, blank, on the way back.
   React.useEffect(() => {
-    if (!onScreen) void Promise.resolve().then(() => setAdding(false))
+    if (!onScreen) {
+      void Promise.resolve().then(() => {
+        setAdding(false)
+        setFunds(false)
+      })
+    }
   }, [onScreen])
 
   const retry = React.useCallback(() => {
@@ -170,13 +202,24 @@ export function GivingV2() {
   )
   const onYearChange = React.useCallback((year: TrendsYear) => setState((s) => ({ ...s, year })), [])
   const onGiftsChanged = React.useCallback(() => setGiftsVersion((n) => n + 1), [])
-  const openAdd = React.useCallback(() => setAdding(true), [])
+  // One sheet at a time: they share the same place on the screen.
+  const openAdd = React.useCallback(() => {
+    setFunds(false)
+    setAdding(true)
+  }, [])
+  const openFunds = React.useCallback(() => {
+    setAdding(false)
+    setFunds(true)
+  }, [])
+  const closeFunds = React.useCallback(() => setFunds(false), [])
   const closeAdd = React.useCallback(() => setAdding(false), [])
   const onGiftAdded = React.useCallback(() => {
     setGiftsVersion((n) => n + 1)
     setAddedVersion((n) => n + 1)
     void load(true)
   }, [load])
+  /** A fund or category was added, renamed, moved or deleted: pickers, rows and Trends read again. */
+  const onFundsChanged = onGiftAdded
   const onShowNoFund = React.useCallback(
     (range: { from: IsoDate; to: IsoDate }) =>
       setState((s) => ({
@@ -205,7 +248,7 @@ export function GivingV2() {
 
   return (
     <div data-testid="giving-v2" className={COLUMN}>
-      <Header onAdd={openAdd} />
+      <Header onAdd={openAdd} onFunds={openFunds} />
       <GivingTabs current={state.tab} onChange={onTabChange} />
       {/* Both panels always exist, so each tab's aria-controls points at something; their content mounts on first open. */}
       <div
@@ -250,6 +293,7 @@ export function GivingV2() {
         )}
       </div>
       <AddGiftSheet open={adding && onScreen} shell={shell} onClose={closeAdd} onSaved={onGiftAdded} onShellStale={reloadShell} />
+      <FundsSheet open={funds && onScreen} onClose={closeFunds} onChanged={onFundsChanged} />
     </div>
   )
 }

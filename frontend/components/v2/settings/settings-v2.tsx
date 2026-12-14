@@ -3,7 +3,7 @@
 import * as React from "react"
 import dynamic from "next/dynamic"
 import Link from "next/link"
-import { useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams } from "next/navigation"
 import {
   Bell,
   Building2,
@@ -13,16 +13,12 @@ import {
   CreditCard,
   FileText,
   KeyRound,
-  List,
-  ListPlus,
   Mail,
   User,
   Users,
   type LucideIcon,
 } from "lucide-react"
 
-import { SettingsCustomFields } from "@/app/(app)/settings/settings-custom-fields"
-import { SettingsDonationOptions } from "@/app/(app)/settings/settings-donation-options"
 import { SettingsEmailTemplates } from "@/app/(app)/settings/settings-email-templates"
 import { SettingsYearEndReceipts } from "@/app/(app)/settings/settings-year-end-receipts"
 import { useAppShell } from "@/components/app-shell"
@@ -65,15 +61,11 @@ const ICON: Record<SettingsTab, LucideIcon> = {
   billing: CreditCard,
   "api-keys": KeyRound,
   "audit-log": ClipboardList,
-  "donation-options": List,
-  "custom-fields": ListPlus,
   "email-templates": Mail,
   "year-end": FileText,
 }
 
 const V1_PAGE: Partial<Record<SettingsTab, React.ComponentType>> = {
-  "donation-options": SettingsDonationOptions,
-  "custom-fields": SettingsCustomFields,
   "email-templates": SettingsEmailTemplates,
   "year-end": SettingsYearEndReceipts,
 }
@@ -90,7 +82,17 @@ export default function SettingsV2() {
   const searchParams = useSearchParams()
   const view = settingsView(searchParams.get("tab"), role)
   if (view.kind === "connections") return <ConnectionsV2 />
+  if (view.kind === "moved") return <Moved href={view.href} />
   return <SettingsFrame tab={view.tab} implicit={view.implicit} role={role} />
+}
+
+/** A page that now lives on Giving or Donors: go there, where its sheet opens. */
+function Moved({ href }: { href: string }) {
+  const router = useRouter()
+  React.useEffect(() => {
+    router.replace(href)
+  }, [router, href])
+  return <div data-testid="settings-moved" aria-busy="true" className="min-h-40" />
 }
 
 function SettingsFrame({ tab, implicit, role }: { tab: SettingsTab; implicit: boolean; role: SettingsRole }) {

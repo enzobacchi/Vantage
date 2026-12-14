@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
  */
 const state = vi.hoisted(() => ({
   memberships: [] as Array<{ organization_id: string; role: string } | null>,
+  membershipReadFails: false,
   getCurrentUserOrg: vi.fn(async () => ({ userId: "user-1", orgId: "org-first" })),
   inserts: [] as Array<{ table: string; row: unknown }>,
   updates: [] as Array<{ table: string; row: Record<string, unknown>; id: unknown }>,
@@ -32,6 +33,8 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/auth", () => ({
   getCurrentUserOrg: state.getCurrentUserOrg,
   pickBestMembership: async () => state.memberships.shift() ?? null,
+  readBestMembership: async () =>
+    state.membershipReadFails ? { ok: false } : { ok: true, membership: state.memberships.shift() ?? null },
 }))
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
@@ -69,6 +72,7 @@ const callback = () => GET(new Request("https://app.test/api/quickbooks/callback
 beforeEach(() => {
   state.memberships = []
   state.getCurrentUserOrg.mockClear()
+  state.membershipReadFails = false
   state.inserts = []
   state.updates = []
 })
@@ -98,6 +102,17 @@ describe("GET /api/quickbooks/callback, signed in with no organisation yet", () 
     const res = await callback()
     errors.mockRestore()
     expect(res.status).toBe(500)
+    expect(state.inserts).toEqual([])
+    expect(state.updates).toEqual([])
+  })
+
+  it("makes and connects nothing when the login's membership cannot be read", async () => {
+    state.membershipReadFails = true
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const res = await callback()
+    errors.mockRestore()
+    expect(res.status).toBe(503)
+    expect(state.getCurrentUserOrg).not.toHaveBeenCalled()
     expect(state.inserts).toEqual([])
     expect(state.updates).toEqual([])
   })

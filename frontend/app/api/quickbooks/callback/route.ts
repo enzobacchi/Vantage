@@ -10,7 +10,7 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { encrypt } from "@/lib/encryption";
 import { encryptQbToken } from "@/lib/quickbooks/token-crypto";
 import { logAuditEvent } from "@/lib/audit";
-import { getCurrentUserOrg, pickBestMembership } from "@/lib/auth";
+import { getCurrentUserOrg, pickBestMembership, readBestMembership } from "@/lib/auth";
 import { PENDING_QB_ORG_COOKIE } from "@/lib/pending-qb-org";
 import {
   QB_FORBIDDEN_ROLE_PARAM,
@@ -73,7 +73,19 @@ export async function GET(request: Request) {
     const {
       data: { user },
     } = await serverSupabase.auth.getUser();
-    let membership = user?.id ? await pickBestMembership(user.id) : null;
+    const membershipRead = user?.id
+      ? await readBestMembership(user.id)
+      : ({ ok: true, membership: null } as const);
+    // A failed read is not "no organisation yet": stop before any token is exchanged or written,
+    // so nothing is made or connected on a guess. Starting the connection again is safe.
+    if (!membershipRead.ok) {
+      console.error("[QB callback] membership read failed for", user?.id);
+      return NextResponse.json(
+        { error: "Could not look up your organization. Please try connecting QuickBooks again." },
+        { status: 503 }
+      );
+    }
+    let membership = membershipRead.membership;
 
     if (user?.id && !mayBindQuickBooks(membership)) {
       const forwardedHost = request.headers.get("x-forwarded-host");

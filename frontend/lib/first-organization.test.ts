@@ -30,6 +30,8 @@ function fakeDb(
     failUpserts?: number
     /** Refuse every write of feature switches. */
     failFeatures?: boolean
+    /** Fail the read of all of a login's memberships (the check before anything is made). */
+    failMembershipList?: boolean
   } = {}
 ) {
   let upsertsToFail = opts.failUpserts ?? 0
@@ -94,6 +96,15 @@ function fakeDb(
           table === "organizations" ? [...orgs.values()] : members.map((m) => ({ ...m }))
         return { data: rows.find(match) ?? null, error: null }
       },
+      // Awaited without maybeSingle: every matching row (the login's memberships).
+      then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+        tick()
+          .then(() => {
+            if (table !== "organization_members") throw new Error(`list of ${table}`)
+            if (opts.failMembershipList) return { data: null, error: { code: "", message: "TypeError: fetch failed" } }
+            return { data: members.filter((m) => filters.every(([c, v]) => (m as Record<string, unknown>)[c] === v)), error: null }
+          })
+          .then(resolve, reject),
     }
     return chain
   }
@@ -155,6 +166,44 @@ describe("claimFirstOrganization", () => {
   it("answers with the organisation the login is already in, without making another", async () => {
     const db = fakeDb()
     await claimFirstOrganization(db.admin, USER, "Hope Church")
+    const again = await claimFirstOrganization(db.admin, USER, "Other name")
+    expect(again).toEqual({ orgId: firstOrganizationId(USER, 0), orgName: "Hope Church", created: false })
+    expect(db.orgs.size).toBe(1)
+  })
+
+  it("makes nothing when the login's memberships cannot be read", async () => {
+    const db = fakeDb({ failMembershipList: true })
+    const before = vi.fn(async () => {})
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const claim = await claimFirstOrganization(db.admin, USER, "Hope Church", { beforeMembership: before })
+    error.mockRestore()
+
+    expect(claim).toBeNull()
+    expect(db.orgs.size).toBe(0)
+    expect(db.members).toEqual([])
+    expect(before).not.toHaveBeenCalled()
+  })
+
+  it("makes nothing for a login that already belongs to another organisation", async () => {
+    const db = fakeDb()
+    db.orgs.set("org-existing", { id: "org-existing", name: "Sample Outreach", created_at: new Date(0).toISOString() })
+    db.members.push({ user_id: USER, organization_id: "org-existing", role: "owner" })
+    const before = vi.fn(async () => {})
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const claim = await claimFirstOrganization(db.admin, USER, "My Organization", { beforeMembership: before })
+    error.mockRestore()
+
+    expect(claim).toBeNull()
+    expect([...db.orgs.keys()]).toEqual(["org-existing"])
+    expect(db.members).toHaveLength(1)
+    expect(db.features).toEqual([])
+    expect(before).not.toHaveBeenCalled()
+  })
+
+  it("answers with the login's own first organisation even when it is in another one too", async () => {
+    const db = fakeDb()
+    await claimFirstOrganization(db.admin, USER, "Hope Church")
+    db.members.push({ user_id: USER, organization_id: "org-joined", role: "member" })
     const again = await claimFirstOrganization(db.admin, USER, "Other name")
     expect(again).toEqual({ orgId: firstOrganizationId(USER, 0), orgName: "Hope Church", created: false })
     expect(db.orgs.size).toBe(1)

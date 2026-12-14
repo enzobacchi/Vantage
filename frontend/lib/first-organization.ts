@@ -20,6 +20,11 @@ import type { createAdminClient } from "@/lib/supabase/admin";
  * in it (it is still there, run by others, or left with no one), the next try's id is used: a
  * taken id whose organisation is older than `FRESH_MS` and does not have this login as a member
  * is never joined, only stepped past.
+ *
+ * Nothing is made on a guess. Before the first insert the login's memberships are read here, by
+ * this module itself, whatever the caller believed: a read that fails makes nothing, and so does
+ * a login that already belongs to an organisation (on 2026-12-14 a caller took a moment's failed
+ * read for "no organisation" and an existing login was given a second, empty one).
  */
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -78,8 +83,10 @@ const realClock: Clock = {
 /**
  * The login's first organisation, made if no request has made it yet, with the login as owner.
  * Every caller that makes an organisation for a login with none must come through here.
- * Call only for a signed-in login that has no membership. Null when it could not be made or
- * found in time (logged); the caller answers as it would for any failed lookup.
+ * Meant for a signed-in login that has no membership, and checked: null when the login's
+ * memberships cannot be read or it already belongs to an organisation that is not its own first
+ * one. Null too when it could not be made or found in time (logged); the caller answers as it
+ * would for any failed lookup.
  */
 export async function claimFirstOrganization(
   admin: Admin,
@@ -95,6 +102,10 @@ export async function claimFirstOrganization(
   } = {}
 ): Promise<FirstOrganization | null> {
   const clock = opts.clock ?? realClock;
+
+  const already = await alreadyIn(admin, userId, orgName);
+  if (already !== "none") return already;
+
   let attempt = 0;
   let sameIdRetries = 0;
   while (attempt < FIRST_ORG_TRIES) {
@@ -122,6 +133,35 @@ export async function claimFirstOrganization(
     }
   }
   console.error("[first-organization] every first-organisation id is taken for", userId);
+  return null;
+}
+
+/**
+ * The check before anything is made. "none": the database says the login has no membership, so
+ * its first organisation may be made. Its own first organisation, when it is already in it (a
+ * parallel request finished first). Null, making nothing, when the memberships cannot be read or
+ * the login belongs only to organisations that are not its own first one.
+ */
+async function alreadyIn(admin: Admin, userId: string, orgName: string): Promise<FirstOrganization | null | "none"> {
+  const { data, error } = await admin.from("organization_members").select("organization_id").eq("user_id", userId);
+  if (error || !Array.isArray(data)) {
+    console.error("[first-organization] memberships could not be read, making nothing", error?.message ?? "no list");
+    return null;
+  }
+  if (data.length === 0) return "none";
+
+  const memberOf = new Set((data as Array<{ organization_id: string }>).map((m) => m.organization_id));
+  for (let attempt = 0; attempt < FIRST_ORG_TRIES; attempt++) {
+    const orgId = firstOrganizationId(userId, attempt);
+    if (!memberOf.has(orgId)) continue;
+    const { data: org, error: orgError } = await admin.from("organizations").select("name").eq("id", orgId).maybeSingle();
+    if (orgError) {
+      console.error("[first-organization] organisation read failed", orgError.message);
+      return null;
+    }
+    return { orgId, orgName: (org as { name: string | null } | null)?.name ?? orgName, created: false };
+  }
+  console.error("[first-organization] the login already belongs to an organisation, making nothing", userId);
   return null;
 }
 

@@ -97,13 +97,22 @@ export async function POST(req: NextRequest) {
   }
 
   // 2. Get the user's org (getCurrentUserOrg auto-creates one on first login)
-  const { data: membership } = await admin
+  const { data: membership, error: membershipError } = await admin
     .from("organization_members")
     .select("organization_id")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle()
+
+  // A failed read is not "no organisation yet": make nothing and let the page try again.
+  if (membershipError) {
+    console.error("[link-stripe-checkout] membership read failed", membershipError.message)
+    return NextResponse.json(
+      { error: "Could not look up your organization. Please try again." },
+      { status: 503 }
+    )
+  }
 
   let orgId: string
 

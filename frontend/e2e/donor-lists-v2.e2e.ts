@@ -2017,3 +2017,180 @@ test("with no list chosen the ticked export is today's file exactly", async ({ p
   expect(lineOf(file.lines, "ada").split(",")).toHaveLength(cells)
   expect(batches).toEqual([])
 })
+
+/* ───────── 34-36. A phone, and the pictures for review ───────── */
+
+const WIDTHS = [375, 768, 1024, 1440] as const
+const phoneBar = (page: Page) => page.locator('[data-slot="phone-bar"]')
+const sheetOf = (inside: Locator) => inside.locator('xpath=ancestor::*[@data-slot="sheet-content"]')
+const EMPTY_TITLE = `${PREFIX} No one yet`
+
+async function boxOf(target: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const box = await target.boundingBox()
+  if (!box) throw new Error("not on the page")
+  return box
+}
+
+/** A list no one is on (nobody has given this much). */
+async function emptyList(): Promise<string> {
+  return insertList({
+    title: EMPTY_TITLE,
+    createdBy: ownerId,
+    visibility: "private",
+    criteria: { conditions: [{ kind: "gave", period: { preset: "this_year" }, total: { op: "gte", amount: 99_999_999 } }] },
+    columns: ["last_gift"],
+    minutesAgo: 1,
+  })
+}
+
+/** Next's development badge sits over the bottom-left corner in development only; it would be in the pictures and take presses. */
+async function hideDevBadge(page: Page) {
+  await page.addInitScript(() => {
+    const hide = new CSSStyleSheet()
+    hide.replaceSync("nextjs-portal{display:none!important}")
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, hide]
+  })
+}
+
+test("on a phone: Lists is full width above Show me, the picker and Columns rise from the bottom, the bar wraps, the last row clears the bottom bar", async ({ page }) => {
+  const WIDTH = 375
+  const HEIGHT = 900
+  await hideDevBadge(page)
+  await openDonors(page, WIDTH)
+  await expect(phoneBar(page)).toBeVisible()
+
+  // The Lists button: edge to edge of the page's column, above Show me.
+  const button = await boxOf(listsButton(page))
+  const input = await boxOf(showMe(page))
+  expect(button.x).toBeLessThanOrEqual(input.x + 1)
+  expect(button.x + button.width).toBeGreaterThanOrEqual(input.x + input.width - 1)
+  expect(button.y + button.height).toBeLessThanOrEqual(input.y)
+  expect(button.height).toBeGreaterThanOrEqual(44)
+
+  // The picker: a sheet across the bottom of the screen, its last row clear of the edge.
+  await openPicker(page)
+  const pickerSheet = await boxOf(sheetOf(picker(page)))
+  expect(pickerSheet.x).toBe(0)
+  expect(pickerSheet.width).toBe(WIDTH)
+  expect(Math.round(pickerSheet.y + pickerSheet.height)).toBe(HEIGHT)
+  expect(pickerSheet.height).toBeLessThanOrEqual(HEIGHT * 0.85 + 1)
+  const scroller = sheetOf(picker(page)).locator(".overflow-y-auto")
+  await scroller.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  const lastRow = await boxOf(picker(page).locator("[data-picker-item]").last())
+  expect(lastRow.y + lastRow.height).toBeLessThanOrEqual(HEIGHT - 16)
+  for (const row of await picker(page).locator("[data-picker-item]").all()) {
+    expect((await boxOf(row)).height).toBeGreaterThanOrEqual(44)
+  }
+  await option(page, "everyone").click()
+  await expect(picker(page)).toBeHidden()
+  await expect(bar(page)).toBeVisible()
+
+  // The bar wraps inside the screen: every control whole, nothing pushing the page sideways.
+  for (const control of [columnsButton(page), moreButton(page), page.getByTestId("list-show-everyone")]) {
+    const box = await boxOf(control)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(WIDTH)
+    expect(box.height).toBeGreaterThanOrEqual(44)
+  }
+  await expectNoSidewaysScroll(page, WIDTH)
+
+  // Columns: a sheet too; a tick changes the table behind it.
+  await openColumns(page)
+  const columnsSheet = await boxOf(sheetOf(columnsWindow(page)))
+  expect(columnsSheet.x).toBe(0)
+  expect(columnsSheet.width).toBe(WIDTH)
+  expect(Math.round(columnsSheet.y + columnsSheet.height)).toBe(HEIGHT)
+  const columnsScroller = sheetOf(columnsWindow(page)).locator(".overflow-y-auto")
+  await columnsScroller.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  const lastTick = await boxOf(columnTick(page, "phone"))
+  expect(lastTick.y + lastTick.height).toBeLessThanOrEqual(HEIGHT - 16)
+  await columnTick(page, "phone").click()
+  await page.keyboard.press("Escape")
+  await expect(columnsWindow(page)).toBeHidden()
+  expect(await columnLabels(page)).toEqual(labelsOf([...COLUMNS.everyone, "phone"]))
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+  // Save changes and Undo changes have joined the bar: still inside the screen.
+  for (const control of [saveButton(page), undoButton(page), moreButton(page)]) {
+    const box = await boxOf(control)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(WIDTH)
+  }
+  await expectNoSidewaysScroll(page, WIDTH)
+
+  // The end of a full page of the list: the last row and the pager sit above the bottom bar.
+  await page.locator('[data-slot="page-scroll"]').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+  const barTop = (await boxOf(phoneBar(page))).y
+  const table = await boxOf(page.getByTestId("donors-table"))
+  expect(table.y + table.height).toBeLessThanOrEqual(barTop)
+  const last = await boxOf(rows(page).last())
+  expect(last.y + last.height).toBeLessThanOrEqual(barTop)
+})
+
+/**
+ * The states Enzo looks at, at four widths: the picker, the bar for a saved, a changed and an
+ * unsaved list, Columns at its limit, a list that needs attention and a list no one is on.
+ * Each width is a new tab, so nothing is remembered from the one before.
+ */
+async function reviewPictures(context: BrowserContext, theme: "light" | "dark", emptyId: string) {
+  for (const width of WIDTHS) {
+    const page = await context.newPage()
+    await page.addInitScript((t) => window.localStorage.setItem("theme", t), theme)
+    await hideDevBadge(page)
+    const shot = async (state: string) => {
+      await settled(page)
+      await reviewShot(page, `lists-${state}-${theme}-${width}`)
+    }
+
+    await openDonors(page, width)
+    await openPicker(page)
+    await shot("picker")
+    await option(page, "tagged").click()
+    await expect(picker(page)).toBeHidden()
+    await expectZz(page, ["ada", "bo", "cy"])
+    await shot("bar-saved")
+
+    await openColumns(page)
+    for (const id of ["tags", "lifetime", "first_gift", "email", "phone"] as const) await columnTick(page, id).click()
+    await expect(page.getByTestId("columns-limit")).toBeVisible()
+    await shot("columns-limit")
+    await page.keyboard.press("Escape")
+    await expect(columnsWindow(page)).toBeHidden()
+    await expect(barLine(page)).toHaveText("Changed, not saved")
+    await expect(page.locator('[data-testid="donors-table"] .animate-pulse')).toHaveCount(0)
+    await shot("bar-changed")
+    await undoButton(page).click()
+    await expect(barLine(page)).toHaveText("Made by you · Only me")
+
+    await openPicker(page)
+    await option(page, "attention").click()
+    await expect(page.getByTestId("list-attention")).toBeVisible()
+    await shot("attention")
+
+    await openPicker(page)
+    await page.locator(`[data-testid="list-option"][data-list-id="${emptyId}"]`).click()
+    await expect(page.getByTestId("list-empty")).toBeVisible()
+    await shot("empty")
+
+    const dialog = await newList(page)
+    await dialog.getByTestId("conditions-submit").click()
+    await expect(dialog).toBeHidden()
+    await expect(barLine(page)).toHaveText("Not saved yet")
+    await expect(rows(page).first()).toBeVisible()
+    await shot("bar-unsaved")
+    await page.close()
+  }
+}
+
+test("review pictures, light: picker, the three bars, Columns at its limit, needs attention, empty, at four widths", async ({ context }) => {
+  test.setTimeout(240_000)
+  await reviewPictures(context, "light", await emptyList())
+})
+
+test.describe("review pictures, dark", () => {
+  test.use({ colorScheme: "dark" })
+  test("the same states in dark", async ({ context }) => {
+    test.setTimeout(240_000)
+    const { data } = await admin.from("saved_reports").select("id").eq("organization_id", orgId).eq("title", EMPTY_TITLE).maybeSingle()
+    await reviewPictures(context, "dark", (data as { id: string } | null)?.id ?? (await emptyList()))
+  })
+})

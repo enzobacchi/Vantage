@@ -569,14 +569,20 @@ export function DonorsListV2() {
       },
     }
     setExporting(true)
-    const written = await exportListFile({
-      ids,
-      columns,
-      fileName: whole ? listFileName(listName ?? "", data.today) : csvFileName(data.today),
-      local,
-    })
-    exportingNow.current = false
-    setExporting(false)
+    let written: number | null = null
+    try {
+      written = await exportListFile({
+        ids,
+        columns,
+        fileName: whole ? listFileName(listName ?? "", data.today) : csvFileName(data.today),
+        local,
+      })
+    } catch {
+      written = null
+    } finally {
+      exportingNow.current = false
+      setExporting(false)
+    }
     if (written === null) toast.error(LIST_WORDS.exportError)
     else toast(whole && listIncomplete ? LIST_WORDS.exportedNoCount : exportedToast(written))
   }

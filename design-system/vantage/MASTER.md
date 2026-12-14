@@ -11,6 +11,7 @@
 > - Home (`pages/home.md`)
 > - donor profile (`pages/donor-profile.md`)
 > - donors list (`pages/donors.md`)
+> - lists on Donors: the Lists button, the list bar, Columns (`pages/donor-lists.md`)
 > - Major gifts (`pages/major-gifts.md`)
 > - Giving, All gifts and Trends (`pages/giving.md`)
 > - donors map and Plan a trip (`pages/donor-map.md`)

@@ -10,6 +10,8 @@ Show me a kind of person. The page finds people by plain words and a few suggest
 
 ## Sections, in order
 
+A **Lists** button beside Show me opens saved lists of people, each with its own columns: see `pages/donor-lists.md`. With no list chosen, everything below is unchanged.
+
 1. **Header** — "Donors", then the count: "3,012 people and organisations" ("1 person or organisation"). The List / Map switch (the map is `pages/donor-map.md`; it is also on the "Couldn't load this" state, so the map is never out of reach). Button: Add a person (secondary).
 2. **Show me** — a box labelled "Show me" with the placeholder "a name, or a kind of person", and a row of suggestions: Everyone · Gave last year, not yet this year · First gift this month · Ready or close to an ask · Slipping away. One suggestion is on at a time; typed words narrow within it.
 3. **List** — a ruled table inside one hairline box: tick-box · Person (initials, name, town) · Given this year · Last gift · Meter · Where they stand · Owner. Fifty at a time, with "Showing 1–50 of 180" and Previous / Next under it. When narrowed, the line adds the whole: "Showing 1–50 of 180 (3,012 in all)".

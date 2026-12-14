@@ -6,7 +6,12 @@
 > Slice 1a of `docs/superpowers/specs/2026-12-11-modular-vantage-design.md`.
 > Designed with the `ui-ux-pro-max` skill (2026-12-11). Owner's decision 2026-12-11: a list may be
 > everyone, with its own columns.
-> **Status:** not built.
+> **Status:** built (2026-12-14), locally, on `feat/donor-lists-catalogue` and `feat/donor-lists`; not pushed.
+> Words added while building, where this page gave none: the name window's label "Name", "Saving…"
+> and "Enter a name of 1 to 120 characters."; in "Who is on this list" at the limit, "That is the
+> most a list can hold (12)."; a failed export, "Couldn't export. Try again." (the action bar's
+> words); the export of a list that may be incomplete, "Exported this list." (no count). In the
+> file, First gift reads "2024-06-15 - $25", Tags are joined with "; " and Owner is the full name.
 
 ## The job
 

@@ -3,7 +3,7 @@
 import * as React from "react"
 
 import { openListV2, previewListV2 } from "@/app/actions/donor-lists"
-import type { ListMeta } from "@/lib/donor-lists/view"
+import { peopleKey, type ListMeta } from "@/lib/donor-lists/view"
 import type { ListChoice } from "@/lib/donors-list/types"
 
 /** What the Donors screen knows about the chosen list. `meta` is null for a list never saved. */
@@ -19,12 +19,6 @@ type Held = { key: string; view: HeldView }
 const NONE: ListView = { status: "none" }
 const LOADING: ListView = { status: "loading" }
 const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone
-
-/** What decides who is on the list: the saved list and any unsaved people rule. Columns do not. */
-function keyOf(choice: ListChoice | null): string | null {
-  if (choice === null) return null
-  return `${choice.id ?? "new"}|${choice.criteria === null ? "" : JSON.stringify(choice.criteria)}`
-}
 
 type Outcome = { kind: "ok"; view: HeldView } | { kind: "gone" } | { kind: "error" }
 
@@ -80,7 +74,7 @@ export function useList(args: {
   onFailed: (choice: ListChoice) => void
 }): { view: ListView; adopt: (next: ListChoice, meta: ListMeta) => void; refresh: () => void } {
   const { choice, listVersion, enabled } = args
-  const key = keyOf(choice)
+  const key = peopleKey(choice)
   const [held, setHeld] = React.useState<Held | null>(null)
   const [nonce, setNonce] = React.useState(0)
 
@@ -120,11 +114,11 @@ export function useList(args: {
   }, [enabled, key, listVersion, nonce])
 
   const adopt = React.useCallback((next: ListChoice, meta: ListMeta) => {
-    const nextKey = keyOf(next)
+    const nextKey = peopleKey(next)
     if (nextKey === null) return
     const now = heldRef.current?.view
     if (now?.status !== "ready") return
-    adopted.current = nextKey === keyOf(choiceRef.current) ? null : nextKey
+    adopted.current = nextKey === peopleKey(choiceRef.current) ? null : nextKey
     setHeld({ key: nextKey, view: { ...now, meta } })
   }, [])
 

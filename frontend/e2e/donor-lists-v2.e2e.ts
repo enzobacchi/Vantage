@@ -1383,6 +1383,32 @@ test("New list while “Tagged Zz24 Board” is on starts with that condition", 
   await expect(nameInput(page)).toHaveValue(`Tagged ${TAGS.board}`)
 })
 
+test("a new list not saved yet comes back after Open profile and Back", async ({ page }) => {
+  await openDonors(page, 1700)
+  await switchOnBoardTag(page)
+  const dialog = await newList(page)
+  await dialog.getByTestId("conditions-submit").click()
+  await expect(dialog).toBeHidden()
+  await expectZz(page, ["ada", "bo", "cy"])
+  await expect(barLine(page)).toHaveText("Not saved yet")
+  await rows(page).filter({ hasText: nameOf("bo") }).getByTestId("row-name").click()
+
+  const preview = page.getByTestId("donor-preview")
+  await expect(preview).toContainText(nameOf("bo"))
+  await preview.getByRole("link", { name: "Open profile" }).click()
+  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("bo")}`))
+  await page.goBack()
+
+  // Still the unsaved list: its bar, its people and its count, and nothing said about leaving it.
+  await expect(bar(page)).toBeVisible()
+  await expect(bar(page)).toHaveAttribute("aria-label", `List: ${LIST_WORDS.newListName}`)
+  await expect(barLine(page)).toHaveText("Not saved yet")
+  await expect(saveButton(page)).toHaveText(LIST_WORDS.saveAs)
+  await expectZz(page, ["ada", "bo", "cy"])
+  await expect(count(page)).toHaveText(countLine(3))
+  await expect(page.getByTestId("filter-suggestion")).toHaveCount(0)
+})
+
 test("Save as a list: named, private, in the picker, and in Reports under the same name", async ({ page }) => {
   await openDonors(page)
   await switchOnBoardTag(page)

@@ -34,7 +34,7 @@ import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import type { PageValues } from "@/lib/catalogue/cells"
 import { pageParts, sameColumns } from "@/lib/catalogue/columns"
 import type { PartId } from "@/lib/catalogue/parts"
-import { barState, isChanged, listCount, shownColumns, type ListMeta } from "@/lib/donor-lists/view"
+import { barState, isChanged, listCount, peopleKey, shownColumns, sortFor, type ListMeta } from "@/lib/donor-lists/view"
 import {
   askMakerLine,
   countLine,
@@ -344,11 +344,8 @@ export function DonorsListV2() {
     () => shownColumns(choice, listMeta, { meter: meterOn }),
     [choice, listMeta, meterOn]
   )
-  // Sorting by last gift needs its column: a list without one is listed A to Z.
-  const sort: SortKey =
-    !columns.includes("last_gift") && (state.sort === "last_gift_desc" || state.sort === "last_gift_asc")
-      ? "name_asc"
-      : state.sort
+  // A sort needs its column: a list without it is listed A to Z. With no list chosen nothing changes.
+  const sort: SortKey = choice === null ? state.sort : sortFor(state.sort, columns)
   const showsGiven = columns.includes("given_this_year")
   // The other fetched columns (only a list can choose them, so nothing is asked for without one).
   const extraParts = React.useMemo(() => pageParts(columns).filter((id) => id !== "given_this_year"), [columns])
@@ -388,7 +385,7 @@ export function DonorsListV2() {
     [listMembers, rowsLoaded]
   )
   const caughtUpFor = React.useRef<string | null>(null)
-  const choiceId = choice === null ? null : (choice.id ?? "new")
+  const choiceId = peopleKey(choice)
   const behind = onList !== null && onList.unknown > 0
   React.useEffect(() => {
     if (choiceId === null) {

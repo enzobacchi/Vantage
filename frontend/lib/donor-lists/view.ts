@@ -2,7 +2,7 @@
 
 import { readColumns, sameColumns } from "@/lib/catalogue/columns"
 import type { PartId } from "@/lib/catalogue/parts"
-import type { IndexRow, ListChoice } from "@/lib/donors-list/types"
+import type { IndexRow, ListChoice, SortKey } from "@/lib/donors-list/types"
 import { sameCriteria } from "@/lib/reports-v2/criteria"
 import type { Criteria, ReportListItem } from "@/lib/reports-v2/types"
 
@@ -48,4 +48,22 @@ export function listCount(members: ReadonlySet<string>, rows: readonly IndexRow[
   let count = 0
   for (const id of members) if (known.has(id)) count += 1
   return { count, unknown: members.size - count }
+}
+
+/** What decides who is on the list: the saved list and any unsaved people rule. Columns do not. */
+export function peopleKey(choice: ListChoice | null): string | null {
+  if (choice === null) return null
+  return `${choice.id ?? "new"}|${choice.criteria === null ? "" : JSON.stringify(choice.criteria)}`
+}
+
+const SORT_COLUMN: Partial<Record<SortKey, PartId>> = {
+  last_gift_desc: "last_gift",
+  last_gift_asc: "last_gift",
+  meter_desc: "meter",
+}
+
+/** A sort needs its column on screen: a list without it is listed A to Z. */
+export function sortFor(sort: SortKey, columns: readonly PartId[]): SortKey {
+  const needs = SORT_COLUMN[sort]
+  return needs !== undefined && !columns.includes(needs) ? "name_asc" : sort
 }

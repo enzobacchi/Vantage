@@ -94,10 +94,21 @@ describe("parseListState: list", () => {
     expect(read({ id: UUID, criteria: null, columns: ["nope"] })).toBeNull()
     expect(read({ id: UUID, criteria: null, columns: "email" })).toBeNull()
   })
-  it("needs both fields for a new list", () => {
+  it("a new list needs its people rule; its columns may be the usual ones", () => {
     expect(read({ id: null, criteria: null, columns: [] })).toBeNull()
-    expect(read({ id: null, criteria: { conditions: [] }, columns: null })).toBeNull()
     expect(read({})).toBeNull()
+    // What "New list" makes before any column is changed: it must survive Open profile and Back.
+    expect(read({ id: null, criteria: { conditions: [] }, columns: null })).toEqual({
+      id: null,
+      criteria: { conditions: [] },
+      columns: null,
+    })
+    expect(read({ id: null, criteria: { conditions: [] } })).toEqual({ id: null, criteria: { conditions: [] }, columns: null })
+    expect(read({ id: null, criteria: { conditions: [] }, columns: ["email"] })).toEqual({
+      id: null,
+      criteria: { conditions: [] },
+      columns: ["email"],
+    })
   })
   it("drops a list that is not an object", () => {
     expect(read(null)).toBeNull()

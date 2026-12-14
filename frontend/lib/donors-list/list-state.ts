@@ -46,7 +46,8 @@ function readList(value: unknown): ListChoice | null {
     columns = checkColumns(o.columns)
     if (columns === null) return null
   }
-  if (id === null && (criteria === null || columns === null)) return null
+  // A list never saved is its people rule; `columns: null` is the usual columns (as "New list" makes it).
+  if (id === null && criteria === null) return null
   return { id, criteria, columns }
 }
 

@@ -29,7 +29,8 @@ type PageResult<T> = PromiseLike<{ data: T[] | null; error: { message: string } 
 /** Ids per `.in()` request; keeps request URLs short. */
 const ID_CHUNK = 100
 
-const INDEX_COLUMNS = "id, display_name, donor_type, city, state, last_donation_date, last_donation_amount, assigned_to"
+const INDEX_COLUMNS =
+  "id, display_name, donor_type, city, state, last_donation_date, last_donation_amount, total_lifetime_value, assigned_to"
 
 type IndexDbRow = {
   id: string
@@ -39,6 +40,7 @@ type IndexDbRow = {
   state: string | null
   last_donation_date: string | null
   last_donation_amount: unknown
+  total_lifetime_value: unknown
   assigned_to: string | null
 }
 
@@ -59,6 +61,7 @@ function toIndexRow(r: IndexDbRow): IndexRow {
     state: r.state,
     lastGiftDate: toDay(r.last_donation_date),
     lastGiftAmount: numOrNull(r.last_donation_amount),
+    lifetime: numOrNull(r.total_lifetime_value),
     assignedTo: r.assigned_to,
   }
 }
@@ -181,6 +184,39 @@ export async function loadGivenThisYear(
     else byDonor.set(g.donorId, [g])
   }
   return Object.fromEntries(donorIds.map((id) => [id, sumCalendarYear(byDonor.get(id) ?? [], today)]))
+}
+
+/**
+ * Everyone's total for the calendar year of `today`, for sorting the whole list by Given this year.
+ * Reads the same gifts `loadGivenThisYear` does (amount above zero, dated, this organisation) and adds them
+ * up the same way, so the order always agrees with the cells. Someone who gave nothing is left out.
+ */
+export async function loadGivenThisYearAll(admin: Admin, orgId: string, today: string): Promise<Record<string, number>> {
+  const year = today.slice(0, 4)
+  const rows = await fetchAllRows<{ donor_id: string | null; amount: unknown; date: string | null }>((from, to) =>
+    admin
+      .from("donations")
+      .select("donor_id, amount, date")
+      .eq("org_id", orgId)
+      .gt("amount", 0)
+      .gte("date", `${year}-01-01`)
+      .order("id")
+      .range(from, to)
+  )
+  const byDonor = new Map<string, Array<{ date: string | null; amount: number }>>()
+  for (const r of rows) {
+    if (!r.donor_id) continue
+    const gift = { date: toDay(r.date), amount: numOrNull(r.amount) ?? 0 }
+    const list = byDonor.get(r.donor_id)
+    if (list) list.push(gift)
+    else byDonor.set(r.donor_id, [gift])
+  }
+  const out: Record<string, number> = {}
+  for (const [id, gifts] of byDonor) {
+    const total = sumCalendarYear(gifts, today)
+    if (total > 0) out[id] = total
+  }
+  return out
 }
 
 // ── Tags ────────────────────────────────────────────────────────────────────

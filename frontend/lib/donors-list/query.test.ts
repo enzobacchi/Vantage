@@ -14,6 +14,7 @@ function row(id: string, name: string, over: Partial<IndexRow> = {}): IndexRow {
     state: "FL",
     lastGiftDate: null,
     lastGiftAmount: null,
+    lifetime: null,
     assignedTo: null,
     ...over,
   }

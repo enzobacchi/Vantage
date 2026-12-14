@@ -39,6 +39,8 @@ export interface DonorsTableProps {
   today: string
   sort: SortKey
   onSort: (sort: SortKey) => void
+  /** True while everyone's Given this year is being read for a sort by it. */
+  sortBusy?: boolean
   selectedId: string | null
   onSelect: (id: string) => void
   ticked: ReadonlySet<string>
@@ -118,7 +120,13 @@ export function DonorsTable(props: DonorsTableProps) {
               </button>
             </th>
             {parts.map((part) => (
-              <HeadCell key={part.id} part={part} sort={sort} onSort={onSort} />
+              <HeadCell
+                key={part.id}
+                part={part}
+                sort={sort}
+                onSort={onSort}
+                busy={part.id === "given_this_year" && props.sortBusy === true}
+              />
             ))}
           </tr>
         </thead>

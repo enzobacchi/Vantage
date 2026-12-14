@@ -25,6 +25,8 @@ export interface IndexRow {
   state: string | null
   lastGiftDate: string | null
   lastGiftAmount: number | null
+  /** The stored lifetime total, the figure the Lifetime giving column and the map show. Null when there is none. */
+  lifetime: number | null
   /** The team member's user id, or null when no one looks after them. */
   assignedTo: string | null
 }
@@ -63,9 +65,21 @@ export interface StandContext {
 
 // ── Finding people ──────────────────────────────────────────────────────────
 
-export type ChipKey = "everyone" | "lapsed_this_year" | "first_this_month" | "ready_or_close" | "slipping"
+export type ChipKey = "everyone" | "biggest_givers" | "lapsed_this_year" | "first_this_month" | "ready_or_close" | "slipping"
 
-export type SortKey = "last_gift_desc" | "last_gift_asc" | "name_asc" | "name_desc" | "meter_desc"
+export type SortKey =
+  | "last_gift_desc"
+  | "last_gift_asc"
+  | "name_asc"
+  | "name_desc"
+  | "meter_desc"
+  | "lifetime_desc"
+  | "lifetime_asc"
+  | "given_desc"
+  | "given_asc"
+
+/** Everyone's total for this calendar year, by donor id; someone who gave nothing is left out. */
+export type GivenTotals = Readonly<Record<string, number>>
 
 export interface TagOption {
   id: string

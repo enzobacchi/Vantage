@@ -18,6 +18,7 @@ import {
   loadExportRows,
   loadFirstGifts,
   loadGivenThisYear,
+  loadGivenThisYearAll,
   loadIndex,
   loadIndexRow,
   loadMeters,
@@ -213,6 +214,23 @@ export async function getDonorsPageV2(input: { ids: string[]; timeZone?: string 
     return { ok: true, givenThisYear }
   } catch (e) {
     console.error(`${LOG} page failed`, e)
+    return { ok: false, reason: "error" }
+  }
+}
+
+export type GivenTotalsV2Result =
+  | { ok: true; givenThisYear: Record<string, number> }
+  | { ok: false; reason: "unauthorized" | "disabled" | "error" }
+
+/** Everyone's total for this calendar year, asked for only when the list is sorted by Given this year. */
+export async function getGivenTotalsV2(input: { timeZone?: string }): Promise<GivenTotalsV2Result> {
+  try {
+    const ctx = await v2Context()
+    if (!ctx.ok) return ctx
+    const { today } = todayIn(input?.timeZone)
+    return { ok: true, givenThisYear: await loadGivenThisYearAll(ctx.admin, ctx.orgId, today) }
+  } catch (e) {
+    console.error(`${LOG} given totals failed`, e)
     return { ok: false, reason: "error" }
   }
 }

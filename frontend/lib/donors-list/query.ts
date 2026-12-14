@@ -3,14 +3,16 @@
 import { chipMatches } from "./chips"
 import { matchesText, tokens } from "./show-me"
 import { pageOf, sortRows } from "./sort"
-import { NO_OWNER, type IndexRow, type ListState, type QueryResult, type StandContext } from "./types"
+import { NO_OWNER, type GivenTotals, type IndexRow, type ListState, type QueryResult, type StandContext } from "./types"
 
 export function runQuery(
   rows: readonly IndexRow[],
   state: ListState,
   ctx: StandContext,
   tagMembers: ReadonlySet<string> | null,
-  listMembers?: ReadonlySet<string> | null
+  listMembers?: ReadonlySet<string> | null,
+  /** Everyone's total for this year, needed only to sort by Given this year; null until it is loaded. */
+  given: GivenTotals | null = null
 ): QueryResult {
   const toks = tokens(state.q)
   const kept = rows.filter((row) => {
@@ -27,7 +29,7 @@ export function runQuery(
     }
     return true
   })
-  const matching = sortRows(kept, state.sort, ctx)
+  const matching = sortRows(kept, state.sort, ctx, given)
   const page = pageOf(matching, state.page)
   return { matching, rows: page.rows, page: page.page, from: page.from, to: page.to, total: matching.length }
 }

@@ -11,28 +11,23 @@ import {
   ChevronRight,
   ClipboardList,
   CreditCard,
-  FileText,
   KeyRound,
   User,
   Users,
   type LucideIcon,
 } from "lucide-react"
 
-import { SettingsYearEndReceipts } from "@/app/(app)/settings/settings-year-end-receipts"
 import { useAppShell } from "@/components/app-shell"
 import { BillingSkeleton } from "@/components/v2/billing/billing-skeleton"
 import { ConnectionsSkeleton } from "@/components/v2/connections/connections-skeleton"
 import {
-  MOVING_TO,
   roleOf,
-  rowLabel,
   settingsGroups,
   settingsHref,
   settingsView,
   type SettingsRole,
   type SettingsTab,
 } from "@/lib/settings-v2/nav"
-import { movingLine } from "@/lib/settings-v2/words"
 import { cn } from "@/lib/utils"
 
 import { ActivityV2 } from "./activity-v2"
@@ -40,7 +35,6 @@ import { ApiKeysV2 } from "./api-keys-v2"
 import { NotificationsV2 } from "./notifications-v2"
 import { OrganisationV2 } from "./organisation-v2"
 import { ProfileV2 } from "./profile-v2"
-import { PAGE, PAGE_TITLE, PROSE } from "./shared"
 import { TeamV2 } from "./team-v2"
 
 const ConnectionsV2 = dynamic(() => import("@/components/v2/connections/connections-v2"), {
@@ -59,11 +53,6 @@ const ICON: Record<SettingsTab, LucideIcon> = {
   billing: CreditCard,
   "api-keys": KeyRound,
   "audit-log": ClipboardList,
-  "year-end": FileText,
-}
-
-const V1_PAGE: Partial<Record<SettingsTab, React.ComponentType>> = {
-  "year-end": SettingsYearEndReceipts,
 }
 
 /**
@@ -82,7 +71,7 @@ export default function SettingsV2() {
   return <SettingsFrame tab={view.tab} implicit={view.implicit} role={role} />
 }
 
-/** A page that now lives on Giving or Donors: go there, where its sheet opens. */
+/** A page that now lives on Giving, Donors or Mailings: go there, where its sheet or tab opens. */
 function Moved({ href }: { href: string }) {
   const router = useRouter()
   React.useEffect(() => {
@@ -137,26 +126,7 @@ function SettingsPage({ tab }: { tab: SettingsTab }) {
       return <ApiKeysV2 />
     case "audit-log":
       return <ActivityV2 />
-    default:
-      return <MovingPage tab={tab} />
   }
-}
-
-/** Today's page, unchanged, under one quiet line saying where it is going. */
-function MovingPage({ tab }: { tab: SettingsTab }) {
-  const Page = V1_PAGE[tab]
-  const home = MOVING_TO[tab]
-  return (
-    <div className={PAGE}>
-      <header className="flex flex-col gap-2">
-        <h1 data-settings-title tabIndex={-1} className={PAGE_TITLE}>
-          {rowLabel(tab)}
-        </h1>
-        {home && <p className={cn(PROSE, "text-ink-2")}>{movingLine(home)}</p>}
-      </header>
-      {Page && <Page />}
-    </div>
-  )
 }
 
 function SettingsList({ tab, implicit, role }: { tab: SettingsTab; implicit: boolean; role: SettingsRole }) {

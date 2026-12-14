@@ -218,8 +218,12 @@ test.describe("Templates v2 (on Mailings) and blanks", () => {
     await expect(page.locator("#mailings-panel-emails")).toBeVisible()
     await expect(page.locator("#mailings-panel-templates")).toBeHidden()
 
-    // Arrow keys move between tabs and choose as they go.
+    // Arrow keys move between tabs and choose as they go; Year-end statements sits between the two.
+    const statementsTab = page.getByTestId("mailings-tab-statements")
     await emailsTab.focus()
+    await page.keyboard.press("ArrowRight")
+    await expect(statementsTab).toBeFocused()
+    await expect(statementsTab).toHaveAttribute("aria-selected", "true")
     await page.keyboard.press("ArrowRight")
     await expect(templatesTab).toBeFocused()
     await expect(templatesTab).toHaveAttribute("aria-selected", "true")
@@ -233,6 +237,8 @@ test.describe("Templates v2 (on Mailings) and blanks", () => {
     await expect(tab(page)).not.toContainText("Only owners and admins can change these.")
     await reviewShot(page, "templates-tab-owner-light-1440")
 
+    await page.keyboard.press("ArrowLeft")
+    await expect(statementsTab).toHaveAttribute("aria-selected", "true")
     await page.keyboard.press("ArrowLeft")
     await expect(emailsTab).toHaveAttribute("aria-selected", "true")
     await expect(page.locator("#mailings-panel-emails")).toBeVisible()
@@ -384,7 +390,7 @@ test.describe("Templates v2 (on Mailings) and blanks", () => {
     await loaded(page, "/settings?tab=profile")
     const list = page.getByTestId("settings-v2")
     await expect(list.getByRole("link", { name: "Email templates" })).toHaveCount(0)
-    await expect(list.getByRole("link", { name: "Year-end statements" })).toBeVisible()
+    await expect(list.getByRole("link", { name: "Year-end statements" })).toHaveCount(0)
   })
 
   test("the Write window: a template, Manage templates, and an unknown blank stopped before anything is sent", async ({ page }) => {

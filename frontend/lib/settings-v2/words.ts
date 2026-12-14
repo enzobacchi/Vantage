@@ -75,10 +75,6 @@ export const NOTIFICATION_SWITCHES = [
 
 export type NotificationKey = (typeof NOTIFICATION_SWITCHES)[number]["key"]
 
-export function movingLine(home: string): string {
-  return `This is moving to ${home}.`
-}
-
 // ── Dates ────────────────────────────────────────────────────────────────────
 
 function parts(iso: string, timeZone?: string): { y: number; m: string; d: number; key: string } | null {

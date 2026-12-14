@@ -302,6 +302,12 @@ export interface MailingDetail extends MailingContent {
 /** Everything the one-email screen needs besides the email itself. */
 export interface MailingEditorData {
   mailing: MailingDetail
+  /**
+   * Set when this email is a year-end statement send: its year, its name in
+   * lists, and one statement exactly as it was frozen (the first recipient by
+   * name; null when it cannot be read). Null for a group email.
+   */
+  statement: { year: number; title: string; previewName: string | null; previewHtml: string | null } | null
   configured: boolean
   canSend: boolean
   viewer: { userId: string; name: string; email: string }

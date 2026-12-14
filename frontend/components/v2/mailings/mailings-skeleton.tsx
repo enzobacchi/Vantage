@@ -17,6 +17,7 @@ export function MailingsSkeleton() {
       </div>
       <div className="flex gap-2">
         <Skel className="h-11 w-36" />
+        <Skel className="h-11 w-48" />
         <Skel className="h-11 w-28" />
       </div>
       <Sections />

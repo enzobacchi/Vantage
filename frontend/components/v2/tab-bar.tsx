@@ -55,7 +55,7 @@ export function TabBar<T extends string>({
   }
 
   return (
-    <div role="tablist" aria-label={label} className="flex gap-2">
+    <div role="tablist" aria-label={label} className="flex flex-wrap gap-2">
       {tabs.map((tab, i) => {
         const selected = tab.key === current
         return (

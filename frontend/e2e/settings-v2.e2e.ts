@@ -26,7 +26,6 @@ const TABS = [
   ["billing", "Billing"],
   ["api-keys", "API keys"],
   ["audit-log", "Activity log"],
-  ["year-end", "Year-end statements"],
 ] as const
 
 let orgId = ""

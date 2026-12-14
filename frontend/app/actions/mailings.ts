@@ -96,6 +96,10 @@ import type {
 } from "@/lib/mailings/types"
 import { EMPTY_AUDIENCE, FROM_STYLES, LOOKS, ZERO_COUNTS } from "@/lib/mailings/types"
 import { loadTouchpointKinds, logTouchpoint } from "@/lib/meter/log-touchpoint"
+import { renderStatement } from "@/lib/statements/render"
+import { parseStatement, type StatementMark } from "@/lib/statements/rules"
+import { loadFirstFrozen, loadMark, loadMarks } from "@/lib/statements/service"
+import { sendTitle, timelineSubject } from "@/lib/statements/words"
 import type { ResolvedFeatures } from "@/lib/org-features"
 import { checkRateLimit } from "@/lib/rate-limit"
 import { createAdminClient } from "@/lib/supabase/admin"
@@ -118,6 +122,13 @@ import { createAdminClient } from "@/lib/supabase/admin"
  * from what was frozen at that moment. Sending is one batch per call, through
  * the retry-key rules in lib/mailings/send-plan.ts, so nobody is emailed
  * twice.
+ *
+ * A year-end statement send (app/actions/statements.ts starts one) is an
+ * email here with a mark beside it (`mailing_statements`). It is sent by the
+ * same batch step, built from each recipient's frozen statement instead of
+ * blocks, with no Unsubscribe link or headers. It is left out of the Group
+ * emails lists, cannot be used again as a draft, and its failed rows are not
+ * re-queued here (those people are "Ready" again on the statements tab).
  *
  * Any member of a v2 organisation may read, write and delete drafts, preview
  * a group and send a test to themselves. Only an owner or admin may save the
@@ -314,16 +325,20 @@ async function progressOf(admin: Admin, orgId: string, id: string): Promise<Batc
   return { counts, done, status: mailing.status }
 }
 
-async function auditSent(orgId: string, mailing: MailingRow, sentCount: number): Promise<void> {
-  const subject = mailing.subject || "No subject"
+/** How an email is named in the audit log: a group email by its subject, a statement send by its year. */
+function auditName(mailing: MailingRow, mark: StatementMark | null): string {
+  return mark ? `Year-end statements for ${mark.year}` : `Group email “${mailing.subject || "No subject"}”`
+}
+
+async function auditSent(orgId: string, mailing: MailingRow, sentCount: number, mark: StatementMark | null): Promise<void> {
   await logAuditEvent({
     orgId,
     userId: mailing.sentBy ?? mailing.createdBy ?? "",
     action: "mailing.sent",
     entityType: "mailing",
     entityId: mailing.id,
-    summary: `Group email “${subject}” sent to ${sentCount === 1 ? "1 person" : `${sentCount.toLocaleString("en-US")} people`}`,
-    details: { mailingId: mailing.id },
+    summary: `${auditName(mailing, mark)} sent to ${sentCount === 1 ? "1 person" : `${sentCount.toLocaleString("en-US")} people`}`,
+    details: mark ? { mailingId: mailing.id, statementYear: mark.year } : { mailingId: mailing.id },
   })
 }
 
@@ -331,8 +346,12 @@ async function auditSent(orgId: string, mailing: MailingRow, sentCount: number):
 async function settleAndAudit(admin: Admin, orgId: string, id: string): Promise<void> {
   const settled = await settleMailing(admin, orgId, id)
   if (!settled.flipped) return
-  const [mailing, counts] = await Promise.all([loadMailing(admin, orgId, id), loadCountsFor(admin, orgId, id)])
-  if (mailing) await auditSent(orgId, mailing, counts.sent)
+  const [mailing, counts, mark] = await Promise.all([
+    loadMailing(admin, orgId, id),
+    loadCountsFor(admin, orgId, id),
+    loadMark(admin, orgId, id).catch(() => null),
+  ])
+  if (mailing) await auditSent(orgId, mailing, counts.sent, mark)
 }
 
 // ── The list ────────────────────────────────────────────────────────────────
@@ -361,6 +380,9 @@ export async function getMailingsV2(): Promise<{ ok: true; data: MailingsHomeDat
       if (notSetUp(e)) return { ok: true, data: base }
       throw e
     }
+    // Year-end statement sends have their own tab.
+    const marks = await loadMarks(admin, orgId)
+    rows = rows.filter((m) => !marks.has(m.id))
 
     const counts = await loadCounts(
       admin,
@@ -393,6 +415,36 @@ export async function getMailingsV2(): Promise<{ ok: true; data: MailingsHomeDat
   }
 }
 
+/**
+ * For a year-end statement send: its year and one statement exactly as it was
+ * frozen (the first recipient by name), for the email's own page. Null for a
+ * group email. The preview is left out if it cannot be read; the page still opens.
+ */
+async function statementViewOf(admin: Admin, orgId: string, mailing: MailingRow): Promise<MailingEditorData["statement"]> {
+  const mark = await loadMark(admin, orgId, mailing.id)
+  if (!mark) return null
+  const view: NonNullable<MailingEditorData["statement"]> = { year: mark.year, title: sendTitle(mark.year), previewName: null, previewHtml: null }
+  try {
+    const first = await loadFirstFrozen(admin, orgId, mailing.id)
+    const frozen = first ? parseStatement(first.statement) : null
+    if (first && frozen && mailing.orgSnapshot) {
+      view.previewName = first.name
+      view.previewHtml = renderStatement({
+        subject: mailing.subject,
+        year: mark.year,
+        org: mailing.orgSnapshot,
+        statement: frozen,
+        note: mark.note,
+        taxId: mark.taxId,
+        taxWording: mark.taxWording,
+      }).html
+    }
+  } catch (e) {
+    console.error(`${LOG} could not build the statement preview of ${mailing.id}`, e)
+  }
+  return view
+}
+
 // ── Drafts ──────────────────────────────────────────────────────────────────
 
 export async function createMailingV2(input?: {
@@ -409,6 +461,8 @@ export async function createMailingV2(input?: {
       if (!fromId.success) return { ok: false, reason: "not_found" }
       const source = await loadMailing(admin, orgId, fromId.data)
       if (!source) return { ok: false, reason: "not_found" }
+      // A statement send is built from gifts, not written: there is nothing to use again.
+      if (await loadMark(admin, orgId, source.id)) return { ok: false, reason: "not_found" }
       content = storedContent(source, orgId)
     }
 
@@ -474,6 +528,7 @@ export async function getMailingV2(input: {
         : null
 
     const content = storedContent(mailing, orgId)
+    const statement = await statementViewOf(admin, orgId, mailing)
     const sentAs: SenderIdentity | null =
       mailing.status !== "draft" && mailing.fromName !== null && mailing.fromEmail !== null && mailing.replyTo !== null
         ? { fromName: mailing.fromName, fromEmail: mailing.fromEmail, replyTo: mailing.replyTo }
@@ -498,6 +553,7 @@ export async function getMailingV2(input: {
       ok: true,
       data: {
         mailing: detail,
+        statement,
         configured: serverConfigured(),
         canSend: canSend(ctx.role),
         viewer: { userId, name: viewer.name, email: viewer.email },
@@ -908,12 +964,17 @@ async function inParallel<T>(items: readonly T[], width: number, fn: (item: T) =
   await Promise.all(workers)
 }
 
-/** Logs one 0-point "Group email: {subject}" touchpoint per donor of the rows this call marked. Never fails the send. */
+/**
+ * Logs one 0-point touchpoint per donor of the rows this call marked: "Group
+ * email: {subject}", or "Year-end statement for {year}" for a statement send.
+ * Never fails the send.
+ */
 async function logSentTouchpoints(
   admin: Admin,
   orgId: string,
   mailing: MailingRow,
   sentRowIds: string[],
+  mark: StatementMark | null,
 ): Promise<void> {
   if (sentRowIds.length === 0) return
   try {
@@ -927,9 +988,9 @@ async function logSentTouchpoints(
           orgId,
           userId: mailing.sentBy,
           donorId,
-          kind: "bulk_email",
+          kind: mark ? "receipt" : "bulk_email",
           direction: "outbound",
-          subject: `Group email: ${mailing.subject}`.slice(0, 200),
+          subject: mark ? timelineSubject(mark.year) : `Group email: ${mailing.subject}`.slice(0, 200),
           kinds,
         })
         if (!r.ok) console.error(`${LOG} touchpoint not logged for a donor (${r.reason})`, r.message)
@@ -976,16 +1037,22 @@ export async function sendMailingBatchV2(input: {
       console.error(`${LOG} ${mailing.id} is sending without its frozen sender`)
       return { ok: false, reason: "error" }
     }
-    const parsed = parseContent(storedContentRaw(mailing), { imageBase: imageBase(orgId) }, { mode: "send" })
-    if (!parsed.ok) {
-      console.error(`${LOG} ${mailing.id} is sending with content that does not pass`, parsed.issues)
-      return { ok: false, reason: "error" }
+    // A year-end statement send is built from each person's frozen statement, not from blocks.
+    const mark = await loadMark(admin, orgId, mailing.id)
+    let content: MailingContent | null = null
+    if (!mark) {
+      const parsed = parseContent(storedContentRaw(mailing), { imageBase: imageBase(orgId) }, { mode: "send" })
+      if (!parsed.ok) {
+        console.error(`${LOG} ${mailing.id} is sending with content that does not pass`, parsed.issues)
+        return { ok: false, reason: "error" }
+      }
+      content = parsed.content
     }
-    const content = parsed.content
 
     // 3. The next batch, handed to this call only. In the same step the
     //    database leaves out anyone who unsubscribed since the email was
-    //    queued, so who is in a batch never changes between tries.
+    //    queued (for a statement: only an address that bounced or
+    //    complained), so who is in a batch never changes between tries.
     const rows = await claimBatch(admin, mailing.id, orgId, BATCH_SIZE)
     if (rows.length === 0) {
       await settleAndAudit(admin, orgId, mailing.id)
@@ -1000,29 +1067,64 @@ export async function sendMailingBatchV2(input: {
       throw new Error("A claim returned rows of two batches.")
     }
 
+    // A row with a frozen statement belongs to a statement send. If the mark
+    // is somehow gone, nothing is sent: it must never go out as a group email.
+    if (!mark && rows.some((r) => r.statement !== null)) {
+      console.error(`${LOG} ${mailing.id} has frozen statements but no statement mark; nothing sent`)
+      return { ok: false, reason: "error" }
+    }
+
     const total = await batchTotal(admin, mailing.id, orgId, claim)
     const firstTry = isFirstAttempt(rows)
-    const sorted = sortForBatch(rows)
+    const allSorted = sortForBatch(rows)
 
-    const build = (row: ClaimedRow): OutgoingEmail => {
-      const links = unsubscribeLinks(app, row.unsubscribe_token)
-      const rendered = renderEmail({
-        subject: content.subject,
-        look: content.look,
-        blocks: content.blocks,
-        org: snapshot,
-        firstName: row.first_name,
-        unsubscribeUrl: links.page,
-      })
-      return {
-        from,
-        to: row.email,
-        replyTo,
-        subject: content.subject,
-        html: rendered.html,
-        text: rendered.text,
-        headers: unsubscribeHeaders(links.oneClick),
+    // What each row will be sent, built once. A statement that cannot be read
+    // exactly is never sent as a blank: its row is recorded as failed instead.
+    // The same rows fail on every try (the frozen statement never changes), so
+    // a retried batch still carries exactly the same emails.
+    const emails = new Map<string, OutgoingEmail>()
+    for (const row of allSorted) {
+      if (mark) {
+        const frozen = parseStatement(row.statement)
+        if (!frozen) continue
+        const rendered = renderStatement({
+          subject: mailing.subject,
+          year: mark.year,
+          org: snapshot,
+          statement: frozen,
+          note: mark.note,
+          taxId: mark.taxId,
+          taxWording: mark.taxWording,
+        })
+        // No Unsubscribe link and no one-click headers: a statement is a tax record.
+        emails.set(row.id, { from, to: row.email, replyTo, subject: mailing.subject, html: rendered.html, text: rendered.text, headers: {} })
+      } else if (content) {
+        const links = unsubscribeLinks(app, row.unsubscribe_token)
+        const rendered = renderEmail({
+          subject: content.subject,
+          look: content.look,
+          blocks: content.blocks,
+          org: snapshot,
+          firstName: row.first_name,
+          unsubscribeUrl: links.page,
+        })
+        emails.set(row.id, {
+          from,
+          to: row.email,
+          replyTo,
+          subject: content.subject,
+          html: rendered.html,
+          text: rendered.text,
+          headers: unsubscribeHeaders(links.oneClick),
+        })
       }
+    }
+    const sorted = allSorted.filter((r) => emails.has(r.id))
+    const unreadable = allSorted.filter((r) => !emails.has(r.id))
+    const build = (row: ClaimedRow): OutgoingEmail => {
+      const email = emails.get(row.id)
+      if (!email) throw new Error("A row without an email reached the sender.")
+      return email
     }
 
     // What this call learned. Each row carries the try it was handed out on:
@@ -1041,13 +1143,16 @@ export async function sendMailingBatchV2(input: {
       if (call.outcome !== "config") call.outcome = outcomeFor(kind)
     }
 
+    for (const row of unreadable) record(row, "failed", { error: "This statement could not be built." })
+    if (unreadable.length > 0) console.error(`${LOG} ${unreadable.length} statement(s) of ${mailing.id} could not be read; not sent`)
+
     let oneByOne = batchMode(rows, total) === "singles"
     // True only in the call that moves the batch to one by one: nothing was
     // ever sent under any row's own key before.
     let firstSingleTry = false
 
     // 4. The whole batch in one call, under the batch's key.
-    if (!oneByOne) {
+    if (!oneByOne && sorted.length > 0) {
       const r = await transport.sendBatch(sorted.map(build), batchKey(mailing.id, claim))
       if (r.ok) {
         sorted.forEach((row, i) => record(row, "sent", { provider_message_id: r.ids[i] }))
@@ -1073,9 +1178,9 @@ export async function sendMailingBatchV2(input: {
     //    in the database BEFORE the first of them goes, so no later try can
     //    return to the batch's key. If the mark does not cover every row, the
     //    batch has been handed to another caller: this one sends nothing.
-    if (oneByOne) {
+    if (oneByOne && sorted.length > 0) {
       const marked =
-        rows.every((r) => r.singles) || (await markSingles(admin, mailing.id, orgId, claim, attempts, sorted.length))
+        rows.every((r) => r.singles) || (await markSingles(admin, mailing.id, orgId, claim, attempts, rows.length))
       if (!marked) {
         console.error(`${LOG} batch of ${mailing.id} is held by another call; left to it`)
         couldNotFinish("retry")
@@ -1115,6 +1220,7 @@ export async function sendMailingBatchV2(input: {
       orgId,
       mailing,
       results.filter((r) => r.status === "sent").map((r) => r.id),
+      mark,
     )
 
     // 7. Finish the email if nothing is left.
@@ -1150,13 +1256,14 @@ export async function stopMailingV2(input: {
     const stopped = await stopMailing(admin, orgId, mailing.id)
     if (stopped) {
       const counts = await loadCountsFor(admin, orgId, mailing.id)
+      const mark = await loadMark(admin, orgId, mailing.id).catch(() => null)
       await logAuditEvent({
         orgId,
         userId: ctx.userId,
         action: "mailing.stopped",
         entityType: "mailing",
         entityId: mailing.id,
-        summary: `Group email “${mailing.subject || "No subject"}” stopped after ${counts.sent.toLocaleString("en-US")} of ${counts.total.toLocaleString("en-US")}`,
+        summary: `${auditName(mailing, mark)} stopped after ${counts.sent.toLocaleString("en-US")} of ${counts.total.toLocaleString("en-US")}`,
         details: { mailingId: mailing.id, counts },
       })
     }
@@ -1181,6 +1288,10 @@ export async function retryFailedV2(input: {
     if (!id.success) return { ok: false, reason: "not_found" }
     const mailing = await loadMailing(admin, orgId, id.data)
     if (!mailing) return { ok: false, reason: "not_found" }
+    // A statement send is never retried in place: someone it failed for is
+    // "Ready" again on the statements tab, and may since have been sent theirs
+    // from there. Re-queuing the old row would send them a second one.
+    if (await loadMark(admin, orgId, mailing.id)) return { ok: false, reason: "forbidden" }
 
     const n = await requeueFailed(admin, orgId, mailing.id)
     if (n > 0) {

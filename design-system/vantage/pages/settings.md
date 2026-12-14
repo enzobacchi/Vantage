@@ -243,7 +243,7 @@ Profile pictures; changing your sign-in email yourself; resending an invite (can
 
 Part A is Templates and "Blanks are always filled". Year-end statements is part B.
 
-- **Two tabs for now**: Group emails · Templates. Year-end statements takes its place between them in part B, and its Settings row stays under "Moving soon" until then.
+- **Two tabs in part A**: Group emails · Templates. Year-end statements took its place between them in part B (below).
 - **Who may**: anyone on the team can add a template; **Edit** and **Delete** are for owners and admins (the "⋯" menu is not drawn for a member, who sees "Only owners and admins can change these."). The v1 Email templates page looks the same, but its edit and delete are now for owners and admins too.
 - **One filled button per tab**: "Write a group email" shows on Group emails, "New template" on Templates.
 - **A blank goes where the cursor is**, in the subject or the message, whichever was typed in last (the message when neither was).
@@ -252,6 +252,28 @@ Part A is Templates and "Blanks are always filled". Year-end statements is part 
 - **More than three templates**: a database rule allowed one per old category. Migration `20261221000000_template_limit` removes it; new templates are stored as Standard.
 - **The Write window**: picking a template puts the person's name in for reading (when writing to one person) and today's date, written "December 11, 2026" as the server writes it; the organisation's name is filled in when it is sent, and one line says so: "Blanks like {{org_name}} are filled in when it's sent." The blank buttons there now also insert at the cursor.
 - **The old address** `?tab=email-templates` opens Mailings on Templates (`?tab=templates`, read once and removed).
+
+## As built in 3c, part B (where the build differs from this page)
+
+Part B is Year-end statements. Mailings now has its three tabs, and Settings has no "Moving soon" group: the old address `?tab=year-end` opens Mailings on Year-end statements (`?tab=statements`, read once and removed).
+
+- **The mark is a table of its own**, not a column on `mailings`: `mailing_statements`, one row per statement send (the year, the note, the tax ID and tax wording as they were). Each recipient's statement is frozen on its row when Send is pressed, so the email that goes out is the one that was counted, whatever is added or changed afterwards. Migration `20261222000000_statements`.
+- **Donor-advised fund gifts** (owner's decision, 2026-12-11): listed under their own heading, "Through a donor-advised fund", and left out of the total, because the fund, not the giver, holds the tax record. Someone who gave only that way still gets a statement, which says so. In the list their line reads "+ $300.00 through a donor-advised fund".
+- **A fourth state, "Can't be emailed"**: an address that bounced or complained is still held back, with no tick. Unsubscribed people read "Ready" with "Unsubscribed from group email".
+- **Two people at one address get one email** with a section each. The list says so when it happens: "2 people ticked. 1 email, because some share an address." The Sent row counts emails.
+- **The preview sits beside the sections** from 1280px and between "What it says" and "Check and send" below that, as a group email draft's does. "Show" picks whose statement; with nobody ticked it says "Tick someone to see their statement."
+- **The gift table** is Date · Fund · Amount, oldest first. The note sits above everyone's gifts, once per email; the tax ID, tax wording and the "No goods or services" line come once per email, after the gifts.
+- **The year that is still running is not offered**: the select is last year and the four before it.
+- **Over 12 people, a "Find someone" box** narrows the list by name; the list shows 50 at a time with "Show more".
+- **"Sent" also covers "may have been sent"**: a statement the mail service never confirmed counts as sent, so nobody gets two by accident; ticking that person asks "Send a second copy?" like any other.
+- **One send per year at a time**: while a send for a year is still going (or paused), another for that year cannot start; "Before you can send" says so. The paused send is listed at the top of the tab with Continue.
+- **No "Try those again"** on a statement send. Someone whose email failed reads "Ready" again on the tab and is sent from there.
+- **A statement's own page** (opened from the Sent list) shows the subject, who it went to, and the first person's statement as it was sent. It has no "Use again", and it is never listed under Group emails.
+- **Members** see the page, the preview and "Send me a test" (which shares group email's ten tests an hour), and one line: "Only owners and admins can send statements. You can look, and send yourself a test."
+- **Limits**: a statement send counts toward the same monthly allowance as group email, and the free trial's 50 per send applies.
+- **The timeline line** is a receipt at 0 points: "Year-end statement for 2026".
+- **Three tabs on a phone** wrap onto a second line rather than scroll sideways.
+- **Not built**: printing statements or a PDF, a statement for a fiscal year, choosing which gifts count.
 
 ## Where this departs from the ui-ux-pro-max recommendation
 

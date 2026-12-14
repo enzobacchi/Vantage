@@ -316,6 +316,18 @@ describe("stalled trials", () => {
     expect(stamps.get("stalled")).toEqual({})
   })
 
+  it("carries on with the next trial when one claim fails", async () => {
+    const { deps, alerts } = stalledWorld([trial("broken", 4), trial("fine", 5)])
+    const claim = deps.claim
+    deps.claim = async (id, column) => {
+      if (id === "broken") throw new Error("database busy")
+      return claim(id, column)
+    }
+    const summary = await runTrialEmails(deps)
+    expect(summary.errors).toEqual(["stalled broken: database busy"])
+    expect(alerts().map((m) => m.subject)).toEqual(["No donors yet: Org fine (5 days in)"])
+  })
+
   it("keeps the trial emails going when the stalled lookup fails", async () => {
     const { deps, sent } = stalledWorld([trial("stalled", 12)])
     deps.findStalled = async () => {

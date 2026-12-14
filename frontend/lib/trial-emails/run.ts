@@ -198,11 +198,12 @@ async function alertStalledTrials(deps: TrialEmailDeps, summary: RunSummary): Pr
   for (const trial of candidates) {
     try {
       if ((await deps.countDonors(trial.orgId)) > 0) continue
+      if (!(await deps.claim(trial.id, STALLED_STAMP))) continue
     } catch (e) {
+      // Nothing was sent and nothing stays stamped: tomorrow's run looks again.
       summary.errors.push(`stalled ${trial.id}: ${message(e)}`)
       continue
     }
-    if (!(await deps.claim(trial.id, STALLED_STAMP))) continue
 
     let outcome: Outcome
     try {

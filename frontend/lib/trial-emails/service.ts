@@ -23,6 +23,7 @@ import {
 } from "./run"
 
 type Admin = ReturnType<typeof createAdminClient>
+type OrgJoin = { name: string | null; created_at: string }
 
 export function noteEnv(): NoteEnv {
   return {
@@ -103,25 +104,20 @@ export function trialEmailDeps(apiKey: string, now = new Date()): TrialEmailDeps
       if (error) throw new Error(error.message)
     },
     findStalled: async (window): Promise<StalledCandidate[]> => {
-      const { data: subs, error } = await admin
+      // One query, joined to the organisation, so the list of trials never has to travel in the URL.
+      const { data, error } = await admin
         .from("subscriptions")
-        .select("id, org_id")
+        .select("id, org_id, organizations!inner(name, created_at)")
         .eq("status", "trialing")
         .eq("plan_id", "trial")
         .is("stalled_alert_sent_at", null)
         .gt("trial_ends_at", window.trialEndsAfter)
+        .lte("organizations.created_at", window.createdBefore)
       if (error) throw new Error(error.message)
-      if (!subs?.length) return []
-
-      const { data: orgs, error: orgError } = await admin
-        .from("organizations")
-        .select("id, name, created_at")
-        .in("id", subs.map((row) => row.org_id))
-        .lte("created_at", window.createdBefore)
-      if (orgError) throw new Error(orgError.message)
-      const byId = new Map((orgs ?? []).map((org) => [org.id, org]))
-      return subs.flatMap((row) => {
-        const org = byId.get(row.org_id)
+      return (data ?? []).flatMap((row) => {
+        // A many-to-one join comes back as one object; the generated types call it a list.
+        const joined = row.organizations as unknown as OrgJoin | OrgJoin[] | null
+        const org = Array.isArray(joined) ? joined[0] : joined
         return org ? [{ id: row.id, orgId: row.org_id, orgName: org.name, orgCreatedAt: org.created_at }] : []
       })
     },

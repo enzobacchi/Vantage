@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test"
 import { listRunnableReports, loadCandidates } from "@/lib/mailings/service"
 import { buildFilterCriteria, compile } from "@/lib/reports-v2/criteria"
 import { runCriteria } from "@/lib/reports-v2/service"
-import { DEFAULT_EXPORT_COLUMNS, type Clock, type Criteria } from "@/lib/reports-v2/types"
+import type { FieldTest } from "@/lib/reports-v2/fields"
+import { DEFAULT_EXPORT_COLUMNS, type Clock, type Condition, type Criteria } from "@/lib/reports-v2/types"
 
 import { admin, assertLocalStack } from "./v2-helpers"
 
@@ -23,6 +24,15 @@ import { admin, assertLocalStack } from "./v2-helpers"
  *
  * A second organisation, "Zz23 Other Organisation", holds one person and one
  * report for the scoping test.
+ *
+ * The field cases add the organisation's own fields, named "Zz25 ..." (slice 1b),
+ * inside the same organisation, and answers on the same four people:
+ *
+ *          Zz25 Notes   Zz25 Pledge   Zz25 Joined   Zz25 Church
+ *   Ana    "prayer"     "$1,250"      "3/1/2024"    "Grace"
+ *   Ben    -            "500"         "2023-06-15"  " hope "
+ *   Cara   {} (no answers at all)
+ *   Dev    "  "         -             -             "Calvary"
  */
 
 const PREFIX = "Zz23"
@@ -48,6 +58,7 @@ async function cleanup() {
   const orgs = (await must("organizations", admin.from("organizations").select("id").in("name", [ORG, OTHER_ORG]))) as Array<{ id: string }>
   for (const { id } of orgs) {
     await must("saved_reports", admin.from("saved_reports").delete().eq("organization_id", id))
+    await must("custom_field_definitions", admin.from("custom_field_definitions").delete().eq("org_id", id))
     await must("donations", admin.from("donations").delete().eq("org_id", id))
     await must("donors", admin.from("donors").delete().eq("org_id", id))
     await must("organization_members", admin.from("organization_members").delete().eq("organization_id", id))
@@ -285,5 +296,84 @@ test.describe("group email to a saved report reaches exactly the people the repo
     const reached = await loadCandidates(admin, orgId, { kind: "report", reportId: mine }, { today: TODAY, timeZone: "UTC", viewerId: sarahId, meterOn: false })
     expect(Array.isArray(reached) && reached.map((c) => c.donorId)).not.toContain(donor.id)
     expect(await mailingReaches(mine)).toEqual(["Ana", "Ben", "Cara"])
+  })
+})
+
+type FieldKey = "notes" | "pledge" | "joined" | "church"
+const FIELD_DEFS: Record<FieldKey, { key: string; label: string; type: string; options: string[] | null }> = {
+  notes: { key: "zz25_notes", label: "Zz25 Notes", type: "text", options: null },
+  pledge: { key: "zz25_pledge", label: "Zz25 Pledge", type: "number", options: null },
+  joined: { key: "zz25_joined", label: "Zz25 Joined", type: "date", options: null },
+  church: { key: "zz25_church", label: "Zz25 Church", type: "select", options: ["Grace", "Hope", "Calvary"] },
+}
+const ANSWERS: Record<string, Record<string, string>> = {
+  Ana: { zz25_notes: "prayer", zz25_pledge: "$1,250", zz25_joined: "3/1/2024", zz25_church: "Grace" },
+  Ben: { zz25_pledge: "500", zz25_joined: "2023-06-15", zz25_church: " hope " },
+  Cara: {},
+  Dev: { zz25_notes: "  ", zz25_church: "Calvary" },
+}
+const fields: Partial<Record<FieldKey, string>> = {}
+
+async function insertFieldDef(def: { key: string; label: string; type: string; options: string[] | null }, order: number): Promise<string> {
+  const row = (await must(
+    "custom_field_definitions",
+    admin
+      .from("custom_field_definitions")
+      .insert({ org_id: orgId, key: def.key, label: def.label, field_type: def.type, options: def.options, sort_order: order })
+      .select("id")
+      .single(),
+  )) as { id: string }
+  return row.id
+}
+
+function onField(key: FieldKey, t: FieldTest): Criteria {
+  const fieldId = fields[key]
+  if (!fieldId) throw new Error(`Field ${key} was not created`)
+  return { conditions: [{ kind: "field", fieldId, test: t } as Condition] }
+}
+
+test.describe("group email to a saved report with a field condition reaches exactly the people Reports shows", () => {
+  test.beforeAll(async () => {
+    assertLocalStack()
+    for (const [i, key] of (Object.keys(FIELD_DEFS) as FieldKey[]).entries()) fields[key] = await insertFieldDef(FIELD_DEFS[key], i)
+    for (const [name, answers] of Object.entries(ANSWERS)) {
+      await must("donors", admin.from("donors").update({ custom_fields: answers }).eq("id", people[name]).eq("org_id", orgId))
+    }
+  })
+
+  const cases: Array<{ title: string; field: FieldKey; test: FieldTest; expected: string[] }> = [
+    { title: "text contains", field: "notes", test: { type: "text", op: "contains", text: "PRAYER" }, expected: ["Ana"] },
+    { title: "text is empty", field: "notes", test: { type: "any", op: "empty" }, expected: ["Ben", "Cara", "Dev"] },
+    { title: "number at least", field: "pledge", test: { type: "number", op: "gte", value: 500 }, expected: ["Ana", "Ben"] },
+    { title: "number between", field: "pledge", test: { type: "number", op: "between", value: 100, value2: 600 }, expected: ["Ben"] },
+    { title: "date on or after", field: "joined", test: { type: "date", op: "on_or_after", date: "2024-01-01" }, expected: ["Ana"] },
+    { title: "date is filled in", field: "joined", test: { type: "any", op: "filled" }, expected: ["Ana", "Ben"] },
+    { title: "choice one of", field: "church", test: { type: "choice", op: "one_of", choices: ["Grace", "Hope"] }, expected: ["Ana", "Ben"] },
+    { title: "choice not one of (people with no answer included)", field: "church", test: { type: "choice", op: "not_one_of", choices: ["Grace"] }, expected: ["Ben", "Cara", "Dev"] },
+    { title: "choice is empty", field: "church", test: { type: "any", op: "empty" }, expected: ["Cara"] },
+  ]
+
+  for (const c of cases) {
+    test(`field rule: ${c.title}`, async () => {
+      const criteria = onField(c.field, c.test)
+      const id = await saveReport(`Field ${c.title}`, criteria, TODAY, ["email"])
+      expect(await reportShows(criteria)).toEqual(c.expected)
+      expect(await mailingReaches(id)).toEqual(c.expected)
+      expect((await listRunnableReports(admin, orgId, sarahId)).map((r) => r.id)).toContain(id)
+    })
+  }
+
+  test("a report whose field is deleted reaches no one", async () => {
+    const doomed = await insertFieldDef({ key: "zz25_doomed", label: "Zz25 Doomed", type: "text", options: null }, 9)
+    await must("donors", admin.from("donors").update({ custom_fields: { ...ANSWERS.Ana, zz25_doomed: "yes" } }).eq("id", people.Ana).eq("org_id", orgId))
+    const criteria: Criteria = { conditions: [{ kind: "field", fieldId: doomed, test: { type: "any", op: "filled" } } as Condition] }
+    const id = await saveReport("Field that will be deleted", criteria, TODAY, ["email"])
+    expect(await reportShows(criteria)).toEqual(["Ana"])
+    expect(await mailingReaches(id)).toEqual(["Ana"])
+
+    await must("custom_field_definitions", admin.from("custom_field_definitions").delete().eq("id", doomed).eq("org_id", orgId))
+    // Never run without its condition: no one, and never everyone.
+    expect(await reportShows(criteria)).toEqual([])
+    expect(await mailingReaches(id)).toEqual([])
   })
 })

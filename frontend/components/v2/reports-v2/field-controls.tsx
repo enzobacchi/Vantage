@@ -123,7 +123,8 @@ export function FieldControls({
         />
       )}
       {test.type === "number" && (
-        <>
+        // The box, "and" and the second box stay on one line (narrower boxes let the rule fit beside them).
+        <span className="inline-flex flex-nowrap items-center gap-2 [&_input]:w-24">
           <NumberField
             label={test.op === "between" ? `${def.label}, from` : inputName(def.label, test.op)}
             value={test.value}
@@ -141,10 +142,11 @@ export function FieldControls({
               />
             </>
           )}
-        </>
+        </span>
       )}
       {test.type === "date" && (
-        <>
+        // Both dates move together: never one left alone on a line from 768px.
+        <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-2 md:flex-nowrap [&_input]:w-40">
           <DateField
             label={test.op === "between" ? `${def.label}, from` : inputName(def.label, test.op)}
             value={test.date}
@@ -162,7 +164,7 @@ export function FieldControls({
               />
             </>
           )}
-        </>
+        </span>
       )}
       {test.type === "choice" && <ChoiceTicks def={def} test={test} onChange={set} errorId={wrong ? errorId : undefined} />}
     </>

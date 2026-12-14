@@ -106,11 +106,11 @@ export function Skel({ className }: { className: string }) {
   return <div className={`animate-pulse rounded-xl bg-surface-2 motion-reduce:animate-none ${className}`} />
 }
 
-export function BackLink() {
+export function BackLink({ href = "/dashboard/mailings", label = "All mailings" }: { href?: string; label?: string }) {
   return (
-    <Link prefetch={false} href="/dashboard/mailings" className={`${LINK_FOCUS} inline-flex min-h-11 items-center gap-2 font-semibold text-indigo-text`}>
+    <Link prefetch={false} href={href} className={`${LINK_FOCUS} inline-flex min-h-11 items-center gap-2 font-semibold text-indigo-text`}>
       <ArrowLeft aria-hidden="true" className="size-[18px]" strokeWidth={1.75} />
-      All mailings
+      {label}
     </Link>
   )
 }

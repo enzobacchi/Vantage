@@ -9,6 +9,7 @@ import { AddGiftSheet } from "@/components/v2/giving/add-gift-sheet"
 import { AllGifts } from "@/components/v2/giving/all-gifts"
 import { GivingSkeleton } from "@/components/v2/giving/giving-skeleton"
 import { GivingTabs, panelDomId, tabDomId } from "@/components/v2/giving/giving-tabs"
+import { takeTabFromAddress } from "@/components/v2/tab-bar"
 import { Trends } from "@/components/v2/giving/trends"
 import { FundsSheet } from "@/components/v2/giving/funds-sheet"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
@@ -58,17 +59,8 @@ function takeWordFromAddress(word: string): boolean {
   return true
 }
 
-/** A tab named in the address ("?tab=trends"), read once, and taken out of the address. */
-function takeTabFromAddress(): GivingTab | null {
-  const params = new URLSearchParams(window.location.search)
-  const value = params.get("tab")
-  if (value !== "trends" && value !== "gifts") return null
-  params.delete("tab")
-  const rest = params.toString()
-  // Straight to the history (not router.replace), as the donors list does; every other parameter stays.
-  window.history.replaceState(null, "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`)
-  return value
-}
+/** Which of Giving's tabs a word in the address means ("?tab=trends"). */
+const givingTabOf = (word: string | null): GivingTab | null => (word === "trends" || word === "gifts" ? word : null)
 
 /** The Experience v2 Giving screen: the header, the tabs and the two tab panels. */
 export function GivingV2() {
@@ -135,7 +127,7 @@ export function GivingV2() {
   // count) is read again after a minute away.
   React.useEffect(() => {
     if (!onScreen) return
-    const tab = takeTabFromAddress()
+    const tab = takeTabFromAddress(givingTabOf)
     if (tab !== null) {
       if (restored.current) void Promise.resolve().then(() => setState((s) => ({ ...s, tab })))
       else addressTab.current = tab

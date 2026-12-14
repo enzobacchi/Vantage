@@ -26,6 +26,7 @@ import {
 import { useAutosave, type SaveStatus } from "@/components/v2/mailings/use-autosave"
 import { isRunning, useSend } from "@/components/v2/mailings/use-send"
 import { parseContent, sendProblems, type BlockIssue } from "@/lib/mailings/blocks"
+import { STATEMENT_WORDS, STATEMENTS_HREF } from "@/lib/statements/words"
 import { capSentence, monthSentence } from "@/lib/mailings/caps"
 import type { Audience, MailingContent, MailingEditorData } from "@/lib/mailings/types"
 
@@ -86,6 +87,8 @@ export function MailingEditorV2({ id }: { id: string }) {
 
   switch (data.mailing.status) {
     case "draft":
+      // A statement send is never a draft: there is nothing to edit.
+      if (data.statement) return <NotFound message="We couldn't find this email." />
       return <DraftEditor key={data.mailing.id} data={data} onSent={reload} />
     case "sending":
       return <SendingView key={data.mailing.id} data={data} onSent={reload} />
@@ -376,10 +379,10 @@ function SendingView({ data, onSent }: { data: MailingEditorData; onSent: () => 
   return (
     <div className={PAGE_WRAP} data-testid="mailing-editor">
       <header className="flex flex-col items-start gap-2">
-        <BackLink />
-        <h1 className={`${PAGE_TITLE} break-words`}>{mailing.subject.trim() || "Group email"}</h1>
+        {data.statement ? <BackLink href={STATEMENTS_HREF} label={STATEMENT_WORDS.tab} /> : <BackLink />}
+        <h1 className={`${PAGE_TITLE} break-words`}>{data.statement?.title ?? (mailing.subject.trim() || "Group email")}</h1>
       </header>
-      <SendProgress send={send} canSend={data.canSend} onOpenSent={onSent} />
+      <SendProgress send={send} canSend={data.canSend} onOpenSent={onSent} noRetry={data.statement !== null} />
     </div>
   )
 }

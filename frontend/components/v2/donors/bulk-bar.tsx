@@ -15,6 +15,7 @@ import { buildDonorCsv, csvFileName } from "@/lib/donors-list/csv"
 import { lastGiftCell, townOf } from "@/lib/donors-list/format"
 import type { IndexRow, OwnerOption, TagOption } from "@/lib/donors-list/types"
 import { emailEnabled } from "@/lib/features"
+import { TEMPLATES_HREF } from "@/lib/templates/rules"
 import { cn } from "@/lib/utils"
 
 export interface BulkBarProps {
@@ -185,6 +186,7 @@ export function BulkBar({
           }}
           recipients={recipients}
           onSent={onChanged}
+          manageTemplatesHref={TEMPLATES_HREF}
         />
       )}
     </div>

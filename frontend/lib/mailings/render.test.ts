@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import { describe, expect, it } from "vitest"
 
 import { escapeHtml, renderEmail, type RenderInput } from "./render"
@@ -232,5 +234,25 @@ describe("renderEmail: hostile input", () => {
     const { html } = renderEmail(hostile())
     expect(html).toContain("Hi &lt;script&gt;alert(1)&lt;/script&gt;")
     expect(html).toContain("&quot;&gt;&lt;img src=x onerror=alert(1)&gt;")
+  })
+})
+
+/**
+ * Group email must not change by a single character when the code around it
+ * does (the header and footer shell is shared with year-end statements). If one
+ * of these fails, the email people receive has changed: only update the value
+ * when that is what was asked for.
+ */
+describe("renderEmail: pinned output", () => {
+  const sha = (s: string) => createHash("sha256").update(s).digest("hex")
+  const cases: [string, Partial<RenderInput>, string][] = [
+    ["branded, with a logo", {}, "5026b610faeb10991655b2ec415880de204170b15ee49b937ed8a13bc6189af7"],
+    ["plain", { look: "plain" }, "d41a28d8fcec4b602eaae57309deb6d00a0ab421613ca7d6713b63a44f5c9366"],
+    ["branded, no logo, no first name", { org: { name: "Sample & Sons", logoUrl: null, postalAddress: "" }, firstName: null }, "952bdbe6daa1ce2292196302632fe576459a04011ba0a3c901468988690636d5"],
+    ["no blocks, unusable unsubscribe address", { blocks: [], unsubscribeUrl: "javascript:alert(1)" }, "5c9649f15afe885c74e4ace4a9f8aa81de9f4cad5912d9c6f14f886f44962d36"],
+  ]
+  it.each(cases)("%s", (_name, patch, pinned) => {
+    const { html, text } = renderEmail(input(patch))
+    expect(sha(html + "\u0000" + text)).toBe(pinned)
   })
 })

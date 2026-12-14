@@ -11,6 +11,7 @@ import { viewHref } from "@/lib/app-shell"
 import { emailEnabled } from "@/lib/features"
 import type { ProfileDonor } from "@/lib/donor-profile/types"
 import { smsHref, telHref } from "@/lib/phone/contact-links"
+import { TEMPLATES_HREF } from "@/lib/templates/rules"
 import { cn } from "@/lib/utils"
 
 /** Under 768px Call, Text and Write share one row in equal widths, with Log a touchpoint full width below. */
@@ -125,6 +126,7 @@ export function ProfileHeader({
           onOpenChange={setComposeOpen}
           mode="single"
           recipient={{ donorId: donor.id, donorEmail: donor.email, donorName: donor.name }}
+          manageTemplatesHref={TEMPLATES_HREF}
         />
       )}
     </header>

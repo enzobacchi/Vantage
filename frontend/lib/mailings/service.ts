@@ -872,6 +872,8 @@ export interface ClaimedRow {
   /** This batch goes one by one, on this try and every later one. */
   singles: boolean
   unsubscribe_token: string
+  /** Year-end statements only: this person's statement as frozen when the send was queued. Null for a group email. */
+  statement: unknown
 }
 
 /**
@@ -900,6 +902,7 @@ export async function claimBatch(admin: Admin, mailingId: string, orgId: string,
       attempts: Number(r.attempts) || 0,
       singles: r.singles === true,
       unsubscribe_token: r.unsubscribe_token,
+      statement: (r as { statement?: unknown }).statement ?? null,
     }))
 }
 

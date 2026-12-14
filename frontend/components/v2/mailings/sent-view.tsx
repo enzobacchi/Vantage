@@ -8,11 +8,12 @@ import { toast } from "sonner"
 import { createMailingV2, getMailingRecipientsV2 } from "@/app/actions/mailings"
 import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
-import { EmailPreview } from "@/components/v2/mailings/email-preview"
+import { EmailPreview, PreviewFrame } from "@/components/v2/mailings/email-preview"
 import { BackLink, PAGE_TITLE, SECTION_TITLE, browserTimeZone, stoppedLine } from "@/components/v2/mailings/shared"
 import { leftOutSentence } from "@/lib/mailings/audience"
 import { recipientStatusWord, sentLine } from "@/lib/mailings/format"
 import type { MailingEditorData, RecipientRow } from "@/lib/mailings/types"
+import { STATEMENT_WORDS, STATEMENTS_HREF, sentPreviewNote } from "@/lib/statements/words"
 
 const PAGE = 200
 
@@ -21,7 +22,7 @@ type RowsState = { kind: "loading" } | { kind: "error" } | { kind: "ready"; rows
 /** A sent or stopped email: how it went, who it was for, the email as sent, and the people it went to. */
 export function SentView({ data }: { data: MailingEditorData }) {
   const router = useRouter()
-  const { mailing } = data
+  const { mailing, statement } = data
   const [rows, setRows] = React.useState<RowsState>({ kind: "loading" })
   const [shown, setShown] = React.useState(PAGE)
   const [creating, setCreating] = React.useState(false)
@@ -85,8 +86,8 @@ export function SentView({ data }: { data: MailingEditorData }) {
       className="mx-auto flex w-full max-w-[720px] flex-col gap-8 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10 xl:max-w-[1208px]"
     >
       <header className="flex flex-col items-start gap-2">
-        <BackLink />
-        <h1 className={`${PAGE_TITLE} break-words`}>{mailing.subject.trim() || "Group email"}</h1>
+        {statement ? <BackLink href={STATEMENTS_HREF} label={STATEMENT_WORDS.tab} /> : <BackLink />}
+        <h1 className={`${PAGE_TITLE} break-words`}>{statement?.title ?? (mailing.subject.trim() || "Group email")}</h1>
       </header>
 
       <div className="flex flex-col gap-10 xl:grid xl:grid-cols-[minmax(0,560px)_minmax(0,672px)] xl:grid-rows-[auto_1fr] xl:gap-x-10">
@@ -98,28 +99,51 @@ export function SentView({ data }: { data: MailingEditorData }) {
             {!stopped && <Check aria-hidden="true" className="size-[18px] shrink-0" strokeWidth={1.75} />}
             {line}
           </p>
-          <div className="flex flex-col gap-1">
-            <h2 className="m-0 text-sm leading-5 font-semibold text-ink-2">Who it was for</h2>
-            <p className="m-0">{mailing.audienceLabel || "People whose addresses were added by hand"}</p>
-            {left && <p className="m-0 text-ink-2 tabular-nums">{left}</p>}
-          </div>
-          <div>
-            <button type="button" className={BTN_SECONDARY} onClick={() => void startAgain()} disabled={creating}>
-              {creating ? "Starting…" : "Use again"}
-            </button>
-          </div>
+          {statement ? (
+            // A statement is built from each person's gifts: there is nothing to use again.
+            <div className="flex flex-col gap-1">
+              <h2 className="m-0 text-sm leading-5 font-semibold text-ink-2">{STATEMENT_WORDS.subjectLabel}</h2>
+              <p className="m-0 break-words">{mailing.subject}</p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-1">
+                <h2 className="m-0 text-sm leading-5 font-semibold text-ink-2">Who it was for</h2>
+                <p className="m-0">{mailing.audienceLabel || "People whose addresses were added by hand"}</p>
+                {left && <p className="m-0 text-ink-2 tabular-nums">{left}</p>}
+              </div>
+              <div>
+                <button type="button" className={BTN_SECONDARY} onClick={() => void startAgain()} disabled={creating}>
+                  {creating ? "Starting…" : "Use again"}
+                </button>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="xl:sticky xl:top-6 xl:col-start-2 xl:row-span-2 xl:row-start-1 xl:self-start">
-          <EmailPreview
-            subject={mailing.subject}
-            look={mailing.look}
-            blocks={mailing.blocks}
-            orgName={sentOrg.name}
-            logoUrl={sentOrg.logoUrl}
-            postalAddress={sentOrg.postalAddress}
-            frameClassName="h-[560px] xl:h-[calc(100dvh-15rem)] xl:min-h-[420px]"
-          />
+          {statement ? (
+            statement.previewHtml !== null ? (
+              <PreviewFrame
+                html={statement.previewHtml}
+                title={STATEMENT_WORDS.previewTitle}
+                note={sentPreviewNote(statement.previewName ?? "")}
+                frameClassName="h-[560px] xl:h-[calc(100dvh-15rem)] xl:min-h-[420px]"
+              />
+            ) : (
+              <p className="m-0 rounded-[20px] border border-border bg-surface p-6 text-ink-2">{STATEMENT_WORDS.previewFailed}</p>
+            )
+          ) : (
+            <EmailPreview
+              subject={mailing.subject}
+              look={mailing.look}
+              blocks={mailing.blocks}
+              orgName={sentOrg.name}
+              logoUrl={sentOrg.logoUrl}
+              postalAddress={sentOrg.postalAddress}
+              frameClassName="h-[560px] xl:h-[calc(100dvh-15rem)] xl:min-h-[420px]"
+            />
+          )}
         </div>
 
         <section aria-labelledby="people-heading" className="flex min-w-0 flex-col gap-3">

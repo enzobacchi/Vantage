@@ -6,6 +6,8 @@
 
 import { FIELDS_HREF } from "@/lib/donor-setup/rules"
 import { FUNDS_HREF } from "@/lib/giving/options"
+import { STATEMENTS_HREF } from "@/lib/statements/words"
+import { TEMPLATES_HREF } from "@/lib/templates/rules"
 
 export type SettingsRole = "owner" | "admin" | "member"
 
@@ -17,17 +19,9 @@ export type SettingsTab =
   | "billing"
   | "api-keys"
   | "audit-log"
-  | "email-templates"
-  | "year-end"
 
 export type SettingsRow = { tab: SettingsTab; label: string }
 export type SettingsGroup = { id: string; label: string; rows: readonly SettingsRow[] }
-
-/** Today's pages that are moving to the screen where that work happens (3c). */
-export const MOVING_TO: Partial<Record<SettingsTab, string>> = {
-  "email-templates": "Mailings",
-  "year-end": "Mailings",
-}
 
 const GROUPS: readonly SettingsGroup[] = [
   {
@@ -55,14 +49,6 @@ const GROUPS: readonly SettingsGroup[] = [
       { tab: "audit-log", label: "Activity log" },
     ],
   },
-  {
-    id: "moving",
-    label: "Moving soon",
-    rows: [
-      { tab: "email-templates", label: "Email templates" },
-      { tab: "year-end", label: "Year-end statements" },
-    ],
-  },
 ]
 
 /** A role as stored; anything unknown is the least a person may do. */
@@ -88,15 +74,12 @@ export function settingsGroups(role: SettingsRole): SettingsGroup[] {
 
 const ALL_TABS = new Set<string>(GROUPS.flatMap((group) => group.rows.map((row) => row.tab)))
 
-export function rowLabel(tab: SettingsTab): string {
-  for (const group of GROUPS) for (const row of group.rows) if (row.tab === tab) return row.label
-  return tab
-}
-
-/** Pages that have moved out of Settings (3b): the old address opens the sheet where the work is. */
+/** Pages that have moved out of Settings (3b, 3c): the old address opens the sheet or tab where the work is. */
 export const MOVED: Readonly<Record<string, string>> = {
   "donation-options": FUNDS_HREF,
   "custom-fields": FIELDS_HREF,
+  "email-templates": TEMPLATES_HREF,
+  "year-end": STATEMENTS_HREF,
 }
 
 /**

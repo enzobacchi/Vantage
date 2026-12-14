@@ -35,7 +35,7 @@ describe("roles and the side list", () => {
   })
 
   it("lists the groups in order, Connections never among them", () => {
-    expect(settingsGroups("owner").map((g) => g.label)).toEqual(["You", "Organisation", "Advanced", "Moving soon"])
+    expect(settingsGroups("owner").map((g) => g.label)).toEqual(["You", "Organisation", "Advanced"])
     expect(settingsGroups("owner").flatMap((g) => g.rows.map((r) => r.tab))).not.toContain("integrations")
   })
 })
@@ -50,11 +50,10 @@ describe("settingsView", () => {
   })
   it("opens the tab asked for, and Profile for one that is unknown or not allowed", () => {
     expect(settingsView("billing", "member")).toEqual({ kind: "page", tab: "billing", implicit: false })
-    expect(settingsView("year-end", "member")).toEqual({ kind: "page", tab: "year-end", implicit: false })
     expect(settingsView("api-keys", "member")).toEqual({ kind: "page", tab: "profile", implicit: false })
     expect(settingsView("nonsense", "owner")).toEqual({ kind: "page", tab: "profile", implicit: false })
   })
-  it("sends the pages that moved to Giving and Donors, for every role", () => {
+  it("sends the pages that moved to Giving, Donors and Mailings, for every role", () => {
     expect(settingsView("donation-options", "member")).toEqual({
       kind: "moved",
       href: "/dashboard?view=donations&funds=1",
@@ -63,6 +62,10 @@ describe("settingsView", () => {
     const tabs = settingsGroups("owner").flatMap((g) => g.rows.map((r) => r.tab as string))
     expect(tabs).not.toContain("donation-options")
     expect(tabs).not.toContain("custom-fields")
+    expect(settingsView("email-templates", "member")).toEqual({ kind: "moved", href: "/dashboard/mailings?tab=templates" })
+    expect(tabs).not.toContain("email-templates")
+    expect(settingsView("year-end", "member")).toEqual({ kind: "moved", href: "/dashboard/mailings?tab=statements" })
+    expect(tabs).not.toContain("year-end")
   })
 })
 

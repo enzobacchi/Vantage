@@ -29,18 +29,19 @@ import type { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 import type { Json } from "@/types/database"
 
-import { compile } from "./criteria"
+import { belongsToOrg, compile } from "./criteria"
 import { buildRows, defaultSort, sortRows, storedCell, totalOf } from "./results"
-import type {
-  Answer,
-  Clock,
-  Criteria,
-  ExportTable,
-  FolderOption,
-  StoredReport,
-  TagOption,
-  Teammate,
-  Visibility,
+import {
+  NO_OWNER,
+  type Answer,
+  type Clock,
+  type Criteria,
+  type ExportTable,
+  type FolderOption,
+  type StoredReport,
+  type TagOption,
+  type Teammate,
+  type Visibility,
 } from "./types"
 
 type Admin = ReturnType<typeof createAdminClient>
@@ -181,6 +182,20 @@ export async function loadFolders(admin: Admin, orgId: string): Promise<FolderOp
   return rows.map((r) => ({ id: r.id, name: r.name }))
 }
 
+/**
+ * Whether the conditions name only this organisation's tags and members.
+ * Reads only what they name: nothing when there is no tag and no owner.
+ */
+export async function namesOnlyOwnOrg(admin: Admin, orgId: string, criteria: Criteria): Promise<boolean> {
+  const needsTags = criteria.conditions.some((c) => c.kind === "tagged")
+  const needsMembers = criteria.conditions.some((c) => c.kind === "owner" && c.who !== NO_OWNER)
+  const [tags, members] = await Promise.all([
+    needsTags ? loadTags(admin, orgId) : Promise.resolve<TagOption[]>([]),
+    needsMembers ? loadMemberIds(admin, orgId) : Promise.resolve(new Set<string>()),
+  ])
+  return belongsToOrg(criteria, new Set(tags.map((t) => t.id)), members)
+}
+
 /** 1 to 12; 1 when not set. Reads the organisation's own row. */
 export async function loadFiscalStart(admin: Admin, orgId: string): Promise<number> {
   return loadFiscalStartMonth(admin, orgId)
@@ -190,12 +205,13 @@ export async function loadFiscalStart(admin: Admin, orgId: string): Promise<numb
 
 /**
  * Never `content` or the whole `filter_criteria`: older rows keep a
- * multi-megabyte table inside. Three paths of it only.
+ * multi-megabyte table inside. Named paths of it only.
  */
 const STORED_COLUMNS =
   "id, title, type, created_at, created_by_user_id, visibility, folder_id, " +
   "source:filter_criteria->>reportSource, filters:filter_criteria->filters, " +
-  "v2:filter_criteria->v2, selectedColumns:filter_criteria->selectedColumns"
+  "v2:filter_criteria->v2, selectedColumns:filter_criteria->selectedColumns, " +
+  "listColumns:filter_criteria->listColumns"
 
 type StoredDbRow = {
   id: string
@@ -209,6 +225,7 @@ type StoredDbRow = {
   filters: unknown
   v2: unknown
   selectedColumns: unknown
+  listColumns: unknown
 }
 
 /**
@@ -233,6 +250,7 @@ function toStored(r: StoredDbRow): StoredReport {
     filters: r.filters ?? null,
     v2: r.v2 ?? null,
     selectedColumns: r.selectedColumns ?? null,
+    listColumns: r.listColumns ?? null,
   }
 }
 

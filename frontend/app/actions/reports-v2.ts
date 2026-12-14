@@ -10,10 +10,19 @@ import { ChatPIIRedactor } from "@/lib/chat/pii-redactor"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import type { ResolvedFeatures } from "@/lib/org-features"
 import { checkRateLimit } from "@/lib/rate-limit"
+import { checkColumns } from "@/lib/catalogue/columns"
 import { VALID_COLUMN_IDS } from "@/lib/reports/run-filter-query"
 import { canManage, canSee, splitLists, toListItem } from "@/lib/reports-v2/access"
 import { askQuestion, cleanQuestion, isOrdinaryWord, modelAnswerSchema } from "@/lib/reports-v2/ask"
-import { buildFilterCriteria, classifyStored, compile, parseCriteria, resolvePeriod } from "@/lib/reports-v2/criteria"
+import {
+  belongsToOrg,
+  buildFilterCriteria,
+  classifyStored,
+  compile,
+  parseCriteria,
+  resolvePeriod,
+  storedListColumns,
+} from "@/lib/reports-v2/criteria"
 import { answerSentence } from "@/lib/reports-v2/results"
 import {
   contentCsv,
@@ -23,18 +32,17 @@ import {
   loadDonorWordSources,
   loadFiscalStart,
   loadFolders,
-  loadMemberIds,
   loadShares,
   loadStoredReport,
   loadTags,
   loadTeam,
+  namesOnlyOwnOrg,
   runCriteria,
   runWithTable,
   updateReport,
 } from "@/lib/reports-v2/service"
 import {
   DEFAULT_EXPORT_COLUMNS,
-  NO_OWNER,
   type Answer,
   type AskRefusal,
   type AskResult,
@@ -63,7 +71,8 @@ import { incrementUsage, isLimitExceeded } from "@/lib/subscription"
  * (validated, else UTC), conditions (validated by `parseCriteria`; every tag
  * must be this organisation's and every owner a member of it), a report id
  * (a UUID, always looked up together with the organisation), export columns
- * (known ids only) and a title. Every action refuses unless `experience_v2`
+ * (known ids only), a list's columns for Donors (`checkColumns`: catalogue ids,
+ * no repeats, eight at most) and a title. Every action refuses unless `experience_v2`
  * is on, never throws to the browser, and logs only fixed messages with the
  * error's message: never a question, a name or a condition value.
  *
@@ -119,31 +128,16 @@ function errorMessage(e: unknown): string {
 
 // ── Checking conditions ─────────────────────────────────────────────────────
 
-/** Every tag is this organisation's and every owner is NO_OWNER or one of its members. */
-function belongsToOrg(criteria: Criteria, tagIds: Set<string>, memberIds: Set<string>): boolean {
-  for (const c of criteria.conditions) {
-    if (c.kind === "tagged" && !c.tagIds.every((id) => tagIds.has(id))) return false
-    if (c.kind === "owner" && c.who !== NO_OWNER && !memberIds.has(c.who)) return false
-  }
-  return true
-}
-
-/** Whether the conditions name only this organisation's tags and members. Reads only what they name. */
-async function checkOwnership(ctx: Ctx, criteria: Criteria): Promise<boolean> {
-  const needsTags = criteria.conditions.some((c) => c.kind === "tagged")
-  const needsMembers = criteria.conditions.some((c) => c.kind === "owner" && c.who !== NO_OWNER)
-  const [tags, members] = await Promise.all([
-    needsTags ? loadTags(ctx.admin, ctx.orgId) : Promise.resolve<TagOption[]>([]),
-    needsMembers ? loadMemberIds(ctx.admin, ctx.orgId) : Promise.resolve(new Set<string>()),
-  ])
-  return belongsToOrg(criteria, new Set(tags.map((t) => t.id)), members)
-}
-
-/** Valid conditions, at least one, naming only this organisation's tags and members; else null. */
-async function checkedCriteria(ctx: Ctx, raw: unknown): Promise<Criteria | null> {
+/**
+ * Valid conditions naming only this organisation's tags and members; else null.
+ * At least one condition, unless `allowEveryone`: only a list (a write that
+ * carries `listColumns`) and an export may be everyone.
+ */
+async function checkedCriteria(ctx: Ctx, raw: unknown, opts?: { allowEveryone?: boolean }): Promise<Criteria | null> {
   const criteria = parseCriteria(raw)
-  if (!criteria || criteria.conditions.length === 0) return null
-  return (await checkOwnership(ctx, criteria)) ? criteria : null
+  if (!criteria) return null
+  if (criteria.conditions.length === 0 && !opts?.allowEveryone) return null
+  return (await namesOnlyOwnOrg(ctx.admin, ctx.orgId, criteria)) ? criteria : null
 }
 
 function effectiveColumns(stored: unknown): string[] {
@@ -438,7 +432,8 @@ export async function exportReportV2(input: {
     if (!ctx.ok) return ctx
     const columns = columnsSchema.safeParse(input?.columns)
     if (!columns.success) return { ok: false, reason: "invalid" }
-    const criteria = await checkedCriteria(ctx, input?.criteria)
+    // An everyone list opened in Reports has no conditions and still exports.
+    const criteria = await checkedCriteria(ctx, input?.criteria, { allowEveryone: true })
     if (!criteria) return { ok: false, reason: "invalid" }
     const clock = await clockFor(ctx, input?.timeZone)
     const table = await exportTable(ctx.admin, ctx.orgId, {
@@ -459,7 +454,7 @@ export async function exportReportV2(input: {
 /** What a saved v2 report stores: the conditions and a CSV copy for the phone app and the v1 screen. */
 async function buildStored(
   ctx: Ctx,
-  args: { criteria: Criteria; clock: Clock; visibility: Visibility; exportColumns: string[] }
+  args: { criteria: Criteria; clock: Clock; visibility: Visibility; exportColumns: string[]; listColumns?: string[] }
 ): Promise<{
   team: Teammate[]
   stored: { filterCriteria: Record<string, unknown>; content: string; rowCount: number; summary: string }
@@ -485,21 +480,37 @@ async function buildStored(
     summary,
     visibility: args.visibility,
     exportColumns: args.exportColumns,
+    listColumns: args.listColumns,
   })
   return { team, stored: { filterCriteria, content: contentCsv(run.table), rowCount, summary } }
+}
+
+/**
+ * A list's columns as the browser sent them: undefined when it sent none,
+ * "invalid" unless they pass the catalogue's strict check. Meter is accepted
+ * whether or not the organisation has meters on: it is a catalogue column,
+ * the reader leaves it out without loss while meters are off, and refusing
+ * it would make no data safer.
+ */
+function chosenListColumns(raw: unknown): string[] | undefined | "invalid" {
+  if (raw === undefined) return undefined
+  return checkColumns(raw) ?? "invalid"
 }
 
 export async function saveReportV2(input: {
   criteria: unknown
   title: string
   timeZone: string
+  listColumns?: unknown
 }): Promise<Result<ReportListItem, "invalid">> {
   try {
     const ctx = await v2Context()
     if (!ctx.ok) return ctx
     const title = titleSchema.safeParse(input?.title)
     if (!title.success) return { ok: false, reason: "invalid" }
-    const criteria = await checkedCriteria(ctx, input?.criteria)
+    const listColumns = chosenListColumns(input?.listColumns)
+    if (listColumns === "invalid") return { ok: false, reason: "invalid" }
+    const criteria = await checkedCriteria(ctx, input?.criteria, { allowEveryone: listColumns !== undefined })
     if (!criteria) return { ok: false, reason: "invalid" }
     const clock = await clockFor(ctx, input?.timeZone)
 
@@ -508,6 +519,7 @@ export async function saveReportV2(input: {
       clock,
       visibility: "private",
       exportColumns: [...DEFAULT_EXPORT_COLUMNS],
+      listColumns,
     })
     const stored = await insertReport(ctx.admin, ctx.orgId, {
       userId: ctx.userId,
@@ -526,12 +538,15 @@ export async function updateReportCriteriaV2(input: {
   criteria: unknown
   exportColumns?: string[]
   timeZone: string
+  listColumns?: unknown
 }): Promise<Result<ReportListItem, "invalid" | "not_found" | "forbidden">> {
   try {
     const ctx = await v2Context()
     if (!ctx.ok) return ctx
     const reportId = reportIdSchema.safeParse(input?.reportId)
     if (!reportId.success) return { ok: false, reason: "not_found" }
+    const chosenList = chosenListColumns(input?.listColumns)
+    if (chosenList === "invalid") return { ok: false, reason: "invalid" }
 
     let chosenColumns: string[] | null = null
     if (input?.exportColumns !== undefined) {
@@ -545,7 +560,10 @@ export async function updateReportCriteriaV2(input: {
     if (!canManage(found.stored, ctx.userId)) return { ok: false, reason: "forbidden" }
     if (classifyStored(found.stored).kind !== "live") return { ok: false, reason: "invalid" }
 
-    const criteria = await checkedCriteria(ctx, input?.criteria)
+    // `filter_criteria` is written whole, so a save that chooses no list columns (Reports'
+    // "Save changes", an export column choice) writes the stored ones back as they are.
+    const listColumns = chosenList ?? storedListColumns(found.stored.listColumns)
+    const criteria = await checkedCriteria(ctx, input?.criteria, { allowEveryone: listColumns !== undefined })
     if (!criteria) return { ok: false, reason: "invalid" }
     const clock = await clockFor(ctx, input?.timeZone)
 
@@ -554,6 +572,7 @@ export async function updateReportCriteriaV2(input: {
       clock,
       visibility: found.stored.visibility,
       exportColumns: chosenColumns ?? effectiveColumns(found.stored.selectedColumns),
+      listColumns,
     })
     const updated = await updateReport(ctx.admin, ctx.orgId, found.stored.id, found.stored.createdBy, built.stored)
     if (!updated) return { ok: false, reason: "not_found" }

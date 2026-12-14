@@ -4,6 +4,7 @@ import { filtersArraySchema } from "@/lib/reports/filter-schema"
 
 import {
   SUGGESTIONS,
+  storedListColumns,
   addableKinds,
   buildFilterCriteria,
   classifyStored,
@@ -731,6 +732,7 @@ describe("classifyStored", () => {
     filters: null,
     v2: null,
     selectedColumns: null,
+    listColumns: null,
   }
   const rows = [{ field: "zip", operator: "contains", value: "328" }]
   const v2 = { conditions: [{ kind: "zip", text: "328" }] }
@@ -791,6 +793,22 @@ describe("classifyStored", () => {
   it("a null type is not a list", () => {
     expect(classify({ type: null })).toEqual({ kind: "copy" })
   })
+
+  it("no conditions is live only when the report carries a list's columns (an everyone list)", () => {
+    const everyone = { conditions: [] }
+    expect(classify({ source: "v2", v2: everyone, listColumns: ["email"] })).toEqual({ kind: "live", criteria: everyone })
+    expect(classify({ source: "v2", v2: everyone, listColumns: [] })).toEqual({ kind: "live", criteria: everyone })
+    expect(classify({ source: "v2", v2: everyone, listColumns: null })).toEqual({ kind: "copy" })
+    expect(classify({ source: "v2", v2: everyone, listColumns: "email" })).toEqual({ kind: "copy" })
+  })
+
+  it("a list's columns do not make an unreadable report live", () => {
+    expect(classify({ source: "v2", v2: { conditions: [{ kind: "nope" }] }, listColumns: ["email"] })).toEqual({
+      kind: "copy",
+    })
+    expect(classify({ source: null, v2: null, listColumns: ["email"] })).toEqual({ kind: "copy" })
+    expect(classify({ type: "crm", v2: { conditions: [] }, listColumns: [] })).toEqual({ kind: "list" })
+  })
 })
 
 describe("buildFilterCriteria", () => {
@@ -844,8 +862,72 @@ describe("buildFilterCriteria", () => {
         filters: out.filters,
         v2: out.v2,
         selectedColumns: out.selectedColumns,
+        listColumns: out.listColumns,
       })
     ).toEqual({ kind: "live", criteria })
+  })
+
+  const base = () => {
+    const criteria: Criteria = { conditions: [{ kind: "zip", text: "328" }] }
+    return {
+      criteria,
+      compiled: compile(criteria, clock()),
+      rowCount: 3,
+      summary: "s",
+      visibility: "private" as const,
+      exportColumns: ["first_name"],
+    }
+  }
+
+  it("carries a list's columns only when given them", () => {
+    expect("listColumns" in buildFilterCriteria(base())).toBe(false)
+    expect("listColumns" in buildFilterCriteria({ ...base(), listColumns: undefined })).toBe(false)
+    expect(buildFilterCriteria({ ...base(), listColumns: ["email"] }).listColumns).toEqual(["email"])
+    expect(buildFilterCriteria({ ...base(), listColumns: [] }).listColumns).toEqual([])
+    // The export columns are a different key, untouched.
+    expect(buildFilterCriteria({ ...base(), listColumns: ["email"] }).selectedColumns).toEqual(["first_name"])
+  })
+
+  it("an everyone list is written with no engine rows and read back as live", () => {
+    const criteria: Criteria = { conditions: [] }
+    const out = buildFilterCriteria({ ...base(), criteria, compiled: compile(criteria, clock()), listColumns: ["email"] })
+    expect(out.filters).toEqual([])
+    expect(
+      classifyStored({
+        id: "x",
+        title: "t",
+        type: "CSV",
+        createdAt: "",
+        createdBy: null,
+        visibility: "private",
+        folderId: null,
+        source: out.reportSource as string,
+        filters: out.filters,
+        v2: out.v2,
+        selectedColumns: out.selectedColumns,
+        listColumns: out.listColumns,
+      })
+    ).toEqual({ kind: "live", criteria })
+  })
+})
+
+describe("storedListColumns", () => {
+  it("keeps the strings as stored, unknown ids included", () => {
+    expect(storedListColumns(["email", "future_part"])).toEqual(["email", "future_part"])
+    expect(storedListColumns([])).toEqual([])
+    expect(storedListColumns(["a", 1, "b", null, { id: "c" }])).toEqual(["a", "b"])
+  })
+
+  it("is undefined for anything that is not a list", () => {
+    expect(storedListColumns("x")).toBeUndefined()
+    expect(storedListColumns(null)).toBeUndefined()
+    expect(storedListColumns(undefined)).toBeUndefined()
+    expect(storedListColumns({ 0: "email" })).toBeUndefined()
+  })
+
+  it("keeps at most 8", () => {
+    const ten = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
+    expect(storedListColumns(ten)).toEqual(ten.slice(0, 8))
   })
 })
 

@@ -26,6 +26,7 @@ function stored(over: Partial<StoredReport> = {}): StoredReport {
     filters: [],
     v2: { conditions: [{ kind: "monthly_missed" }] },
     selectedColumns: [],
+    listColumns: null,
     ...over,
   }
 }

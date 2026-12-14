@@ -8,6 +8,7 @@
 
 import { z } from "zod"
 
+import { MAX_COLUMNS } from "@/lib/catalogue/parts"
 import { fiscalYearOf, fiscalYearRange } from "@/lib/fiscal-year"
 import { addDays, addMonths } from "@/lib/home/week"
 import { filtersArraySchema } from "@/lib/reports/filter-schema"
@@ -216,6 +217,23 @@ export function parseCriteria(raw: unknown): Criteria | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Every tag is one of `tagIds` and every owner is NO_OWNER or one of `memberIds`:
+ * the caller passes the organisation's own. Conditions that name anything else
+ * are refused by every action, and shown as "needs attention" on a stored list.
+ */
+export function belongsToOrg(
+  criteria: Criteria,
+  tagIds: ReadonlySet<string>,
+  memberIds: ReadonlySet<string>
+): boolean {
+  for (const c of criteria.conditions) {
+    if (c.kind === "tagged" && !c.tagIds.every((id) => tagIds.has(id))) return false
+    if (c.kind === "owner" && c.who !== NO_OWNER && !memberIds.has(c.who)) return false
+  }
+  return true
 }
 
 // ── Compiling ────────────────────────────────────────────────────────────
@@ -456,6 +474,8 @@ export function classifyStored(report: StoredReport): ReportKind {
 
   const stored = parseCriteria(report.v2)
   if (stored && stored.conditions.length > 0) return { kind: "live", criteria: stored }
+  // No conditions means everyone. Only a list (a report that carries columns for Donors) may say that.
+  if (stored && Array.isArray(report.listColumns)) return { kind: "live", criteria: stored }
 
   if (report.source === "generate" || report.source === "ai_chat") {
     const read = fromEngineFilters(report.filters)
@@ -464,7 +484,12 @@ export function classifyStored(report: StoredReport): ReportKind {
   return { kind: "copy" }
 }
 
-/** The `filter_criteria` object a saved v2 report stores. No stored table: it is run again each time. */
+/**
+ * The `filter_criteria` object a saved v2 report stores. No stored table: it is run again each time.
+ * This is the only writer, and it writes the object whole: a key it is not given is gone after the
+ * next save. `listColumns` (a list's columns on Donors) is written only when given, so a report
+ * that is not a list keeps exactly the keys it had.
+ */
 export function buildFilterCriteria(args: {
   criteria: Criteria
   compiled: Compiled
@@ -472,6 +497,7 @@ export function buildFilterCriteria(args: {
   summary: string
   visibility: Visibility
   exportColumns: string[]
+  listColumns?: string[]
 }): Record<string, unknown> {
   return {
     type: "CSV",
@@ -482,7 +508,19 @@ export function buildFilterCriteria(args: {
     selectedColumns: args.exportColumns,
     visibility: args.visibility,
     v2: args.criteria,
+    ...(args.listColumns === undefined ? {} : { listColumns: args.listColumns }),
   }
+}
+
+/**
+ * A stored `listColumns` to write back unchanged when a save does not choose columns: its
+ * strings, in order, at most eight. Ids this version does not know are kept (a newer version
+ * may have written them; the reader leaves them out and says so). Undefined when the report
+ * carries none, so the key is not invented for a report that is not a list.
+ */
+export function storedListColumns(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  return raw.filter((c): c is string => typeof c === "string").slice(0, MAX_COLUMNS)
 }
 
 // ── Suggestions ──────────────────────────────────────────────────────────

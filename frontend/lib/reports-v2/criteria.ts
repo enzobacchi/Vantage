@@ -523,6 +523,15 @@ export function storedListColumns(raw: unknown): string[] | undefined {
   return raw.filter((c): c is string => typeof c === "string").slice(0, MAX_COLUMNS)
 }
 
+/**
+ * The list columns a rewrite of `filter_criteria` stores: the ones just chosen, else the
+ * stored ones as they are. Reports' "Save changes" and its export column choice choose
+ * none, so a list stays a list through both.
+ */
+export function listColumnsToWrite(chosen: string[] | undefined, stored: unknown): string[] | undefined {
+  return chosen ?? storedListColumns(stored)
+}
+
 // ── Suggestions ──────────────────────────────────────────────────────────
 
 export const SUGGESTIONS: ReadonlyArray<{ id: string; label: string; criteria: Criteria }> = [

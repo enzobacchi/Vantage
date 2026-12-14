@@ -590,7 +590,7 @@ function RemoveFolderForm({
 // ── Export ───────────────────────────────────────────────────────────────
 
 export type ExportTarget =
-  | { kind: "live"; title: string; criteria: Criteria; columns: ExportColumns; today: IsoDate }
+  | { kind: "live"; title: string; criteria: Criteria; columns: ExportColumns; today: IsoDate; reportId?: string }
   | { kind: "table"; title: string; table: FixedCopy; today: IsoDate }
 
 const COLUMN_GROUPS: ReadonlyArray<{ name: string; ids: readonly string[] }> = [
@@ -677,6 +677,7 @@ function ExportForm({
           criteria: target.criteria,
           columns: ordered,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          reportId: target.reportId,
         })
         if (!res.ok) {
           setError("Couldn't export just now.")

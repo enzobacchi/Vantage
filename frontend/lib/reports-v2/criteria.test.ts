@@ -4,7 +4,6 @@ import { filtersArraySchema } from "@/lib/reports/filter-schema"
 
 import {
   SUGGESTIONS,
-  storedListColumns,
   addableKinds,
   buildFilterCriteria,
   classifyStored,
@@ -12,10 +11,12 @@ import {
   criteriaSchema,
   defaultCondition,
   fromEngineFilters,
+  listColumnsToWrite,
   parseCriteria,
   periodChoices,
   resolvePeriod,
   sameCriteria,
+  storedListColumns,
 } from "./criteria"
 import {
   MAX_CONDITIONS,
@@ -928,6 +929,49 @@ describe("storedListColumns", () => {
   it("keeps at most 8", () => {
     const ten = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
     expect(storedListColumns(ten)).toEqual(ten.slice(0, 8))
+  })
+})
+
+describe("listColumnsToWrite", () => {
+  // Reports rewrites `filter_criteria` whole on "Save changes" and on an export column
+  // choice, and neither sends list columns: what was stored must be written back.
+  const base = () => {
+    const criteria: Criteria = { conditions: [{ kind: "zip", text: "328" }] }
+    return {
+      criteria,
+      compiled: compile(criteria, clock()),
+      rowCount: 3,
+      summary: "s",
+      visibility: "private" as const,
+      exportColumns: ["first_name"],
+    }
+  }
+  const rewrite = (stored: unknown, chosen?: string[]) =>
+    buildFilterCriteria({ ...base(), listColumns: listColumnsToWrite(chosen, stored) })
+
+  it("writes the stored columns back when a save chooses none", () => {
+    const first = buildFilterCriteria({ ...base(), listColumns: ["email", "phone"] })
+    const second = rewrite(first.listColumns)
+    expect(second.listColumns).toEqual(["email", "phone"])
+    // And again: a list stays a list however often Reports saves it.
+    expect(rewrite(second.listColumns).listColumns).toEqual(["email", "phone"])
+  })
+
+  it("keeps an empty list and ids this version does not know", () => {
+    expect(rewrite([]).listColumns).toEqual([])
+    expect(rewrite(["email", "future_part"]).listColumns).toEqual(["email", "future_part"])
+  })
+
+  it("the columns just chosen win over the stored ones", () => {
+    expect(rewrite(["email"], ["phone", "city"]).listColumns).toEqual(["phone", "city"])
+    expect(rewrite(["email"], []).listColumns).toEqual([])
+    expect(rewrite(null, ["phone"]).listColumns).toEqual(["phone"])
+  })
+
+  it("a report that is not a list never gains the key", () => {
+    expect("listColumns" in rewrite(null)).toBe(false)
+    expect("listColumns" in rewrite(undefined)).toBe(false)
+    expect("listColumns" in rewrite("email")).toBe(false)
   })
 })
 

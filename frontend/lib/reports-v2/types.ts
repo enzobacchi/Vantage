@@ -357,10 +357,12 @@ export type ReportsV2Actions = {
   runReportV2(input: { criteria: unknown; timeZone: string }): Promise<Result<Answer, "invalid">>
   openReportV2(input: { reportId: string; timeZone: string }): Promise<Result<OpenedReport, "not_found">>
   askReportV2(input: { question: string; timeZone: string }): Promise<Result<AskResult, AskRefusal>>
+  /** `reportId`: the saved report being exported, if any. Only a saved list may have no conditions. */
   exportReportV2(input: {
     criteria: unknown
     columns: string[]
     timeZone: string
+    reportId?: string
   }): Promise<Result<ExportTable, "invalid">>
   /**
    * A new report, private to its maker. With `listColumns` it is a list for

@@ -492,6 +492,7 @@ export function ReportsV2() {
           criteria: shown.answer.criteria,
           columns: base?.columns ?? DEFAULT_EXPORT_COLUMNS,
           today: home.today,
+          reportId: shown.saved?.id,
         },
         save: shown.saved && shown.saved.canManage && base ? { id: shown.saved.id, criteria: base.criteria } : null,
       })
@@ -517,6 +518,7 @@ export function ReportsV2() {
               criteria: data.answer.criteria,
               columns: data.exportColumns,
               today: home.today,
+              reportId: item.id,
             },
             save: item.canManage ? { id: item.id, criteria: data.answer.criteria } : null,
           })

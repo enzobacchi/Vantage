@@ -19,6 +19,7 @@ import {
   buildFilterCriteria,
   classifyStored,
   compile,
+  listColumnsToWrite,
   parseCriteria,
   resolvePeriod,
   storedListColumns,
@@ -249,6 +250,15 @@ async function visibleReport(
   return { stored, sharedWith }
 }
 
+/** Whether `rawId` names a saved list (a report that carries list columns) the caller can see. */
+async function isVisibleList(ctx: Ctx, rawId: unknown): Promise<boolean> {
+  if (rawId === undefined) return false
+  const reportId = reportIdSchema.safeParse(rawId)
+  if (!reportId.success) return false
+  const found = await visibleReport(ctx, reportId.data)
+  return found !== null && storedListColumns(found.stored.listColumns) !== undefined
+}
+
 export async function openReportV2(input: {
   reportId: string
   timeZone: string
@@ -426,14 +436,18 @@ export async function exportReportV2(input: {
   criteria: unknown
   columns: string[]
   timeZone: string
+  reportId?: string
 }): Promise<Result<ExportTable, "invalid">> {
   try {
     const ctx = await v2Context()
     if (!ctx.ok) return ctx
     const columns = columnsSchema.safeParse(input?.columns)
     if (!columns.success) return { ok: false, reason: "invalid" }
-    // An everyone list opened in Reports has no conditions and still exports.
-    const criteria = await checkedCriteria(ctx, input?.criteria, { allowEveryone: true })
+    let criteria = await checkedCriteria(ctx, input?.criteria)
+    // No conditions is everyone: exported only for a saved list the caller can see.
+    if (!criteria && (await isVisibleList(ctx, input?.reportId))) {
+      criteria = await checkedCriteria(ctx, input?.criteria, { allowEveryone: true })
+    }
     if (!criteria) return { ok: false, reason: "invalid" }
     const clock = await clockFor(ctx, input?.timeZone)
     const table = await exportTable(ctx.admin, ctx.orgId, {
@@ -562,7 +576,7 @@ export async function updateReportCriteriaV2(input: {
 
     // `filter_criteria` is written whole, so a save that chooses no list columns (Reports'
     // "Save changes", an export column choice) writes the stored ones back as they are.
-    const listColumns = chosenList ?? storedListColumns(found.stored.listColumns)
+    const listColumns = listColumnsToWrite(chosenList, found.stored.listColumns)
     const criteria = await checkedCriteria(ctx, input?.criteria, { allowEveryone: listColumns !== undefined })
     if (!criteria) return { ok: false, reason: "invalid" }
     const clock = await clockFor(ctx, input?.timeZone)

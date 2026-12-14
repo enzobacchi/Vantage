@@ -276,7 +276,7 @@ export function useListManager(args: {
       const clock: Clock = { today: home.today, fiscalYearStartMonth: home.fiscalYearStartMonth }
       proposed = proposedName(
         people,
-        { viewerId: home.viewerId, team: home.team, tags: home.tags, clock },
+        { viewerId: home.viewerId, team: home.team, tags: home.tags, clock, fields: home.fields },
         (p: Period) => resolvePeriod(p, clock)
       )
     }

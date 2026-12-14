@@ -4,6 +4,7 @@
  * donors-list lists. Pure: no database.
  */
 
+import { fieldConditionOk, fieldPasses, type FieldDef } from "./fields"
 import { NO_OWNER, type Compiled } from "./types"
 
 /**
@@ -20,6 +21,13 @@ export type LateFacts = {
   ownerMatches(id: string): boolean
   /** Null when the monthly givers could not be loaded. */
   monthlyMissedIds: Set<string> | null
+  /** The organisation's own fields by id. Empty when there is no field condition. */
+  fieldDefs: ReadonlyMap<string, FieldDef>
+  /**
+   * Donor id to `custom_fields`. Null when not loaded (no field condition, or the read failed);
+   * a donor missing from the map has no answers.
+   */
+  fieldAnswers: Map<string, Record<string, unknown>> | null
 }
 
 const cents = (n: number): number => Math.round(n * 100)
@@ -29,10 +37,17 @@ export function ownerIs(owner: string, assignedTo: string | null): boolean {
   return owner === NO_OWNER ? assignedTo === null : assignedTo === owner
 }
 
-/** The tests that run after the engine's cut: window totals, owner, monthly givers. */
+/**
+ * The tests that run after the engine's cut: window totals, owner, monthly givers, the
+ * organisation's own fields. A field condition that can no longer be checked (field gone, of
+ * another kind, a named choice no longer offered) keeps no one: it is never ignored.
+ */
 export function passesLate(id: string, compiled: Compiled, facts: LateFacts): boolean {
   if (compiled.monthlyMissed && facts.monthlyMissedIds === null) {
     throw new Error("The monthly givers could not be loaded.")
+  }
+  if (compiled.fields.length > 0 && facts.fieldAnswers === null) {
+    throw new Error("The field answers could not be loaded.")
   }
   for (let i = 0; i < compiled.windows.length; i++) {
     const total = compiled.windows[i].total
@@ -43,6 +58,12 @@ export function passesLate(id: string, compiled: Compiled, facts: LateFacts): bo
   }
   if (compiled.owner !== null && !facts.ownerMatches(id)) return false
   if (compiled.monthlyMissed && !(facts.monthlyMissedIds as Set<string>).has(id)) return false
+  for (const c of compiled.fields) {
+    if (!fieldConditionOk(c, facts.fieldDefs)) return false
+    const def = facts.fieldDefs.get(c.fieldId) as FieldDef
+    const answers = (facts.fieldAnswers as Map<string, Record<string, unknown>>).get(id) ?? {}
+    if (!fieldPasses(c.test, def, answers)) return false
+  }
   return true
 }
 

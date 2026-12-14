@@ -9,14 +9,17 @@ import { fetchedExportParts } from "@/lib/catalogue/export"
 import { loadCustomFieldLabels, loadPageValues } from "@/lib/catalogue/loaders"
 import { partOf, type PartId } from "@/lib/catalogue/parts"
 import type { ListMeta } from "@/lib/donor-lists/view"
+import { canManageSetup } from "@/lib/donor-setup/rules"
 import { loadExportRows } from "@/lib/donors-list/service"
 import type { ExportRow } from "@/lib/donors-list/types"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import type { ResolvedFeatures } from "@/lib/org-features"
 import { canSee, splitLists, toListItem } from "@/lib/reports-v2/access"
 import { classifyStored, parseCriteria } from "@/lib/reports-v2/criteria"
+import type { FieldDef } from "@/lib/reports-v2/fields"
 import {
   listStoredReports,
+  loadFieldDefs,
   loadFiscalStart,
   loadShares,
   loadStoredReport,
@@ -41,17 +44,30 @@ import { createAdminClient } from "@/lib/supabase/admin"
 const LOG = "[donor-lists]"
 
 type Admin = ReturnType<typeof createAdminClient>
-type Ctx = { orgId: string; userId: string; admin: Admin; features: ResolvedFeatures }
+type Ctx = { orgId: string; userId: string; role: string; admin: Admin; features: ResolvedFeatures }
 type Refusal = "unauthorized" | "disabled"
 
-/** What the picker and the conditions window need besides the lists themselves. */
-export type ListsHome = Pick<ReportsHome, "viewerId" | "today" | "team" | "teamSize" | "tags" | "fiscalYearStartMonth">
+/**
+ * What the picker and the conditions window need besides the lists themselves. `canManageFields`
+ * is whether the session's role (owner or admin) may change the organisation's fields.
+ */
+export type ListsHome = Pick<
+  ReportsHome,
+  "viewerId" | "today" | "team" | "teamSize" | "tags" | "fiscalYearStartMonth" | "fields"
+> & { canManageFields: boolean }
 
 async function v2Context(): Promise<({ ok: true } & Ctx) | { ok: false; reason: Refusal }> {
   const org = await getSessionContext()
   if (!org) return { ok: false, reason: "unauthorized" }
   if (!org.features.experience_v2) return { ok: false, reason: "disabled" }
-  return { ok: true, orgId: org.orgId, userId: org.userId, admin: createAdminClient(), features: org.features }
+  return {
+    ok: true,
+    orgId: org.orgId,
+    userId: org.userId,
+    role: org.role,
+    admin: createAdminClient(),
+    features: org.features,
+  }
 }
 
 const timeZoneSchema = z.string().max(100).optional()
@@ -124,12 +140,13 @@ export async function getListsV2(input: {
     if (!ctx.ok) return ctx
     const { admin, orgId, userId } = ctx
 
-    const [team, tags, fiscalYearStartMonth, reports, shares] = await Promise.all([
+    const [team, tags, fiscalYearStartMonth, reports, shares, fields] = await Promise.all([
       loadTeam(admin, orgId, { onUnknownName: "placeholder" }),
       loadTags(admin, orgId),
       loadFiscalStart(admin, orgId),
       listStoredReports(admin, orgId),
       loadShares(admin, orgId),
+      loadFieldDefs(admin, orgId),
     ])
 
     // Only lists that can be re-run: fixed copies and v1's ready-made reports stay in Reports.
@@ -145,7 +162,16 @@ export async function getListsV2(input: {
       ok: true,
       mine: saved,
       shared,
-      home: { viewerId: userId, today: todayIn(input?.timeZone), team, teamSize: team.length, tags, fiscalYearStartMonth },
+      home: {
+        viewerId: userId,
+        today: todayIn(input?.timeZone),
+        team,
+        teamSize: team.length,
+        tags,
+        fiscalYearStartMonth,
+        fields,
+        canManageFields: canManageSetup(ctx.role),
+      },
     }
   } catch (e) {
     console.error(`${LOG} lists failed`, errorMessage(e))
@@ -158,15 +184,23 @@ export async function getListsV2(input: {
 /**
  * A saved list and the ids of the people on it. `not_found` for a list that is not this
  * organisation's, not visible to the viewer, or cannot be re-run. `needs_attention` when a
- * condition names a tag or a teammate that is gone: a condition is never dropped, so such a
- * list shows no one.
+ * condition names a tag, a teammate or a field that is gone (or a field's choice no longer
+ * offered): a condition is never dropped, so such a list shows no one. `fields` is the
+ * organisation's own fields, for the conditions' words.
  */
 export async function openListV2(input: {
   reportId: string
   timeZone?: string
 }): Promise<
-  | { ok: true; state: "ready"; list: ListMeta; donorIds: string[]; mayBeIncomplete: boolean }
-  | { ok: true; state: "needs_attention"; list: ListMeta }
+  | {
+      ok: true
+      state: "ready"
+      list: ListMeta
+      fields: FieldDef[]
+      donorIds: string[]
+      mayBeIncomplete: boolean
+    }
+  | { ok: true; state: "needs_attention"; list: ListMeta; fields: FieldDef[] }
   | { ok: false; reason: Refusal | "not_found" | "error" }
 > {
   try {
@@ -177,18 +211,28 @@ export async function openListV2(input: {
 
     const found = await visibleList(ctx, listId.data)
     if (!found) return { ok: false, reason: "not_found" }
-    const team = await loadTeam(ctx.admin, ctx.orgId, { onUnknownName: "placeholder" })
+    const [team, fields] = await Promise.all([
+      loadTeam(ctx.admin, ctx.orgId, { onUnknownName: "placeholder" }),
+      loadFieldDefs(ctx.admin, ctx.orgId),
+    ])
     const list = metaOf(ctx, found, team)
     if (!list) return { ok: false, reason: "not_found" }
 
     if (!(await namesOnlyOwnOrg(ctx.admin, ctx.orgId, list.criteria))) {
-      return { ok: true, state: "needs_attention", list }
+      return { ok: true, state: "needs_attention", list, fields }
     }
     const members = await runMembers(ctx.admin, ctx.orgId, {
       criteria: list.criteria,
       clock: await clockFor(ctx, input?.timeZone),
     })
-    return { ok: true, state: "ready", list, donorIds: members.donorIds, mayBeIncomplete: members.mayBeIncomplete }
+    return {
+      ok: true,
+      state: "ready",
+      list,
+      fields,
+      donorIds: members.donorIds,
+      mayBeIncomplete: members.mayBeIncomplete,
+    }
   } catch (e) {
     console.error(`${LOG} open failed`, errorMessage(e))
     return { ok: false, reason: "error" }

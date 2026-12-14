@@ -47,7 +47,10 @@ export type ConditionsDialogProps = {
 }
 
 /** What the window needs to know about the organisation: Reports' page data, or the lists' part of it. */
-export type ConditionsHome = Pick<ReportsHome, "viewerId" | "today" | "team" | "teamSize" | "tags" | "fiscalYearStartMonth">
+export type ConditionsHome = Pick<
+  ReportsHome,
+  "viewerId" | "today" | "team" | "teamSize" | "tags" | "fiscalYearStartMonth" | "fields"
+>
 
 // ── Shared look ──────────────────────────────────────────────────────────
 
@@ -101,6 +104,7 @@ const KIND_NAMES: Record<ConditionKind, string> = {
   lifecycle: "Lapsed, Lost, New or Active",
   owner: "Looked after by",
   monthly_missed: "Monthly givers who missed a gift",
+  field: "Your fields",
 }
 
 const PRESET_WORDS: Record<PeriodPreset, string> = {
@@ -595,8 +599,8 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
     [home.today, home.fiscalYearStartMonth]
   )
   const lookups = React.useMemo(
-    () => ({ viewerId: home.viewerId, team: home.team, tags: home.tags, clock }),
-    [home.viewerId, home.team, home.tags, clock]
+    () => ({ viewerId: home.viewerId, team: home.team, tags: home.tags, clock, fields: home.fields }),
+    [home.viewerId, home.team, home.tags, clock, home.fields]
   )
 
   const criteria: Criteria = { conditions: rows.map((r) => r.condition) }
@@ -614,7 +618,7 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
     })
   })
 
-  function add(kind: ConditionKind) {
+  function add(kind: Exclude<ConditionKind, "field">) {
     const id = nextId.current++
     pendingFocus.current = true
     setRows((prev) => [...prev, { id, condition: defaultCondition(kind, { viewerId: home.viewerId }) }])

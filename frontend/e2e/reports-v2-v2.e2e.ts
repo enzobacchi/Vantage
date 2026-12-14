@@ -225,7 +225,7 @@ const YEAR_END = SUGGESTIONS.find((s) => s.id === "year_end_not_yet")
 if (!YEAR_END) throw new Error("The year-end suggestion is missing")
 const YEAR_END_TITLE = proposedName(
   YEAR_END.criteria,
-  { viewerId: "", team: [], tags: [], clock: { today: TODAY, fiscalYearStartMonth: 1 } },
+  { viewerId: "", team: [], tags: [], clock: { today: TODAY, fiscalYearStartMonth: 1 }, fields: [] },
   (p) => resolvePeriod(p, { today: TODAY, fiscalYearStartMonth: 1 })
 )
 
@@ -591,7 +591,8 @@ async function savedReportCount(): Promise<number> {
 async function words(): Promise<{ lookups: Lookups; resolve: Resolve }> {
   const [team, tags] = await Promise.all([loadTeam(admin, orgId, { onUnknownName: "placeholder" }), loadTags(admin, orgId)])
   const clock = { today: TODAY, fiscalYearStartMonth: fiscalMonth }
-  return { lookups: { viewerId: ownerId, team, tags, clock }, resolve: (p) => resolvePeriod(p, clock) }
+  // The suite makes no field condition, so no field's name is needed.
+  return { lookups: { viewerId: ownerId, team, tags, clock, fields: [] }, resolve: (p) => resolvePeriod(p, clock) }
 }
 
 /** A list item with only what `visibilityLabel` reads filled in. */

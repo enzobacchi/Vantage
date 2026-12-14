@@ -54,7 +54,7 @@ export type Shown =
 export function reportWords(home: ReportsHome): { lookups: Lookups; resolve: Resolve } {
   const clock = { today: home.today, fiscalYearStartMonth: home.fiscalYearStartMonth }
   return {
-    lookups: { viewerId: home.viewerId, team: home.team, tags: home.tags, clock },
+    lookups: { viewerId: home.viewerId, team: home.team, tags: home.tags, clock, fields: home.fields },
     resolve: (period) => resolvePeriod(period, clock),
   }
 }

@@ -41,6 +41,9 @@ export function buildRows(args: {
   windowSums: Array<Map<string, number>>
   readyIds: Set<string>
   monthlyMissedIds: Set<string> | null
+  /** Needed only with field conditions; without them, any field condition keeps no one or throws. */
+  fieldDefs?: ReadonlyMap<string, FieldDef>
+  fieldAnswers?: Map<string, Record<string, unknown>> | null
 }): ReportRow[] {
   const { matchedIds, index, compiled, windowSums, readyIds, monthlyMissedIds } = args
   if (compiled.monthlyMissed && monthlyMissedIds === null) {
@@ -54,6 +57,8 @@ export function buildRows(args: {
     windowSums,
     ownerMatches: (id) => compiled.owner !== null && ownerIs(compiled.owner, owners.get(id) ?? null),
     monthlyMissedIds,
+    fieldDefs: args.fieldDefs ?? new Map(),
+    fieldAnswers: args.fieldAnswers ?? null,
   }
 
   for (const row of index) {

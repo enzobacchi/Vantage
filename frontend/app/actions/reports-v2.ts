@@ -24,6 +24,7 @@ import {
   resolvePeriod,
   storedListColumns,
 } from "@/lib/reports-v2/criteria"
+import type { FieldDef } from "@/lib/reports-v2/fields"
 import { answerSentence } from "@/lib/reports-v2/results"
 import {
   contentCsv,
@@ -31,6 +32,7 @@ import {
   insertReport,
   listStoredReports,
   loadDonorWordSources,
+  loadFieldDefs,
   loadFiscalStart,
   loadFolders,
   loadShares,
@@ -148,8 +150,14 @@ function effectiveColumns(stored: unknown): string[] {
   return cols.length > 0 ? cols : [...DEFAULT_EXPORT_COLUMNS]
 }
 
-function lookupsFor(viewerId: string, team: Teammate[], tags: TagOption[], clock: Clock): Lookups {
-  return { viewerId, team, tags, clock }
+function lookupsFor(
+  viewerId: string,
+  team: Teammate[],
+  tags: TagOption[],
+  clock: Clock,
+  fields: readonly FieldDef[]
+): Lookups {
+  return { viewerId, team, tags, clock, fields }
 }
 
 // ── The page ────────────────────────────────────────────────────────────────
@@ -161,18 +169,25 @@ export async function getReportsV2(input: { timeZone: string }): Promise<Result<
     const { admin, orgId, userId } = ctx
     const today = todayIn(input?.timeZone)
 
-    const [team, tags, fiscal, folders, lists] = await Promise.allSettled([
+    const [team, tags, fiscal, folders, lists, fields] = await Promise.allSettled([
       loadTeam(admin, orgId, { onUnknownName: "placeholder" }),
       loadTags(admin, orgId),
       loadFiscalStart(admin, orgId),
       loadFolders(admin, orgId),
       Promise.all([listStoredReports(admin, orgId), loadShares(admin, orgId)]),
+      loadFieldDefs(admin, orgId),
     ])
-    if (team.status === "rejected" || tags.status === "rejected" || fiscal.status === "rejected") {
+    if (
+      team.status === "rejected" ||
+      tags.status === "rejected" ||
+      fiscal.status === "rejected" ||
+      fields.status === "rejected"
+    ) {
       for (const [name, r] of [
         ["team", team],
         ["tags", tags],
         ["fiscal year", fiscal],
+        ["fields", fields],
       ] as const) {
         if (r.status === "rejected") console.error(`${LOG} home ${name} failed`, errorMessage(r.reason))
       }
@@ -206,6 +221,7 @@ export async function getReportsV2(input: { timeZone: string }): Promise<Result<
         tags: tags.value,
         fiscalYearStartMonth: fiscal.value,
         features: { touchpointMeter: ctx.features.touchpoint_meter },
+        fields: fields.value,
       },
     }
   } catch (e) {
@@ -473,10 +489,13 @@ async function buildStored(
   team: Teammate[]
   stored: { filterCriteria: Record<string, unknown>; content: string; rowCount: number; summary: string }
 }> {
-  const [team, tags, run] = await Promise.all([
+  const hasFields = args.criteria.conditions.some((c) => c.kind === "field")
+  const [team, tags, fields, run] = await Promise.all([
     // A write: the summary names the owner and is stored, so a name that can't be loaded fails the save.
     loadTeam(ctx.admin, ctx.orgId, { onUnknownName: "throw" }),
     loadTags(ctx.admin, ctx.orgId),
+    // The summary names a field condition's field; read only when there is one.
+    hasFields ? loadFieldDefs(ctx.admin, ctx.orgId) : Promise.resolve<FieldDef[]>([]),
     runWithTable(ctx.admin, ctx.orgId, {
       criteria: args.criteria,
       clock: args.clock,
@@ -484,7 +503,7 @@ async function buildStored(
       touchpointMeter: ctx.features.touchpoint_meter,
     }),
   ])
-  const lookups = lookupsFor(ctx.userId, team, tags, args.clock)
+  const lookups = lookupsFor(ctx.userId, team, tags, args.clock, fields)
   const summary = answerSentence(run.answer, lookups, (p) => resolvePeriod(p, args.clock)).sentence
   const rowCount = run.answer.rows.length
   const filterCriteria = buildFilterCriteria({

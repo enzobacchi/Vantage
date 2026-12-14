@@ -3,8 +3,8 @@
  * bands whose three starting amounts each user can set (saved in their browser). Pure: reading and writing
  * storage is the caller's job.
  *
- * Colours are literals because Mapbox paint cannot take var(). Each band has a colour of its own (stone,
- * teal, indigo, plum), and they also step one way in lightness: lighter to deeper on the light map, dimmer to
+ * Colours are literals because Mapbox paint cannot take var(). The bands are a cool family (gray, sky,
+ * blue, violet) chosen to stay apart, and they also step one way in lightness: lighter to deeper on the light map, dimmer to
  * brighter on the dark one. So the bands read apart with any kind of colour vision. Marigold and orange are
  * left for Ready, and red is left out because it reads as a warning. Size grows with the band too.
  */
@@ -93,6 +93,6 @@ export interface BandColours {
 }
 
 export const BAND_COLOURS: Record<"light" | "dark", BandColours> = {
-  light: { fill: ["#8A857A", "#0A87A8", "#4F46B8", "#86185A"], stroke: "#FFFFFF" },
-  dark: { fill: ["#857F73", "#14A3BA", "#A5A3F7", "#FFD0E8"], stroke: "#14132E" },
+  light: { fill: ["#858C99", "#128FC2", "#3457D5", "#3B1A80"], stroke: "#FFFFFF" },
+  dark: { fill: ["#6F7786", "#1496B8", "#93A2FF", "#F0E4FF"], stroke: "#14132E" },
 }

@@ -25,7 +25,8 @@ Would be a failure even if it works: orange or red dots (orange sits beside the 
 
 Approaches considered:
 
-- **A colour of its own per band, in Vantage's palette (chosen).** Stone, teal, indigo, plum. Clearly different, still Vantage, nothing clashes with "Ready".
+- **A cool family with wide steps (chosen).** Gray, sky, blue, violet. Clearly different, the calmest of the sets shown and the closest to Vantage, nothing clashes with "Ready". Enzo picked it on 2026-12-14 after seeing a first set (stone, teal, indigo, plum) on the map and not liking it.
+- Green to purple, a standard map scale. Its lightest green is faint on the light map and it has no gray for small givers.
 - The old colours back exactly (gray, blue, orange, red). Familiar to Dan, but clashes as above.
 - Keep indigo and add a "Bolder colours" switch in the legend. A setting to find, and two palettes to keep right in two themes.
 
@@ -33,12 +34,12 @@ As built: `BAND_COLOURS` in `frontend/lib/donor-map/bands.ts`.
 
 | Band | Light map | Dark map |
 |---|---|---|
-| Under $500 | `#8A857A` | `#857F73` |
-| $500 to $4,999 | `#0A87A8` | `#14A3BA` |
-| $5,000 to $19,999 | `#4F46B8` | `#A5A3F7` |
-| $20,000 and up | `#86185A` | `#FFD0E8` |
+| Under $500 | `#858C99` | `#6F7786` |
+| $500 to $4,999 | `#128FC2` | `#1496B8` |
+| $5,000 to $19,999 | `#3457D5` | `#93A2FF` |
+| $20,000 and up | `#3B1A80` | `#F0E4FF` |
 
-The values were picked by measurement, not by eye. Each step also moves one way in lightness (deeper on light, brighter on dark). With simulated protanopia, deuteranopia and tritanopia the closest two bands are still about 20 or more apart (CIE76 colour difference); the indigo ramp's closest pair was about 12 even with full colour vision. The gray is a warm stone rather than a cool gray because a cool gray and teal collapse together for red-blind eyes. Every dot is at least 3:1 against the base map (measured against my reading of the Mapbox light and dark land colours, not sampled from a live tile). Unit tests hold the lightness order and that each band has its own hue.
+The values were picked by measurement, not by eye. Each step also moves one way in lightness (deeper on light, brighter on dark). With simulated protanopia, deuteranopia and tritanopia the closest two bands are still about 20 apart on the light map and about 17 on the dark one (CIE76 colour difference), and about 28 with full colour vision; the indigo ramp's closest pair was about 12 even with full colour vision. The first set measured a little wider (about 25 and 20). Every dot is at least 3:1 against the base map (measured against my reading of the Mapbox light and dark land colours, not sampled from a live tile). Unit tests hold the lightness order and that every pair of bands is more than 25 apart with full colour vision.
 
 Unchanged: dot sizes, outline, band amounts, the legend (still folded until pressed), the marigold "Ready" ring, indigo for the selected person and trip stops.
 

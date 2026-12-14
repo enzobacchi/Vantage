@@ -9,13 +9,19 @@ export function runQuery(
   rows: readonly IndexRow[],
   state: ListState,
   ctx: StandContext,
-  tagMembers: ReadonlySet<string> | null
+  tagMembers: ReadonlySet<string> | null,
+  listMembers?: ReadonlySet<string> | null
 ): QueryResult {
   const toks = tokens(state.q)
   const kept = rows.filter((row) => {
-    if (!chipMatches(state.chip, row, ctx)) return false
+    if (state.list !== null) {
+      // A chosen list replaces the suggestion and the tag; words and owner still narrow it.
+      if (!(listMembers != null && listMembers.has(row.id))) return false
+    } else {
+      if (!chipMatches(state.chip, row, ctx)) return false
+      if (state.tagId !== null && !(tagMembers !== null && tagMembers.has(row.id))) return false
+    }
     if (!matchesText(row, toks)) return false
-    if (state.tagId !== null && !(tagMembers !== null && tagMembers.has(row.id))) return false
     if (state.owner !== null) {
       if (state.owner === NO_OWNER ? row.assignedTo !== null : row.assignedTo !== state.owner) return false
     }

@@ -76,3 +76,23 @@ describe("runQuery", () => {
     expect([r.total, r.from, r.to, r.page, r.rows]).toEqual([0, 0, 0, 0, []])
   })
 })
+
+describe("runQuery with a list", () => {
+  const L = { id: "3f2b8c1e-5a4d-4e6f-8b7a-1c2d3e4f5a6b", criteria: null, columns: null }
+  const members = new Set(["a", "b"])
+
+  it("keeps only members and ignores the suggestion and the tag", () => {
+    expect(runQuery(rows, state({ list: L, chip: "slipping", tagId: "t1" }), ctx, null, members).total).toBe(2)
+  })
+  it("shows no one while members are not loaded", () => {
+    expect(runQuery(rows, state({ list: L }), ctx, null, null).total).toBe(0)
+    expect(runQuery(rows, state({ list: L }), ctx, null).total).toBe(0)
+  })
+  it("still applies typed words and owner", () => {
+    expect(ids(runQuery(rows, state({ list: L, q: "park" }), ctx, null, members).matching)).toEqual(["a"])
+    expect(ids(runQuery(rows, state({ list: L, owner: NO_OWNER }), ctx, null, members).matching)).toEqual(["b"])
+  })
+  it("ignores the list members when no list is chosen", () => {
+    expect(runQuery(rows, state(), ctx, null, new Set(["a"])).total).toBe(4)
+  })
+})

@@ -1,6 +1,10 @@
 /** What the donors list remembers for the browser tab. Pure: reading and writing storage is the caller's job. */
 
-import type { ChipKey, ListState, SortKey } from "./types"
+import { checkColumns } from "@/lib/catalogue/columns"
+import { parseCriteria } from "@/lib/reports-v2/criteria"
+
+import { isDonorId } from "./format"
+import type { ChipKey, ListChoice, ListState, SortKey } from "./types"
 
 export const LIST_STATE_KEY = "vantage:v2:donors-list"
 
@@ -11,6 +15,7 @@ export const DEFAULT_LIST_STATE: ListState = {
   owner: null,
   sort: "last_gift_desc",
   page: 0,
+  list: null,
 }
 
 const CHIPS: readonly ChipKey[] = ["everyone", "lapsed_this_year", "first_this_month", "ready_or_close", "slipping"]
@@ -20,6 +25,29 @@ const MAX_ID = 64
 
 function shortId(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 && value.length <= MAX_ID ? value : null
+}
+
+/** The remembered list, or null for anything that is not a whole, valid choice. */
+function readList(value: unknown): ListChoice | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null
+  const o = value as Record<string, unknown>
+  let id: string | null = null
+  if (o.id !== undefined && o.id !== null) {
+    if (typeof o.id !== "string" || !isDonorId(o.id)) return null
+    id = o.id
+  }
+  let criteria: ListChoice["criteria"] = null
+  if (o.criteria !== undefined && o.criteria !== null) {
+    criteria = parseCriteria(o.criteria)
+    if (criteria === null) return null
+  }
+  let columns: ListChoice["columns"] = null
+  if (o.columns !== undefined && o.columns !== null) {
+    columns = checkColumns(o.columns)
+    if (columns === null) return null
+  }
+  if (id === null && (criteria === null || columns === null)) return null
+  return { id, criteria, columns }
 }
 
 export function parseListState(raw: string | null, allowedChips: readonly ChipKey[]): ListState {
@@ -43,6 +71,7 @@ export function parseListState(raw: string | null, allowedChips: readonly ChipKe
     owner: shortId(o.owner),
     sort,
     page,
+    list: readList(o.list),
   }
 }
 

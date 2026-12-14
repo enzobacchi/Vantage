@@ -146,3 +146,17 @@ describe("mailtoHref", () => {
     }
   })
 })
+
+describe("showingLine when incomplete", () => {
+  it("drops the totals", () => {
+    expect(showingLine({ from: 1, to: 50, total: 180, orgTotal: 3012, incomplete: true })).toBe("Showing 1–50")
+  })
+  it("is still empty with nothing", () => {
+    expect(showingLine({ from: 0, to: 0, total: 0, orgTotal: 3012, incomplete: true })).toBe("")
+  })
+  it("is unchanged when not incomplete", () => {
+    expect(showingLine({ from: 1, to: 50, total: 180, orgTotal: 3012, incomplete: false })).toBe(
+      "Showing 1–50 of 180 (3,012 in all)"
+    )
+  })
+})

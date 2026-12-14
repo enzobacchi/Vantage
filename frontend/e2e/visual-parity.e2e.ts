@@ -358,10 +358,13 @@ for (const scheme of ["light", "dark"] as const) {
           await expect(page.locator('[data-testid="row-given"] .animate-pulse')).toHaveCount(0)
           await page.evaluate(() => document.fonts.ready)
           // The v2 frame scrolls its own content area: let the page grow so the picture holds every row.
+          // The Lists button is the one thing lists add with no list chosen (pages/donor-lists.md):
+          // it is taken out of the picture, so a difference means something else moved.
           await page.addStyleTag({
             content:
               '[data-ui="v2"] [data-slot="sidebar-inset"]{height:auto!important}' +
-              '[data-slot="page-scroll"]{overflow:visible!important}',
+              '[data-slot="page-scroll"]{overflow:visible!important}' +
+              '[data-testid="lists-button"]{display:none!important}',
           })
           const name = `${scheme}-v2-donors-${width}-${meter ? "meter" : "no-meter"}`
           await shot(page, `${name}.png`, { fullPage: true })

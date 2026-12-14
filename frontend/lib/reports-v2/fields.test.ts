@@ -280,7 +280,8 @@ describe("clauses", () => {
   it("a gone def reads as the removed-field words", () => {
     expect(FIELD_WORDS.gone).toBe("a field that was removed")
     expect(fieldLabel(oneOf, undefined)).toBe("a field that was removed is Grace or Hope")
-    expect(fieldClause(oneOf, undefined, 2)).toBe("whose a field that was removed is Grace or Hope")
+    expect(FIELD_WORDS.goneInClause).toBe("removed field")
+    expect(fieldClause(oneOf, undefined, 2)).toBe("whose removed field is Grace or Hope")
   })
 })
 

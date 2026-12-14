@@ -27,6 +27,7 @@ export const FIELD_WORDS: {
   group: "Your fields"
   problems: Record<Problem, string>
   gone: string
+  goneInClause: string
   notOffered: (choice: string) => string
   notFilled: "Not filled in"
 } = {
@@ -40,6 +41,8 @@ export const FIELD_WORDS: {
     date_order: "The second date can't be earlier.",
   },
   gone: "a field that was removed",
+  /** The same, inside Reports' sentence: "whose removed field is Grace". */
+  goneInClause: "removed field",
   notOffered: (choice) => `${choice} (no longer offered)`,
   notFilled: "Not filled in",
 }
@@ -239,7 +242,7 @@ const nameOf = (def: FieldDef | undefined): string => def?.label ?? FIELD_WORDS.
 
 /** A clause in Reports' sentence: "whose Church is Grace or Hope", "who has Board member filled in". */
 export function fieldClause(c: FieldCondition, def: FieldDef | undefined, count: number): string {
-  const name = nameOf(def)
+  const name = def?.label ?? FIELD_WORDS.goneInClause
   if (c.test.type === "any") {
     const who = count === 1 ? "who has" : "who have"
     return c.test.op === "filled" ? `${who} ${name} filled in` : `${who} no ${name} filled in`

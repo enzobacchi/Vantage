@@ -243,7 +243,7 @@ export async function openListV2(input: {
 /**
  * The people a list would hold, for conditions that are not saved (a new list, or a saved one
  * being changed). The conditions are checked like a stored list's: `invalid` when they are not
- * conditions at all, `needs_attention` when one names a tag or a teammate that is not this
+ * conditions at all, `needs_attention` when one names a tag, a teammate or a field that is not this
  * organisation's. No condition at all is everyone.
  */
 export async function previewListV2(input: {

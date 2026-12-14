@@ -38,7 +38,8 @@ function withBlanks(read: PageValues, parts: readonly ColumnId[], ids: readonly 
  * gift, Tags, Email, Phone, and the organisation's own fields), read for the rows shown, fifty at a time. Nothing is asked for when
  * `parts` is empty. `version` changes with every reload of the people: figures are then read
  * again, and the older ones stay on screen until they are replaced. A read that fails leaves the
- * bars and is not tried again until the next reload.
+ * bars and is not tried again until the next reload or until the columns asked for change (a
+ * failure counts only for the columns it was asked with).
  */
 export function useColumnValues(args: {
   rowIds: readonly string[] | null
@@ -53,6 +54,11 @@ export function useColumnValues(args: {
   const fresh = React.useRef(new Set<string>())
   const inflight = React.useRef(new Set<string>())
   const failed = React.useRef(new Set<string>())
+  /** The columns by content, so an equal array on a re-render is no change. */
+  const partsKey = parts.join("\n")
+  const seenParts = React.useRef(partsKey)
+  /** Bumped when a read asked with older columns fails, so its keys are asked again with today's. */
+  const [retry, setRetry] = React.useState(0)
 
   React.useEffect(() => {
     if (seenVersion.current !== version) {
@@ -60,6 +66,10 @@ export function useColumnValues(args: {
       epoch.current++
       fresh.current.clear()
       inflight.current.clear()
+      failed.current.clear()
+    }
+    if (seenParts.current !== partsKey) {
+      seenParts.current = partsKey
       failed.current.clear()
     }
     if (!rowIds || rowIds.length === 0 || parts.length === 0) return
@@ -74,6 +84,7 @@ export function useColumnValues(args: {
     const asked = askParts.flatMap((part) => askIds.map((id) => key(part, id)))
     for (const k of asked) inflight.current.add(k)
     const at = epoch.current
+    const askedWith = partsKey
 
     void (async () => {
       let got: PageValues | null = null
@@ -90,6 +101,12 @@ export function useColumnValues(args: {
       if (at !== epoch.current) return
       for (const k of asked) inflight.current.delete(k)
       if (got === null) {
+        // Asked with columns that have changed since (a field column whose field was deleted):
+        // not a failure of today's columns, so ask again with them.
+        if (askedWith !== seenParts.current) {
+          setRetry((n) => n + 1)
+          return
+        }
         for (const k of asked) failed.current.add(k)
         return
       }
@@ -97,7 +114,7 @@ export function useColumnValues(args: {
       for (const k of asked) fresh.current.add(k)
       setValues((prev) => mergeValues(prev, read))
     })()
-  }, [rowIds, parts, version])
+  }, [rowIds, parts, partsKey, version, retry])
 
   return values
 }

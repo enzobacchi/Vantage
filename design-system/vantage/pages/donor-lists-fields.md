@@ -112,8 +112,10 @@ no conditions (everyone) is still never a group.
 1a's states (`donor-lists.md` → States) apply unchanged, with two widened:
 
 - **Needs attention** also covers a field, as in the table above.
-- **May be incomplete**: a field condition is checked after Vantage has read its first 5,000 people,
-  like "Looked after by", so above 5,000 people in the organisation the list shows the line and no
+- **May be incomplete**: a field condition is checked after the report engine's read, like "Looked
+  after by". A list whose only conditions are field conditions gives the engine nothing to filter,
+  so every person is read and the count is stated. When a field condition sits beside a condition
+  the engine reads, in an organisation of more than 5,000 people, the list shows the line and no
   count.
 
 ## Rules
@@ -182,5 +184,5 @@ Words and choices added while building, beyond the plan's own list:
   the line under the rule.
 - A number box does not take a negative number (the window's existing number box does not).
 - In Reports, a saved report whose field was deleted opens as nobody, and its sentence names
-  "a field that was removed". "Needs attention" shows on Donors only, as for a deleted tag.
+  a "removed field" ("…whose removed field is Grace"). "Needs attention" shows on Donors only, as for a deleted tag.
 - A column remembered in a browser tab for a field deleted since is not drawn and is not saved.

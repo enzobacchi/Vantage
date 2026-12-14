@@ -1416,3 +1416,64 @@ test("deleting a field: a list using it shows needs attention with no count; a l
   await expect.poll(() => columnLabels(page)).toEqual(["Person", builtIn("last_gift")])
   await expect(barLine(page)).toHaveText("Made by you · Only me")
 })
+
+/* ───────── 12. A column's field deleted on the same screen ───────── */
+
+test("deleting a column's field in Fields and tags on the same screen: the field column goes and Lifetime giving and Tags are read again, not left as bars or older figures", async ({ page }) => {
+  await withFields()
+  const gone = { label: `${PREFIX} Gone soon`, key: "zz25_gone_soon", type: "text" as const, options: null }
+  const goneId = await insertField(orgId, gone, FIELD_KEYS.length)
+  const listId = await insertList({
+    title: `${PREFIX} Lifetime and a field`,
+    visibility: "private",
+    criteria: { conditions: [{ kind: "tagged", tagIds: [sixTagId] }] },
+    columns: ["lifetime", "tags", `field:${goneId}`],
+    minutesAgo: 5,
+  })
+  const before = await admin.from("donors").select("total_lifetime_value").eq("id", idOf("ann")).single()
+  if (before.error) throw new Error(before.error.message)
+  const lifetimeBefore = (before.data as { total_lifetime_value: number | null }).total_lifetime_value
+  const set = await admin.from("donors").update({ total_lifetime_value: 4321 }).eq("id", idOf("ann")).eq("org_id", orgId)
+  if (set.error) throw new Error(set.error.message)
+
+  try {
+    await openDonors(page)
+    await openPicker(page)
+    await page.locator(`[data-testid="list-option"][data-list-id="${listId}"]`).click()
+    await expect(picker(page)).toBeHidden()
+    await expectZz(page, PERSON_KEYS)
+    await expect.poll(() => columnLabels(page)).toEqual(["Person", builtIn("lifetime"), builtIn("tags"), gone.label])
+    const lifetime = rowOf(page, "ann").getByTestId("row-lifetime")
+    await expect(lifetime).toContainText("4,321")
+    await expect(page.locator('[data-testid="donors-table"] .animate-pulse')).toHaveCount(0)
+
+    // Ann's lifetime giving changes meanwhile: the reload the deletion starts must read it again.
+    const moved = await admin.from("donors").update({ total_lifetime_value: 5678 }).eq("id", idOf("ann")).eq("org_id", orgId)
+    if (moved.error) throw new Error(moved.error.message)
+
+    // The owner deletes the field in Fields and tags, on this screen, without reloading the page.
+    await page.getByTestId("open-fields-tags").click()
+    await expect(setupSheet(page).getByTestId("tag-list")).toBeVisible()
+    const row = sheetFieldRow(page, gone.label)
+    await row.getByTestId("row-menu").click()
+    await page.getByTestId("row-action-delete").click()
+    await setupSheet(page).getByTestId("field-delete-confirm").click()
+    await expect(sheetFieldRow(page, gone.label)).toHaveCount(0)
+
+    // The field column is gone, and the other columns hold their values, not bars.
+    await expect(page.locator(`th[data-column="field:${goneId}"]`)).toHaveCount(0)
+    await expect.poll(() => columnLabels(page)).toEqual(["Person", builtIn("lifetime"), builtIn("tags")])
+    await expect(lifetime).toContainText("5,678")
+    await expect(lifetime.locator(".animate-pulse")).toHaveCount(0)
+    await expect(rowOf(page, "ann").getByTestId("row-tags")).toContainText(SIX_TAG)
+    await expect(page.locator('[data-testid="donors-table"] .animate-pulse')).toHaveCount(0)
+
+    // Settled: no further column reads (the retry after the failed read does not loop).
+    const later = logActions(page)
+    await page.waitForTimeout(2_000)
+    expect(later.filter((c) => c.body.includes('"parts"'))).toEqual([])
+  } finally {
+    const reset = await admin.from("donors").update({ total_lifetime_value: lifetimeBefore }).eq("id", idOf("ann")).eq("org_id", orgId)
+    if (reset.error) throw new Error(reset.error.message)
+  }
+})

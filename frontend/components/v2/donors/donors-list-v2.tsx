@@ -24,6 +24,8 @@ import { DonorsTable } from "@/components/v2/donors/donors-table"
 import { FieldsTagsSheet } from "@/components/v2/donors/fields-tags-sheet"
 import { ShowMe } from "@/components/v2/donors/show-me"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
+import type { PageValues } from "@/lib/catalogue/cells"
+import { readColumns } from "@/lib/catalogue/columns"
 import { FIELDS_PARAM, SETUP_WORDS } from "@/lib/donor-setup/rules"
 import { CHIP_LABEL, visibleChips } from "@/lib/donors-list/chips"
 import { isDonorId, peopleCount, showingLine } from "@/lib/donors-list/format"
@@ -270,6 +272,9 @@ export function DonorsListV2() {
 
   const standingOk = data?.standing.ok ?? true
   const meterOn = data?.features.meter ?? false
+  // No list chosen: the usual columns (lib/catalogue), with the figures fetched for the rows on screen.
+  const columns = React.useMemo(() => readColumns(null, { meter: meterOn }).columns, [meterOn])
+  const values = React.useMemo<PageValues>(() => ({ given_this_year: given }), [given])
   // When the organisation chooses who has a meter: the people switched on (null = everyone has one).
   const meterChoice = data?.meterChoice ?? null
   const tracked = React.useMemo(
@@ -520,9 +525,9 @@ export function DonorsListV2() {
           rows={result.rows}
           ctx={ctx}
           standingOk={standingOk}
-          meterOn={meterOn}
+          columns={columns}
+          values={values}
           tracked={tracked}
-          given={given}
           owners={data.owners}
           viewerId={data.viewerId}
           today={data.today}

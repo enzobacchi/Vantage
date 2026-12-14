@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { expect, test, type Locator, type Page } from "@playwright/test"
 import { createClient } from "@supabase/supabase-js"
 import { SAMPLE_ORG_NAME } from "./env"
+import { setFeature } from "./v2-helpers"
 
 /**
  * Before/after screenshots for changes that must not move a single pixel
@@ -333,6 +334,49 @@ for (const scheme of ["light", "dark"] as const) {
       await shot(page, `${scheme}-phone-quick-log-window.png`)
     })
   })
+
+  // The v2 Donors list with no list chosen: its table reads its columns from the catalogue
+  // (lib/catalogue), and with the usual columns it must be the picture it was before that.
+  for (const meter of [true, false]) {
+    for (const width of [1440, 375]) {
+      test.describe(`${scheme} theme, v2 donors list, ${width}px, meter ${meter ? "on" : "off"}`, () => {
+        test.use({ colorScheme: scheme, viewport: { width, height: 900 } })
+        test.beforeAll(async () => {
+          await setFeature(orgId, "experience_v2", true)
+          await setFeature(orgId, "touchpoint_meter", meter)
+        })
+        test.afterAll(async () => {
+          await setFeature(orgId, "experience_v2", false)
+          await setFeature(orgId, "touchpoint_meter", true)
+        })
+        test("v2 donors list", async ({ page }) => {
+          await page.addInitScript((theme) => window.localStorage.setItem("theme", theme), scheme)
+          await open(page, "/dashboard?view=donor-crm")
+          await expect(page.getByTestId("donors-count")).toBeVisible()
+          await expect(page.getByTestId("donor-row")).toHaveCount(50)
+          // "Given this year" arrives after the rows; wait for every figure.
+          await expect(page.locator('[data-testid="row-given"] .animate-pulse')).toHaveCount(0)
+          await page.evaluate(() => document.fonts.ready)
+          // The v2 frame scrolls its own content area: let the page grow so the picture holds every row.
+          await page.addStyleTag({
+            content:
+              '[data-ui="v2"] [data-slot="sidebar-inset"]{height:auto!important}' +
+              '[data-slot="page-scroll"]{overflow:visible!important}',
+          })
+          const name = `${scheme}-v2-donors-${width}-${meter ? "meter" : "no-meter"}`
+          await shot(page, `${name}.png`, { fullPage: true })
+          if (width < 768) {
+            // The table scrolls sideways in its own box on a phone: photograph its far end too.
+            await page.getByTestId("donors-table").evaluate((table) => {
+              const box = table.parentElement
+              if (box) box.scrollLeft = box.scrollWidth
+            })
+            await shot(page, `${name}-scrolled.png`, { fullPage: true })
+          }
+        })
+      })
+    }
+  }
 
   test.describe(`${scheme} theme, signed out`, () => {
     test.use({

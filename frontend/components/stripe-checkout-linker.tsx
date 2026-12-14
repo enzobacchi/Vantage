@@ -4,6 +4,8 @@ import { useEffect, useRef } from "react"
 import { useSearchParams, useRouter } from "next/navigation"
 import { toast } from "sonner"
 
+import { retryWhileUnavailable } from "@/lib/retry-unavailable"
+
 /**
  * Invisible component that detects a checkout_session_id in the URL
  * (from Payment Link → signup → email confirm → dashboard flow)
@@ -22,12 +24,16 @@ export function StripeCheckoutLinker() {
 
     async function linkCheckout() {
       try {
-        const res = await fetch("/api/auth/link-stripe-checkout", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ checkout_session_id: sessionId }),
-        })
+        // A 503 means the server could not read the database and linked nothing: ask again
+        // before telling someone who has just paid that it did not work.
+        const res = await retryWhileUnavailable(() =>
+          fetch("/api/auth/link-stripe-checkout", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ checkout_session_id: sessionId }),
+          })
+        )
         const data = await res.json()
         if (res.ok && data.linked) {
           toast.success("Your subscription is active — welcome to Vantage!")

@@ -821,6 +821,16 @@ test("a list naming a deleted tag: “This list needs attention.”, no rows, no
   await expect(page.getByTestId("showing-line")).toHaveCount(0)
   await expect(page.locator("body")).not.toContainText("on this list")
   await reviewShot(page, "lists-t6-attention-1440")
+
+  // Wide enough for the preview beside the list: a person picked before the list was chosen is not
+  // left showing beside a list that shows no one.
+  await page.getByTestId("list-show-everyone").click()
+  await page.setViewportSize({ width: 1700, height: 900 })
+  await rows(page).first().getByTestId("row-name").click()
+  await expect(page.getByTestId("donor-preview")).toBeVisible()
+  await choose(page, "attention")
+  await expect(page.getByTestId("list-attention")).toBeVisible()
+  await expect(page.getByTestId("donor-preview")).toHaveCount(0)
   // Nobody is listed, the tag's former people included.
   await expect(page.locator("body")).not.toContainText(nameOf("ada"))
 })

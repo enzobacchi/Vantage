@@ -455,7 +455,9 @@ export function DonorsListV2() {
   function pickList(item: ReportListItem) {
     setPickedName({ id: item.id, title: item.title })
     if (choice?.id === item.id && choice.criteria === null && choice.columns === null) return
-    // A list replaces the suggestion and the tag, and starts whole: no words, no owner.
+    // A list replaces the suggestion and the tag, and starts whole: no words, no owner, and no
+    // person picked earlier left showing beside it.
+    setSelectedId(null)
     change({
       list: { id: item.id, criteria: null, columns: null },
       chip: "everyone",
@@ -467,6 +469,7 @@ export function DonorsListV2() {
   }
 
   function showEveryone() {
+    setSelectedId(null)
     change({ list: null, q: "", owner: null })
   }
 
@@ -547,7 +550,7 @@ export function DonorsListV2() {
   const listIncomplete = listView.status === "ready" && listView.incomplete
   const listPeople = onList?.count ?? 0
   const listNotes: string[] = []
-  if (listIncomplete) listNotes.push(incompleteLine)
+  if (listIncomplete && listPeople > 0) listNotes.push(incompleteLine)
   if (choice !== null && choice.columns === null && listMeta !== null && listMeta.droppedColumns > 0) {
     listNotes.push(droppedLine(listMeta.droppedColumns))
   }
@@ -561,7 +564,9 @@ export function DonorsListV2() {
       />
     )
 
-  const effectiveId = selectedId ?? (wide ? (result.rows[0]?.id ?? null) : null)
+  // A list whose people are not known (still loading, or it needs attention) previews no one.
+  const listUnread = choice !== null && listMembers === null
+  const effectiveId = listUnread ? null : (selectedId ?? (wide ? (result.rows[0]?.id ?? null) : null))
   const selectedRow = effectiveId === null ? null : (data.rows.find((r) => r.id === effectiveId) ?? null)
   const standLabel = selectedRow && standingOk ? STAND_LABEL[standOf(selectedRow, ctx)] : null
   const reloadKey = listVersion + quickLog.version
@@ -612,8 +617,15 @@ export function DonorsListV2() {
   } else if (choice !== null && listPeople === 0) {
     listBody = (
       <div data-testid="list-empty" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-        <p className="m-0 text-lg font-semibold">{LIST_WORDS.emptyTitle}</p>
-        <p className="m-0 max-w-[44ch] text-ink-2">{LIST_WORDS.emptyBody}</p>
+        {listIncomplete ? (
+          // Not everyone was read, so "no one" cannot be claimed.
+          <p className="m-0 max-w-[44ch] text-ink-2">{incompleteLine}</p>
+        ) : (
+          <>
+            <p className="m-0 text-lg font-semibold">{LIST_WORDS.emptyTitle}</p>
+            <p className="m-0 max-w-[44ch] text-ink-2">{LIST_WORDS.emptyBody}</p>
+          </>
+        )}
         <button type="button" onClick={showEveryone} className={BTN_SECONDARY}>
           {LIST_WORDS.showEveryone}
         </button>

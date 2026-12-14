@@ -21,14 +21,10 @@ export type ListsData =
   | { status: "idle" | "loading" | "error" }
   | { status: "ready"; mine: ReportListItem[]; shared: ReportListItem[]; home: ListsHome }
 
-/** The viewer's lists, read the first time they are asked for and again on `refresh()`. */
-export function useLists(): { data: ListsData; ensure: () => void; refresh: () => void } {
+/** The viewer's lists: nothing is read until `refresh()` is called (the picker calls it each time it opens). */
+export function useLists(): { data: ListsData; refresh: () => void } {
   const [data, setData] = React.useState<ListsData>({ status: "idle" })
   const request = React.useRef(0)
-  const status = React.useRef(data.status)
-  React.useEffect(() => {
-    status.current = data.status
-  }, [data.status])
 
   const refresh = React.useCallback(() => {
     const id = ++request.current
@@ -47,10 +43,6 @@ export function useLists(): { data: ListsData; ensure: () => void; refresh: () =
     })()
   }, [])
 
-  const ensure = React.useCallback(() => {
-    if (status.current === "idle" || status.current === "error") refresh()
-  }, [refresh])
-
   React.useEffect(() => {
     const counter = request
     return () => {
@@ -58,7 +50,7 @@ export function useLists(): { data: ListsData; ensure: () => void; refresh: () =
     }
   }, [])
 
-  return { data, ensure, refresh }
+  return { data, refresh }
 }
 
 function Tick({ on }: { on: boolean }) {
@@ -169,6 +161,9 @@ export function ListsPicker(props: {
     <button
       type="button"
       data-testid="lists-button"
+      aria-haspopup="dialog"
+      // Stated here because under 768px the panel is a sheet, which the popover's own state does not know.
+      aria-expanded={open}
       aria-label={buttonAccessibleName(chosenName)}
       title={chosenName ?? undefined}
       className={`${FOCUS} inline-flex h-[52px] shrink-0 cursor-pointer items-center justify-between gap-2 rounded-2xl border-[1.5px] border-border-strong bg-background px-[18px] font-semibold text-ink hover:bg-surface-2 max-md:w-full`}

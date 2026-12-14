@@ -19,7 +19,6 @@ import { loadIndex, loadMonthlyStopped } from "@/lib/donors-list/service"
 import { loadFiscalStartMonth } from "@/lib/major-gifts/service"
 import { listMeterFills } from "@/lib/meter/service"
 import {
-  MAX_ROWS,
   REPORT_COLUMN_CONFIG,
   csvCell,
   mapRowToOutputColumns,
@@ -30,6 +29,7 @@ import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 import type { Json } from "@/types/database"
 
 import { belongsToOrg, compile } from "./criteria"
+import { mayBeIncomplete } from "./members"
 import { buildRows, defaultSort, sortRows, storedCell, totalOf } from "./results"
 import {
   NO_OWNER,
@@ -418,8 +418,12 @@ async function run(
     window: first ? { from: first.from, to: first.to } : null,
     total: totalOf(rows),
     // Without engine filters nothing is cut: every donor in the index is read.
-    mayBeIncomplete:
-      engineNeeded && index.length > MAX_ROWS && (compiled.narrowsLate || matchedIds.length >= MAX_ROWS),
+    mayBeIncomplete: mayBeIncomplete({
+      engineNeeded,
+      orgCount: index.length,
+      narrowsLate: compiled.narrowsLate,
+      matched: matchedIds.length,
+    }),
     today: clock.today,
   }
 

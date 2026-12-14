@@ -132,7 +132,7 @@ function errorMessage(e: unknown): string {
 /**
  * Valid conditions naming only this organisation's tags and members; else null.
  * At least one condition, unless `allowEveryone`: only a list (a write that
- * carries `listColumns`) and an export may be everyone.
+ * carries `listColumns`, or the export of a saved list) may be everyone.
  */
 async function checkedCriteria(ctx: Ctx, raw: unknown, opts?: { allowEveryone?: boolean }): Promise<Criteria | null> {
   const criteria = parseCriteria(raw)

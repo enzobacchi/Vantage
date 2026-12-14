@@ -1,0 +1,913 @@
+import { expect, test, type Page, type Request } from "@playwright/test"
+
+import { DEFAULT_COLUMNS, partOf, type PartId } from "@/lib/catalogue/parts"
+import { countLine, LIST_WORDS, madeLine, pickerLine } from "@/lib/donor-lists/words"
+import { peopleCount } from "@/lib/donors-list/format"
+import { DEFAULT_LIST_STATE, LIST_STATE_KEY, serialiseListState } from "@/lib/donors-list/list-state"
+import { localDate } from "@/lib/home/week"
+import { toListItem } from "@/lib/reports-v2/access"
+import { buildFilterCriteria, compile } from "@/lib/reports-v2/criteria"
+import { loadStoredReport, loadTeam, runCriteria, runMembers } from "@/lib/reports-v2/service"
+import { DEFAULT_EXPORT_COLUMNS, type Criteria, type Visibility } from "@/lib/reports-v2/types"
+
+import { admin, assertLocalStack, ensureReviewDir, reviewShot, sampleOrgId, setFeature } from "./v2-helpers"
+
+/**
+ * Lists on the Experience v2 Donors screen (`/dashboard?view=donor-crm`) against the local stack.
+ *
+ * The suite inserts its own people into the sample organisation, named "Zz24 ...", two tags, a
+ * teammate (zz24-teammate@example.test), saved lists titled "Zz24 ..." and a temporary second
+ * organisation ("Zz24 Other Organisation") with its own person, tag and list. All of it is removed
+ * afterwards, also after a failure; a crashed earlier run is cleaned up at the start.
+ * `touchpoint_meter` is off for the run; both switches go back to what they were and
+ * `experience_v2` is left off, as every other suite expects.
+ *
+ * A list is a saved v2 report whose `filter_criteria` also carries `listColumns`; the fixtures are
+ * written with the slice's own writer (`buildFilterCriteria`).
+ */
+
+const PREFIX = "Zz24"
+const FEATURE_KEYS = ["experience_v2", "touchpoint_meter"] as const
+const LIST_URL = "/dashboard?view=donor-crm"
+const SUITE_STARTED = new Date(Date.now() - 60_000).toISOString()
+
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone
+const TODAY = localDate(new Date(), TZ)
+const YEAR = Number(TODAY.slice(0, 4))
+const LONG_AGO = `${YEAR - 2}-06-15`
+
+const TEAMMATE = { email: "zz24-teammate@example.test", fullName: "Tessa Teammate", firstName: "Tessa" }
+const OTHER_ORG = `${PREFIX} Other Organisation`
+const OTHER = { donor: `${PREFIX} Quinn Elsewhere`, tag: `${PREFIX} Elsewhere tag`, list: `${PREFIX} Elsewhere list` }
+const TAGS = { board: `${PREFIX} Board`, gone: `${PREFIX} Gone` } as const
+type TagKey = keyof typeof TAGS
+
+type Gift = { date: string; amount: number }
+type Owner = "you" | "teammate" | null
+type PersonKey = "ada" | "bo" | "cy" | "dee" | "eli"
+
+/*
+ *            tagged Board   looked after by   given this year
+ *   ada      yes            you               $600
+ *   bo       yes            the teammate      $100
+ *   cy       yes            no one            none
+ *   dee      no             you               $500 (exactly the gave-list's amount)
+ *   eli      no             no one            none (one small gift two years ago)
+ */
+const PEOPLE: Record<PersonKey, { first: string; last: string; gifts: Gift[]; tags: TagKey[]; owner: Owner }> = {
+  ada: {
+    first: "Ada",
+    last: "Boardone",
+    gifts: [
+      { date: LONG_AGO, amount: 10 },
+      { date: TODAY, amount: 600 },
+    ],
+    tags: ["board"],
+    owner: "you",
+  },
+  bo: { first: "Bo", last: "Boardtwo", gifts: [{ date: TODAY, amount: 100 }], tags: ["board"], owner: "teammate" },
+  cy: { first: "Cy", last: "Boardthree", gifts: [], tags: ["board"], owner: null },
+  dee: { first: "Dee", last: "Fivehundred", gifts: [{ date: TODAY, amount: 500 }], tags: [], owner: "you" },
+  eli: { first: "Eli", last: "Plain", gifts: [{ date: LONG_AGO, amount: 25 }], tags: [], owner: null },
+}
+const PERSON_KEYS = Object.keys(PEOPLE) as PersonKey[]
+const nameOf = (key: PersonKey) => `${PREFIX} ${PEOPLE[key].first} ${PEOPLE[key].last}`
+const NEWCOMER = `${PREFIX} Nia Newcomer`
+
+type ListKey = "tagged" | "owner" | "gave" | "everyone" | "teammateShared" | "teammatePrivate" | "attention"
+const TITLES: Record<ListKey, string> = {
+  tagged: `${PREFIX} Board members`,
+  owner: `${PREFIX} People I look after`,
+  gave: `${PREFIX} Gave 500 this year`,
+  everyone: `${PREFIX} Everyone, with contact`,
+  teammateShared: `${PREFIX} Tessa's board`,
+  teammatePrivate: `${PREFIX} Tessa private`,
+  attention: `${PREFIX} Uses a deleted tag`,
+}
+/** The columns each list stores (Person is always shown). */
+const COLUMNS: Record<ListKey, PartId[]> = {
+  tagged: ["given_this_year", "last_gift", "owner"],
+  owner: ["last_gift", "stand"],
+  gave: ["given_this_year"],
+  everyone: ["last_gift", "owner"],
+  teammateShared: ["last_gift"],
+  teammatePrivate: ["last_gift"],
+  attention: ["last_gift"],
+}
+
+// ── Module state (filled in beforeAll) ──────────────────────────────────────
+
+let orgId = ""
+let ownerId = ""
+let teammateId = ""
+let fiscalMonth = 1
+const ids: Partial<Record<PersonKey, string>> = {}
+const tagIds: Partial<Record<TagKey, string>> = {}
+const lists: Partial<Record<ListKey, string>> = {}
+const criteriaOf: Partial<Record<ListKey, Criteria>> = {}
+const otherOrg = { id: "", donorId: "", tagId: "", listId: "" }
+const created = new Set<string>()
+const reportIds = new Set<string>()
+const priorFeatures = new Map<string, boolean | null>()
+
+const idOf = (key: PersonKey): string => {
+  const id = ids[key]
+  if (!id) throw new Error(`Fixture ${key} was not created`)
+  return id
+}
+const listOf = (key: ListKey): string => {
+  const id = lists[key]
+  if (!id) throw new Error(`List ${key} was not created`)
+  return id
+}
+const clock = () => ({ today: TODAY, fiscalYearStartMonth: fiscalMonth })
+
+/* ───────── Fixtures ───────── */
+
+async function selectIds(
+  query: PromiseLike<{ data: Array<{ id: string }> | null; error: { message: string } | null }>,
+  what: string
+): Promise<string[]> {
+  const { data, error } = await query
+  if (error) throw new Error(`${what}: ${error.message}`)
+  return (data ?? []).map((r) => r.id)
+}
+
+async function deleteDonors(donorIds: string[]) {
+  assertLocalStack()
+  for (let i = 0; i < donorIds.length; i += 100) {
+    const chunk = donorIds.slice(i, i + 100)
+    for (const table of ["meter_asks", "interactions", "donations", "donor_meters", "donor_notes", "opportunities", "pledges", "donor_tags"] as const) {
+      const { error } = await admin.from(table).delete().in("donor_id", chunk)
+      if (error) throw new Error(`${table}: ${error.message}`)
+    }
+    const { error } = await admin.from("donors").delete().in("id", chunk)
+    if (error) throw new Error(`donors: ${error.message}`)
+  }
+}
+
+async function deleteReports(reports: string[]) {
+  assertLocalStack()
+  for (let i = 0; i < reports.length; i += 100) {
+    const chunk = reports.slice(i, i + 100)
+    const shares = await admin.from("report_shares").delete().in("report_id", chunk)
+    if (shares.error) throw new Error(`report_shares: ${shares.error.message}`)
+    const { error } = await admin.from("saved_reports").delete().in("id", chunk)
+    if (error) throw new Error(`saved_reports: ${error.message}`)
+  }
+}
+
+async function deleteTags(tags: string[]) {
+  if (tags.length === 0) return
+  const dt = await admin.from("donor_tags").delete().in("tag_id", tags)
+  if (dt.error) throw new Error(`donor_tags: ${dt.error.message}`)
+  const t = await admin.from("tags").delete().in("id", tags)
+  if (t.error) throw new Error(`tags: ${t.error.message}`)
+}
+
+async function findTeammate(): Promise<string | null> {
+  const { data, error } = await admin.auth.admin.listUsers({ perPage: 1000 })
+  if (error) throw new Error(error.message)
+  return data.users.find((u) => u.email?.toLowerCase() === TEAMMATE.email)?.id ?? null
+}
+
+async function removeTeammate() {
+  assertLocalStack()
+  const id = teammateId || (await findTeammate())
+  if (!id) return
+  // Their lists first: the maker column is cleared when the login goes, which would make them everyone's.
+  await deleteReports(await selectIds(admin.from("saved_reports").select("id").eq("created_by_user_id", id), "saved_reports"))
+  const shares = await admin.from("report_shares").delete().eq("user_id", id)
+  if (shares.error) throw new Error(`report_shares: ${shares.error.message}`)
+  const { error } = await admin.from("organization_members").delete().eq("user_id", id)
+  if (error) throw new Error(`organization_members: ${error.message}`)
+  const removed = await admin.auth.admin.deleteUser(id)
+  if (removed.error) throw new Error(`auth user: ${removed.error.message}`)
+  teammateId = ""
+}
+
+/** Removes everything this file inserts, found by name and by id, so a dead earlier run is cleaned up too. */
+async function cleanup() {
+  assertLocalStack()
+  if (!orgId) return
+
+  for (const org of await selectIds(admin.from("organizations").select("id").eq("name", OTHER_ORG), "organizations")) {
+    await deleteDonors(await selectIds(admin.from("donors").select("id").eq("org_id", org), "donors"))
+    await deleteReports(await selectIds(admin.from("saved_reports").select("id").eq("organization_id", org), "saved_reports"))
+    await deleteTags(await selectIds(admin.from("tags").select("id").eq("organization_id", org), "tags"))
+    const { error } = await admin.from("organizations").delete().eq("id", org)
+    if (error) throw new Error(`organizations: ${error.message}`)
+  }
+  otherOrg.id = ""
+
+  const found = new Set<string>(reportIds)
+  for (const id of await selectIds(
+    admin.from("saved_reports").select("id").eq("organization_id", orgId).ilike("title", `%${PREFIX}%`),
+    "saved_reports"
+  )) {
+    found.add(id)
+  }
+  for (const id of await selectIds(
+    admin.from("saved_reports").select("id").eq("organization_id", orgId).gte("created_at", SUITE_STARTED),
+    "saved_reports"
+  )) {
+    found.add(id)
+  }
+  await removeTeammate()
+  await deleteReports([...found])
+  reportIds.clear()
+
+  await deleteTags(
+    await selectIds(admin.from("tags").select("id").eq("organization_id", orgId).ilike("name", `${PREFIX} %`), "tags")
+  )
+
+  const donors = new Set<string>(created)
+  for (const id of await selectIds(
+    admin.from("donors").select("id").eq("org_id", orgId).ilike("display_name", `${PREFIX} %`),
+    "donors"
+  )) {
+    donors.add(id)
+  }
+  await deleteDonors([...donors])
+  created.clear()
+}
+
+async function restoreFeatures() {
+  assertLocalStack()
+  for (const key of FEATURE_KEYS) {
+    const before = priorFeatures.get(key)
+    if (before === undefined) continue
+    if (before === null) await admin.from("org_features").delete().eq("org_id", orgId).eq("feature_key", key)
+    else await setFeature(orgId, key, before)
+  }
+  // Every other suite starts from v1.
+  await setFeature(orgId, "experience_v2", false)
+}
+
+async function insertDonor(row: Record<string, unknown>, org = orgId): Promise<string> {
+  assertLocalStack()
+  const { data, error } = await admin
+    .from("donors")
+    .insert({ org_id: org, donor_type: "individual", ...row })
+    .select("id")
+    .single()
+  if (error || !data) throw new Error(error?.message ?? "donor insert failed")
+  const id = (data as { id: string }).id
+  if (org === orgId) created.add(id)
+  return id
+}
+
+async function insertPerson(name: string, gifts: Gift[], row: Record<string, unknown> = {}, org = orgId): Promise<string> {
+  const last = gifts.reduce<Gift | null>((a, g) => (a === null || g.date > a.date ? g : a), null)
+  const [first, ...rest] = name.replace(`${PREFIX} `, "").split(" ")
+  const id = await insertDonor(
+    {
+      display_name: name,
+      first_name: `${PREFIX} ${first}`,
+      last_name: rest.join(" "),
+      last_donation_date: last?.date ?? null,
+      last_donation_amount: last?.amount ?? null,
+      total_lifetime_value: gifts.reduce((s, g) => s + g.amount, 0),
+      ...row,
+    },
+    org
+  )
+  for (const gift of gifts) {
+    const { error } = await admin.from("donations").insert({ org_id: org, donor_id: id, amount: gift.amount, date: gift.date })
+    if (error) throw new Error(`donations: ${error.message}`)
+  }
+  return id
+}
+
+async function insertTag(name: string, org: string): Promise<string> {
+  const { data, error } = await admin.from("tags").insert({ organization_id: org, name }).select("id").single()
+  if (error || !data) throw new Error(`tags: ${error?.message}`)
+  return (data as { id: string }).id
+}
+
+async function tagPerson(donorId: string, tagId: string) {
+  const { error } = await admin.from("donor_tags").insert({ donor_id: donorId, tag_id: tagId })
+  if (error) throw new Error(`donor_tags: ${error.message}`)
+}
+
+/** A saved list: a live v2 report that also stores its columns. `minutesAgo` orders the picker. */
+async function insertList(row: {
+  org?: string
+  title: string
+  createdBy: string | null
+  visibility: Visibility
+  criteria: Criteria
+  columns: PartId[]
+  minutesAgo: number
+}): Promise<string> {
+  assertLocalStack()
+  const org = row.org ?? orgId
+  const filterCriteria = buildFilterCriteria({
+    criteria: row.criteria,
+    compiled: compile(row.criteria, clock()),
+    rowCount: 0,
+    summary: "",
+    visibility: row.visibility,
+    exportColumns: [...DEFAULT_EXPORT_COLUMNS],
+    listColumns: row.columns,
+  })
+  const { data, error } = await admin
+    .from("saved_reports")
+    .insert({
+      organization_id: org,
+      title: row.title,
+      type: "CSV",
+      query: "",
+      content: null,
+      created_by_user_id: row.createdBy,
+      visibility: row.visibility,
+      filter_criteria: filterCriteria,
+      // Later than SUITE_STARTED, so a crashed run's lists are found by date too.
+      created_at: new Date(Date.now() - row.minutesAgo * 1000).toISOString(),
+    })
+    .select("id")
+    .single()
+  if (error || !data) throw new Error(`saved_reports: ${error?.message}`)
+  const id = (data as { id: string }).id
+  if (org === orgId) reportIds.add(id)
+  return id
+}
+
+async function orgDonorCount(): Promise<number> {
+  const { count, error } = await admin.from("donors").select("id", { count: "exact", head: true }).eq("org_id", orgId)
+  if (error || count === null) throw new Error(`donors: ${error?.message}`)
+  return count
+}
+
+/** What Reports states for these conditions: the rows its own reader returns. */
+async function reportsRows(criteria: Criteria): Promise<string[]> {
+  const answer = await runCriteria(admin, orgId, { criteria, clock: clock(), touchpointMeter: false })
+  return answer.rows.map((r) => r.id)
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(180_000)
+  assertLocalStack()
+  orgId = await sampleOrgId()
+  ensureReviewDir()
+
+  const { data: rows, error: featureError } = await admin
+    .from("org_features")
+    .select("feature_key, enabled")
+    .eq("org_id", orgId)
+    .in("feature_key", [...FEATURE_KEYS])
+  if (featureError) throw new Error(featureError.message)
+  for (const key of FEATURE_KEYS) {
+    const row = ((rows ?? []) as Array<{ feature_key: string; enabled: boolean | null }>).find((r) => r.feature_key === key)
+    priorFeatures.set(key, row ? Boolean(row.enabled) : null)
+  }
+
+  const email = process.env.SEED_OWNER_EMAIL
+  const { data: users, error: usersError } = await admin.auth.admin.listUsers({ perPage: 1000 })
+  if (usersError) throw new Error(usersError.message)
+  const owner = users.users.find((u) => u.email?.toLowerCase() === email?.toLowerCase())
+  if (!owner) throw new Error("Sample owner not found")
+  ownerId = owner.id
+
+  {
+    const { data, error } = await admin.from("organizations").select("fiscal_year_start_month").eq("id", orgId).single()
+    if (error || !data) throw new Error(`organizations: ${error?.message}`)
+    fiscalMonth = Number((data as { fiscal_year_start_month: number | null }).fiscal_year_start_month ?? 1) || 1
+  }
+
+  await cleanup()
+  await setFeature(orgId, "experience_v2", true)
+  await setFeature(orgId, "touchpoint_meter", false)
+
+  // The teammate.
+  {
+    const { data, error } = await admin.auth.admin.createUser({
+      email: TEAMMATE.email,
+      email_confirm: true,
+      user_metadata: { full_name: TEAMMATE.fullName },
+    })
+    if (error || !data.user) throw new Error(`auth user: ${error?.message}`)
+    teammateId = data.user.id
+    const member = await admin.from("organization_members").insert({ user_id: teammateId, organization_id: orgId, role: "member" })
+    if (member.error) throw new Error(`organization_members: ${member.error.message}`)
+  }
+
+  tagIds.board = await insertTag(TAGS.board, orgId)
+  tagIds.gone = await insertTag(TAGS.gone, orgId)
+
+  for (const key of PERSON_KEYS) {
+    const p = PEOPLE[key]
+    ids[key] = await insertPerson(nameOf(key), p.gifts, {
+      assigned_to: p.owner === "you" ? ownerId : p.owner === "teammate" ? teammateId : null,
+    })
+    for (const tag of p.tags) await tagPerson(idOf(key), tagIds[tag] as string)
+  }
+
+  const board: Criteria = { conditions: [{ kind: "tagged", tagIds: [tagIds.board] }] }
+  criteriaOf.tagged = board
+  criteriaOf.owner = { conditions: [{ kind: "owner", who: ownerId }] }
+  criteriaOf.gave = { conditions: [{ kind: "gave", period: { preset: "this_year" }, total: { op: "gte", amount: 500 } }] }
+  criteriaOf.everyone = { conditions: [] }
+  criteriaOf.teammateShared = board
+  criteriaOf.teammatePrivate = board
+  criteriaOf.attention = { conditions: [{ kind: "tagged", tagIds: [tagIds.gone] }] }
+
+  // Oldest first, so the picker (newest first) reads: everyone, gave, owner, tagged.
+  const mine: ListKey[] = ["tagged", "owner", "gave", "everyone", "attention"]
+  for (const [i, key] of mine.entries()) {
+    lists[key] = await insertList({
+      title: TITLES[key],
+      createdBy: ownerId,
+      visibility: "private",
+      criteria: criteriaOf[key] as Criteria,
+      columns: COLUMNS[key],
+      minutesAgo: 50 - i * 10,
+    })
+  }
+  lists.teammateShared = await insertList({
+    title: TITLES.teammateShared,
+    createdBy: teammateId,
+    visibility: "shared",
+    criteria: board,
+    columns: COLUMNS.teammateShared,
+    minutesAgo: 30,
+  })
+  lists.teammatePrivate = await insertList({
+    title: TITLES.teammatePrivate,
+    createdBy: teammateId,
+    visibility: "private",
+    criteria: board,
+    columns: COLUMNS.teammatePrivate,
+    minutesAgo: 20,
+  })
+  // The "attention" list's tag goes away after the list was saved.
+  await deleteTags([tagIds.gone])
+
+  // Another organisation with a person, a tag and a list the owner must never see.
+  {
+    const { data: org, error } = await admin
+      .from("organizations")
+      .insert({ name: OTHER_ORG, onboarding_completed_at: new Date().toISOString(), fiscal_year_start_month: 1 })
+      .select("id")
+      .single()
+    if (error || !org) throw new Error(`organizations: ${error?.message}`)
+    otherOrg.id = (org as { id: string }).id
+    otherOrg.donorId = await insertPerson(OTHER.donor, [{ date: TODAY, amount: 999 }], { assigned_to: ownerId }, otherOrg.id)
+    otherOrg.tagId = await insertTag(OTHER.tag, otherOrg.id)
+    await tagPerson(otherOrg.donorId, otherOrg.tagId)
+    otherOrg.listId = await insertList({
+      org: otherOrg.id,
+      title: OTHER.list,
+      createdBy: null,
+      visibility: "shared",
+      criteria: { conditions: [] },
+      columns: ["last_gift"],
+      minutesAgo: 10,
+    })
+  }
+})
+
+test.afterAll(async () => {
+  test.setTimeout(120_000)
+  assertLocalStack()
+  if (!orgId) return
+  try {
+    await cleanup()
+  } finally {
+    await restoreFeatures()
+  }
+})
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => window.localStorage.setItem("theme", "light"))
+  // Scout's window would ask a model: answer with an empty stream.
+  await page.route("**/api/chat", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 200, contentType: "text/event-stream", body: "" })
+      : route.continue()
+  )
+})
+
+test.describe.configure({ mode: "serial" })
+
+/* ───────── Page helpers ───────── */
+
+const rows = (page: Page) => page.getByTestId("donor-row")
+const showMe = (page: Page) => page.getByTestId("showme-input")
+const count = (page: Page) => page.getByTestId("donors-count")
+const listsButton = (page: Page) => page.getByTestId("lists-button")
+const picker = (page: Page) => page.getByTestId("lists-picker")
+const option = (page: Page, key: ListKey) => page.locator(`[data-testid="list-option"][data-list-id="${listOf(key)}"]`)
+const bar = (page: Page) => page.getByTestId("list-bar")
+const suggestions = (page: Page) => page.getByRole("group", { name: "Suggestions" })
+const toastText = (page: Page, text: string) => page.getByText(text, { exact: true })
+const headers = (page: Page) => page.getByTestId("donors-table").getByRole("columnheader")
+
+async function openDonors(page: Page, width = 1440, url = LIST_URL) {
+  await page.setViewportSize({ width, height: 900 })
+  await page.goto(url)
+  await expect(page.getByTestId("donors-v2")).toBeVisible()
+  await expect(count(page)).toBeVisible()
+}
+
+async function openPicker(page: Page) {
+  await listsButton(page).click()
+  await expect(picker(page)).toBeVisible()
+  await expect(picker(page).locator('[aria-busy="true"]')).toHaveCount(0)
+  // Let the panel finish fading in, so a picture of it is not see-through.
+  await picker(page).evaluate((el) =>
+    Promise.all((el.closest('[data-slot="popover-content"], [data-slot="sheet-content"]') ?? el).getAnimations().map((a) => a.finished))
+  )
+}
+
+/** Chooses a saved list and waits until its people are in. */
+async function choose(page: Page, key: ListKey) {
+  await openPicker(page)
+  await option(page, key).click()
+  await expect(picker(page)).toBeHidden()
+  await expect(bar(page)).toBeVisible()
+  await expect(listsButton(page)).toContainText(TITLES[key].slice(0, 20))
+}
+
+async function names(page: Page): Promise<string[]> {
+  return rows(page).getByTestId("row-name").allTextContents()
+}
+
+/** Waits until exactly these Zz24 people are listed (others in the organisation may be too). */
+async function expectZz(page: Page, shown: PersonKey[]) {
+  const want = shown.map(nameOf).sort()
+  await expect(async () => {
+    const got = (await names(page)).filter((n) => n.startsWith(PREFIX)).sort()
+    expect(got).toEqual(want)
+  }).toPass({ timeout: 15_000 })
+}
+
+/** The labels of the table's columns after the tick box. */
+async function columnLabels(page: Page): Promise<string[]> {
+  const all = (await headers(page).allTextContents()).map((t) => t.trim())
+  return all.filter((t) => t !== "" && !/^select/i.test(t))
+}
+const labelsOf = (columns: readonly PartId[]) => ["Person", ...columns.map((id) => partOf(id)?.label ?? id)]
+
+/** Server actions the page has called, by Next's action id. */
+function watchActions(page: Page): Set<string> {
+  const seen = new Set<string>()
+  page.on("request", (request: Request) => {
+    const action = request.headers()["next-action"]
+    if (request.method() === "POST" && action) seen.add(action)
+  })
+  return seen
+}
+
+/* ───────── 1. Nothing chosen ───────── */
+
+test("with no list chosen the page is today's: no list bar, the usual columns, the suggestions, no lists request", async ({ page }) => {
+  const actions = watchActions(page)
+  await openDonors(page)
+  await expect(rows(page).first()).toBeVisible()
+  await expect(page.locator('[data-testid="row-given"] .animate-pulse')).toHaveCount(0)
+  await page.waitForLoadState("networkidle")
+
+  await expect(bar(page)).toHaveCount(0)
+  await expect(suggestions(page)).toBeVisible()
+  await expect(page.getByTestId("chip-slipping")).toBeVisible()
+  await expect(count(page)).toHaveText(peopleCount(await orgDonorCount()))
+  expect(await columnLabels(page)).toEqual(labelsOf(DEFAULT_COLUMNS.filter((id) => id !== "meter")))
+  await expect(showMe(page)).toHaveAttribute("placeholder", "a name, or a kind of person")
+
+  // The button is the one addition: it says "Lists" and nothing was asked for until it is pressed.
+  await expect(listsButton(page)).toHaveText(LIST_WORDS.button)
+  await expect(listsButton(page)).toHaveAccessibleName(LIST_WORDS.button)
+  const before = new Set(actions)
+  await openPicker(page)
+  await expect(option(page, "tagged")).toBeVisible()
+  const added = [...actions].filter((a) => !before.has(a))
+  expect(added.length).toBeGreaterThan(0)
+})
+
+/* ───────── 2. The picker ───────── */
+
+test("Lists opens the picker: Everyone first and ticked, Your lists then Shared with you, newest first; a teammate's private list is not there", async ({ page }) => {
+  await openDonors(page)
+  await openPicker(page)
+
+  const everyone = page.getByTestId("list-option-everyone")
+  await expect(everyone).toHaveText(new RegExp(`^${LIST_WORDS.everyone}`))
+  await expect(everyone).toHaveAttribute("aria-current", "true")
+
+  // Your lists, newest first; then the teammate's shared one under its own heading.
+  const mine = picker(page).getByRole("group", { name: LIST_WORDS.yourLists }).getByTestId("list-option")
+  await expect(mine.locator('[data-slot="list-name"]')).toHaveText([
+    TITLES.attention,
+    TITLES.everyone,
+    TITLES.gave,
+    TITLES.owner,
+    TITLES.tagged,
+  ])
+  const shared = picker(page).getByRole("group", { name: LIST_WORDS.sharedWithYou }).getByTestId("list-option")
+  await expect(shared.locator('[data-slot="list-name"]')).toHaveText([TITLES.teammateShared])
+  await expect(picker(page)).not.toContainText(TITLES.teammatePrivate)
+  await expect(picker(page)).not.toContainText(OTHER.list)
+  await reviewShot(page, "lists-t6-picker-1440")
+
+  // Under each name: who sees it, or who made it. The words are the page's own.
+  const team = await loadTeam(admin, orgId, { onUnknownName: "placeholder" })
+  const stored = await loadStoredReport(admin, orgId, listOf("teammateShared"))
+  if (!stored) throw new Error("The teammate's shared list was not stored")
+  await expect(option(page, "tagged")).toContainText("Only me")
+  await expect(option(page, "teammateShared")).toContainText(pickerLine(toListItem(stored, { viewerId: ownerId, team, sharedWith: [] })))
+  await expect(option(page, "teammateShared")).toContainText(`Made by ${TEAMMATE.firstName}`)
+
+  // Fewer than nine lists: no filter box.
+  await expect(page.getByTestId("lists-filter")).toHaveCount(0)
+  await expect(page.getByTestId("lists-all-reports")).toHaveAttribute("href", "/dashboard?view=saved-reports")
+
+  // Escape closes it and gives the focus back to the button.
+  await page.keyboard.press("Escape")
+  await expect(picker(page)).toBeHidden()
+  await expect(listsButton(page)).toBeFocused()
+
+  // Arrow keys move through it; Enter chooses.
+  await listsButton(page).press("Enter")
+  await expect(picker(page)).toBeVisible()
+  await expect(option(page, "tagged")).toBeVisible()
+  await expect(page.getByTestId("list-option-everyone")).toBeFocused()
+  await page.keyboard.press("ArrowDown")
+  await expect(option(page, "attention")).toBeFocused()
+  await page.keyboard.press("ArrowUp")
+  await expect(page.getByTestId("list-option-everyone")).toBeFocused()
+  await page.keyboard.press("Enter")
+  await expect(picker(page)).toBeHidden()
+  await expect(bar(page)).toHaveCount(0)
+})
+
+/* ───────── 3. Choosing ───────── */
+
+test("choosing a list narrows to its people; the header says “N on this list”; the bar replaces the suggestions; the table shows the list's columns", async ({ page }) => {
+  await openDonors(page)
+  await choose(page, "tagged")
+
+  await expectZz(page, ["ada", "bo", "cy"])
+  await expect(rows(page)).toHaveCount(3)
+  await expect(count(page)).toHaveText(countLine(3))
+  await expect(suggestions(page)).toHaveCount(0)
+  await expect(page.getByTestId("showing-line")).toHaveText("Showing 1–3 of 3")
+
+  // The bar: a region named for the list, who made it and who sees it, and nothing filled.
+  await expect(page.getByRole("region", { name: `List: ${TITLES.tagged}` })).toBeVisible()
+  const team = await loadTeam(admin, orgId, { onUnknownName: "placeholder" })
+  const stored = await loadStoredReport(admin, orgId, listOf("tagged"))
+  if (!stored) throw new Error("The tagged list was not stored")
+  await expect(page.getByTestId("list-bar-line")).toHaveText(madeLine(toListItem(stored, { viewerId: ownerId, team, sharedWith: [] })))
+  await expect(page.getByTestId("list-bar-line")).toHaveText("Made by you · Only me")
+  await expect(page.getByTestId("list-save")).toHaveCount(0)
+  await expect(page.getByTestId("list-show-everyone")).toHaveText(LIST_WORDS.showEveryone)
+
+  // The button carries the name, and the whole name for a screen reader.
+  await expect(listsButton(page)).toHaveAccessibleName(`Lists, ${TITLES.tagged} chosen`)
+  expect(await columnLabels(page)).toEqual(labelsOf(COLUMNS.tagged))
+  await expect(showMe(page)).toHaveAttribute("placeholder", LIST_WORDS.placeholder)
+  await expect(page.locator('[data-testid="donors-table"] .animate-pulse')).toHaveCount(0)
+  await reviewShot(page, "lists-t6-chosen-1440")
+
+  // It is ticked in the picker, and Everyone no longer is.
+  await openPicker(page)
+  await expect(option(page, "tagged")).toHaveAttribute("aria-current", "true")
+  await expect(page.getByTestId("list-option-everyone")).not.toHaveAttribute("aria-current", "true")
+  await page.keyboard.press("Escape")
+
+  // A teammate's list: their name, and "Shared with you".
+  await choose(page, "teammateShared")
+  await expectZz(page, ["ada", "bo", "cy"])
+  await expect(page.getByTestId("list-bar-line")).toHaveText(`Made by ${TEAMMATE.firstName} · Shared with you`)
+  expect(await columnLabels(page)).toEqual(labelsOf(COLUMNS.teammateShared))
+
+  // A list of everyone, with its own columns.
+  await choose(page, "everyone")
+  await expect(count(page)).toHaveText(countLine(await orgDonorCount()))
+  expect(await columnLabels(page)).toEqual(labelsOf(COLUMNS.everyone))
+  await expect(rows(page)).toHaveCount(50)
+})
+
+/* ───────── 4. The same count as Reports ───────── */
+
+test("the count on Donors equals the count Reports states, for the tagged, owner and gave-with-total lists", async ({ page }) => {
+  const expected: Record<"tagged" | "owner" | "gave", PersonKey[]> = {
+    tagged: ["ada", "bo", "cy"],
+    owner: ["ada", "dee"],
+    gave: ["ada", "dee"],
+  }
+  await openDonors(page)
+  for (const key of ["tagged", "owner", "gave"] as const) {
+    const criteria = criteriaOf[key] as Criteria
+    const inReports = await reportsRows(criteria)
+    // The list's own reader returns the same people as Reports' reader.
+    const members = await runMembers(admin, orgId, { criteria, clock: clock() })
+    expect([...members.donorIds].sort()).toEqual([...inReports].sort())
+    expect(members.mayBeIncomplete).toBe(false)
+    for (const person of expected[key]) expect(inReports).toContain(idOf(person))
+
+    await choose(page, key)
+    await expect(count(page)).toHaveText(countLine(inReports.length))
+    await expect(page.getByTestId("showing-line")).toContainText(`of ${inReports.length.toLocaleString("en-US")}`)
+    // Every Zz24 person the list should hold is on screen (the seeded organisation may add its own).
+    await showMe(page).fill(PREFIX)
+    await expectZz(page, expected[key])
+    await showMe(page).fill("")
+  }
+})
+
+/* ───────── 5. Words inside a list ───────── */
+
+test("words narrow inside the list; “Show the whole list” clears them; tag offers are gone and owner offers stay; Show everyone returns to the suggestions", async ({ page }) => {
+  await openDonors(page)
+  await choose(page, "tagged")
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  await showMe(page).fill("boardtwo")
+  await expectZz(page, ["bo"])
+  // The count is the list's, not the words'.
+  await expect(count(page)).toHaveText(countLine(3))
+  await expect(page.getByTestId("showing-line")).toHaveText("Showing 1–1 of 1 (3 in all)")
+
+  // Someone outside the list is not found inside it.
+  await showMe(page).fill("fivehundred")
+  await expect(page.getByTestId("list-no-match")).toBeVisible()
+  await expect(page.getByTestId("list-no-match")).toContainText(LIST_WORDS.noMatchTitle)
+  await expect(rows(page)).toHaveCount(0)
+  await page.getByRole("button", { name: LIST_WORDS.showWholeList }).click()
+  await expect(showMe(page)).toHaveValue("")
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  // One way of narrowing at a time: a tag's name offers nothing; "me" still offers the owner.
+  await showMe(page).fill("board")
+  await expect(page.getByTestId("filter-suggestion").filter({ hasText: `Tagged ${TAGS.board}` })).toHaveCount(0)
+  await showMe(page).fill("me")
+  const mine = page.getByTestId("filter-suggestion").filter({ hasText: "You look after" })
+  await expect(mine).toBeVisible()
+  await mine.click()
+  await expectZz(page, ["ada"])
+  await expect(count(page)).toHaveText(countLine(3))
+  await mine.click()
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  // Show everyone: back to the plain screen.
+  await page.getByTestId("list-show-everyone").click()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(suggestions(page)).toBeVisible()
+  await expect(listsButton(page)).toHaveText(LIST_WORDS.button)
+  await expect(count(page)).toHaveText(peopleCount(await orgDonorCount()))
+  expect(await columnLabels(page)).toEqual(labelsOf(DEFAULT_COLUMNS.filter((id) => id !== "meter")))
+})
+
+/* ───────── 6. Remembered for the tab ───────── */
+
+test("the list comes back after Open profile and Back, with its words", async ({ page }) => {
+  await openDonors(page, 1700)
+  await choose(page, "tagged")
+  await showMe(page).fill("board")
+  await expectZz(page, ["ada", "bo", "cy"])
+  await rows(page).filter({ hasText: nameOf("bo") }).getByTestId("row-name").click()
+
+  const preview = page.getByTestId("donor-preview")
+  await expect(preview).toContainText(nameOf("bo"))
+  await preview.getByRole("link", { name: "Open profile" }).click()
+  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("bo")}`))
+  await page.goBack()
+
+  await expect(bar(page)).toBeVisible()
+  await expect(listsButton(page)).toHaveAccessibleName(`Lists, ${TITLES.tagged} chosen`)
+  await expect(showMe(page)).toHaveValue("board")
+  await expect(count(page)).toHaveText(countLine(3))
+  await expectZz(page, ["ada", "bo", "cy"])
+  expect(await columnLabels(page)).toEqual(labelsOf(COLUMNS.tagged))
+})
+
+/* ───────── 7. A newer list than the page ───────── */
+
+test("a person who newly matches shows when the list is read, and the count follows", async ({ page }) => {
+  await openDonors(page)
+  await expect(rows(page).first()).toBeVisible()
+
+  // Added after the page read its people: the list knows her, the page does not yet.
+  const newcomer = await insertPerson(NEWCOMER, [{ date: TODAY, amount: 40 }])
+  await tagPerson(newcomer, tagIds.board as string)
+  try {
+    await choose(page, "tagged")
+    await expect(async () => {
+      const got = (await names(page)).filter((n) => n.startsWith(PREFIX)).sort()
+      expect(got).toEqual([nameOf("ada"), nameOf("bo"), nameOf("cy"), NEWCOMER].sort())
+    }).toPass({ timeout: 15_000 })
+    await expect(count(page)).toHaveText(countLine(4))
+    await expect(page.getByTestId("showing-line")).toHaveText("Showing 1–4 of 4")
+  } finally {
+    await deleteDonors([newcomer])
+    created.delete(newcomer)
+  }
+})
+
+/* ───────── 8. Needs attention ───────── */
+
+test("a list naming a deleted tag: “This list needs attention.”, no rows, no count", async ({ page }) => {
+  await openDonors(page)
+  await choose(page, "attention")
+
+  const panel = page.getByTestId("list-attention")
+  await expect(panel).toBeVisible()
+  await expect(panel).toContainText(LIST_WORDS.attentionTitle)
+  await expect(panel).toContainText(LIST_WORDS.attentionBody)
+  await expect(rows(page)).toHaveCount(0)
+  await expect(count(page)).toHaveCount(0)
+  await expect(page.getByTestId("showing-line")).toHaveCount(0)
+  await expect(page.locator("body")).not.toContainText("on this list")
+  await reviewShot(page, "lists-t6-attention-1440")
+  // Nobody is listed, the tag's former people included.
+  await expect(page.locator("body")).not.toContainText(nameOf("ada"))
+})
+
+/* ───────── 9. A remembered list that is gone ───────── */
+
+test("a remembered list deleted meanwhile: back on Everyone with “That list is no longer here.”, once", async ({ page }) => {
+  const doomed = await insertList({
+    title: `${PREFIX} Doomed`,
+    createdBy: ownerId,
+    visibility: "private",
+    criteria: criteriaOf.tagged as Criteria,
+    columns: ["last_gift"],
+    minutesAgo: 1,
+  })
+  await openDonors(page)
+  await openPicker(page)
+  await page.locator(`[data-testid="list-option"][data-list-id="${doomed}"]`).click()
+  await expect(bar(page)).toBeVisible()
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  await deleteReports([doomed])
+  reportIds.delete(doomed)
+  await page.reload()
+  await expect(count(page)).toBeVisible()
+
+  await expect(toastText(page, LIST_WORDS.gone)).toHaveCount(1)
+  await expect(bar(page)).toHaveCount(0)
+  await expect(suggestions(page)).toBeVisible()
+  await expect(listsButton(page)).toHaveText(LIST_WORDS.button)
+  await expect(count(page)).toHaveText(peopleCount(await orgDonorCount()))
+  // It is forgotten: nothing asks for it again, so the message is not repeated.
+  const remembered = await page.evaluate((key) => window.sessionStorage.getItem(key), LIST_STATE_KEY)
+  expect(JSON.parse(remembered ?? "{}").list ?? null).toBeNull()
+  await page.reload()
+  await expect(count(page)).toBeVisible()
+  await expect(rows(page).first()).toBeVisible()
+  await expect(toastText(page, LIST_WORDS.gone)).toHaveCount(0)
+})
+
+/* ───────── 10. Another organisation ───────── */
+
+test("another organisation's list id in the tab's memory opens nothing; its person never shows", async ({ page }) => {
+  // The reads behind the page, asked directly.
+  expect(await loadStoredReport(admin, orgId, otherOrg.listId)).toBeNull()
+  expect(await loadStoredReport(admin, otherOrg.id, otherOrg.listId)).not.toBeNull()
+  const everyone = await runMembers(admin, orgId, { criteria: { conditions: [] }, clock: clock() })
+  expect(everyone.donorIds).not.toContain(otherOrg.donorId)
+  expect(everyone.donorIds.length).toBe(await orgDonorCount())
+  const looked = await runMembers(admin, orgId, { criteria: { conditions: [{ kind: "owner", who: ownerId }] }, clock: clock() })
+  expect(looked.donorIds).not.toContain(otherOrg.donorId)
+  expect(looked.donorIds).toContain(idOf("ada"))
+
+  // The tab "remembers" their list.
+  const remembered = serialiseListState({ ...DEFAULT_LIST_STATE, list: { id: otherOrg.listId, criteria: null, columns: null } })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(LIST_URL)
+  await expect(count(page)).toBeVisible()
+  await page.evaluate(([key, value]) => window.sessionStorage.setItem(key, value), [LIST_STATE_KEY, remembered] as const)
+  await page.reload()
+  await expect(count(page)).toBeVisible()
+
+  await expect(toastText(page, LIST_WORDS.gone)).toHaveCount(1)
+  await expect(bar(page)).toHaveCount(0)
+  await expect(count(page)).toHaveText(peopleCount(await orgDonorCount()))
+  await expect(page.locator("body")).not.toContainText(OTHER.donor)
+  await expect(page.locator("body")).not.toContainText(OTHER.list)
+
+  // Nor in the picker, nor by name.
+  await openPicker(page)
+  await expect(picker(page)).not.toContainText(OTHER.list)
+  await page.keyboard.press("Escape")
+  await showMe(page).fill("Quinn Elsewhere")
+  await expect(page.getByTestId("donors-empty")).toBeVisible()
+})
+
+/* ───────── 11. Switch off ───────── */
+
+test("with experience_v2 switched off the old list is back", async ({ page }) => {
+  await setFeature(orgId, "experience_v2", false)
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(LIST_URL)
+    await expect(page.getByRole("columnheader", { name: "Lifetime Amount" })).toBeVisible()
+    await expect(page.getByTestId("donors-v2")).toHaveCount(0)
+    await expect(page.getByTestId("lists-button")).toHaveCount(0)
+  } finally {
+    await setFeature(orgId, "experience_v2", true)
+  }
+})

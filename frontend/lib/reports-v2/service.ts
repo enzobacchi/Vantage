@@ -29,7 +29,7 @@ import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 import type { Json } from "@/types/database"
 
 import { belongsToOrg, compile } from "./criteria"
-import { mayBeIncomplete } from "./members"
+import { mayBeIncomplete, passesLate, type LateFacts } from "./members"
 import { buildRows, defaultSort, sortRows, storedCell, totalOf } from "./results"
 import {
   NO_OWNER,
@@ -437,6 +437,87 @@ async function run(
     }
   }
   return { answer, columnRows }
+}
+
+// ── Who is on a list (ids only) ─────────────────────────────────────────────
+
+/** The organisation's donor ids, optionally only those one person (or no one) looks after. */
+async function loadDonorIds(admin: Admin, orgId: string, owner: string | null): Promise<string[]> {
+  type Row = { id: string }
+  const rows = await fetchAllRows<Row>((start, end) => {
+    let query = admin.from("donors").select("id").eq("org_id", orgId)
+    if (owner !== null) query = owner === NO_OWNER ? query.is("assigned_to", null) : query.eq("assigned_to", owner)
+    return query.order("id").range(start, end) as unknown as PageResult<Row>
+  })
+  return rows.map((r) => r.id)
+}
+
+async function countDonors(admin: Admin, orgId: string): Promise<number> {
+  const { count, error } = await admin.from("donors").select("id", { count: "exact", head: true }).eq("org_id", orgId)
+  if (error || count === null) throw new Error(error?.message ?? "The donor count could not be read.")
+  return count
+}
+
+/**
+ * The people a list holds, as ids: the same rule as `run()` (the engine's cut, then
+ * `passesLate`), reading only what the conditions need and never building rows. The Donors
+ * screen joins the ids to the people it already has.
+ */
+export async function runMembers(
+  admin: Admin,
+  orgId: string,
+  a: { criteria: Criteria; clock: Clock }
+): Promise<{ donorIds: string[]; mayBeIncomplete: boolean }> {
+  const compiled = compile(a.criteria, a.clock)
+  const engineNeeded = compiled.filters.length > 0
+  const owner = compiled.owner
+
+  // Identical windows are read once.
+  const byKey = new Map<string, Promise<Map<string, number>>>()
+  const sums = compiled.windows.map((w) => {
+    const key = `${w.from}|${w.to}`
+    let p = byKey.get(key)
+    if (!p) {
+      p = loadWindowSums(admin, orgId, w.from, w.to)
+      byKey.set(key, p)
+    }
+    return p
+  })
+
+  const [engine, orgCount, ownerIds, index, windowSums] = await Promise.all([
+    engineNeeded
+      ? runFilterQuery({ orgId, filters: compiled.filters, selectedColumns: [], allowEmpty: true })
+      : Promise.resolve(null),
+    // Only the "may be incomplete" flag needs the size of the organisation, and only after an engine cut.
+    engineNeeded ? countDonors(admin, orgId) : Promise.resolve(0),
+    owner !== null ? loadDonorIds(admin, orgId, owner) : Promise.resolve(null),
+    compiled.monthlyMissed ? loadIndex(admin, orgId) : Promise.resolve(null),
+    Promise.all(sums),
+  ])
+  const monthly = index === null ? null : new Set(await loadMonthlyStopped(admin, orgId, index, a.clock.today))
+
+  let candidates: string[]
+  if (engine !== null) {
+    candidates = engine.rows.map((r) => r.id).filter((id): id is string => typeof id === "string")
+  } else if (ownerIds !== null) {
+    candidates = ownerIds
+  } else if (index !== null) {
+    candidates = index.map((r) => r.id)
+  } else {
+    candidates = await loadDonorIds(admin, orgId, null)
+  }
+  const matched = candidates.length
+
+  const owned = ownerIds === null ? null : new Set(ownerIds)
+  const facts: LateFacts = {
+    windowSums,
+    ownerMatches: (id) => owned !== null && owned.has(id),
+    monthlyMissedIds: monthly,
+  }
+  return {
+    donorIds: candidates.filter((id) => passesLate(id, compiled, facts)),
+    mayBeIncomplete: mayBeIncomplete({ engineNeeded, orgCount, narrowsLate: compiled.narrowsLate, matched }),
+  }
 }
 
 /** The export columns' database fields for these donors, filtered by the organisation. */

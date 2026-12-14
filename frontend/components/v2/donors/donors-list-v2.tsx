@@ -15,6 +15,9 @@ import { useChatOverlay } from "@/components/chat/chat-provider"
 import { useNav } from "@/components/nav-context"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
+import { ListBar } from "@/components/v2/donor-lists/list-bar"
+import { ListsPicker, useLists } from "@/components/v2/donor-lists/lists-picker"
+import { useList } from "@/components/v2/donor-lists/use-list"
 import { ViewToggle } from "@/components/v2/donor-map/view-toggle"
 import { AddPersonDialog } from "@/components/v2/donors/add-person-dialog"
 import { BulkBar } from "@/components/v2/donors/bulk-bar"
@@ -25,7 +28,8 @@ import { FieldsTagsSheet } from "@/components/v2/donors/fields-tags-sheet"
 import { ShowMe } from "@/components/v2/donors/show-me"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import type { PageValues } from "@/lib/catalogue/cells"
-import { readColumns } from "@/lib/catalogue/columns"
+import { barState, listCount, shownColumns } from "@/lib/donor-lists/view"
+import { askMakerLine, countLine, droppedLine, incompleteLine, LIST_WORDS } from "@/lib/donor-lists/words"
 import { FIELDS_PARAM, SETUP_WORDS } from "@/lib/donor-setup/rules"
 import { CHIP_LABEL, visibleChips } from "@/lib/donors-list/chips"
 import { isDonorId, peopleCount, showingLine } from "@/lib/donors-list/format"
@@ -34,10 +38,12 @@ import { runQuery } from "@/lib/donors-list/query"
 import { suggestFilters } from "@/lib/donors-list/show-me"
 import { defaultSortFor } from "@/lib/donors-list/sort"
 import { STAND_LABEL, standOf, toStandContext } from "@/lib/donors-list/stand"
+import type { ReportListItem } from "@/lib/reports-v2/types"
 import {
   NO_OWNER,
   type ChipKey,
   type FilterSuggestion,
+  type ListChoice,
   type ListState,
   type SortKey,
   type Standing,
@@ -72,6 +78,11 @@ function ownerPillLabel(owner: string, data: DonorsListV2Data): string {
   return first ? `${first} looks after` : "Someone looks after"
 }
 
+/** True when both name the same list: the saved one by id, an unsaved one by being unsaved. */
+function sameList(a: ListChoice | null, b: ListChoice | null): boolean {
+  return a !== null && b !== null && a.id === b.id
+}
+
 function ListLoading() {
   return (
     <div aria-busy="true">
@@ -104,6 +115,9 @@ export function DonorsListV2() {
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [adding, setAdding] = React.useState(false)
   const [setup, setSetup] = React.useState(false)
+  /** The name of the list just picked, shown until the list itself is read. */
+  const [pickedName, setPickedName] = React.useState<{ id: string; title: string } | null>(null)
+  const lists = useLists()
 
   const requestId = React.useRef(0)
   const hasData = React.useRef(false)
@@ -272,8 +286,29 @@ export function DonorsListV2() {
 
   const standingOk = data?.standing.ok ?? true
   const meterOn = data?.features.meter ?? false
-  // No list chosen: the usual columns (lib/catalogue), with the figures fetched for the rows on screen.
-  const columns = React.useMemo(() => readColumns(null, { meter: meterOn }).columns, [meterOn])
+  // The chosen list, read with every reload of the people. Nothing is asked for with no list chosen.
+  const choice = state.list
+  const listView = useList({
+    choice,
+    listVersion,
+    enabled: data !== null,
+    onGone: (gone) => {
+      setState((s) => (sameList(s.list, gone) ? { ...s, list: null, page: 0 } : s))
+      toast(LIST_WORDS.gone)
+    },
+    onFailed: (lost) => {
+      setState((s) => (sameList(s.list, lost) ? { ...s, list: null, page: 0 } : s))
+      toast.error(LIST_WORDS.loadError)
+    },
+  })
+  const listMeta = listView.status === "ready" || listView.status === "attention" ? listView.meta : null
+  const listMembers = listView.status === "ready" ? listView.members : null
+  // The usual columns with no list chosen, else the list's (lib/catalogue), with the figures
+  // fetched for the rows on screen.
+  const columns = React.useMemo(
+    () => shownColumns(choice, listMeta, { meter: meterOn }),
+    [choice, listMeta, meterOn]
+  )
   const values = React.useMemo<PageValues>(() => ({ given_this_year: given }), [given])
   // When the organisation chooses who has a meter: the people switched on (null = everyone has one).
   const meterChoice = data?.meterChoice ?? null
@@ -297,9 +332,31 @@ export function DonorsListV2() {
 
   const result = React.useMemo(
     () =>
-      data && ctx ? runQuery(data.rows, { ...state, chip, tagId, owner, q: deferredQ }, ctx, members) : null,
-    [data, ctx, state, chip, tagId, owner, deferredQ, members]
+      data && ctx
+        ? runQuery(data.rows, { ...state, chip, tagId, owner, q: deferredQ }, ctx, members, listMembers)
+        : null,
+    [data, ctx, state, chip, tagId, owner, deferredQ, members, listMembers]
   )
+
+  // The list's count is the people of it that are on this page's index. When the list holds
+  // someone the index does not (added since it was read), the people are read again, once per list.
+  const rowsLoaded = data?.rows
+  const onList = React.useMemo(
+    () => (listMembers !== null && rowsLoaded ? listCount(listMembers, rowsLoaded) : null),
+    [listMembers, rowsLoaded]
+  )
+  const caughtUpFor = React.useRef<string | null>(null)
+  const choiceId = choice === null ? null : (choice.id ?? "new")
+  const behind = onList !== null && onList.unknown > 0
+  React.useEffect(() => {
+    if (choiceId === null) {
+      caughtUpFor.current = null
+      return
+    }
+    if (!behind || caughtUpFor.current === choiceId) return
+    caughtUpFor.current = choiceId
+    void reload()
+  }, [choiceId, behind, reload])
 
   // Keep the remembered page equal to the one shown (it clamps when the list gets shorter).
   const shownPage = result?.page
@@ -395,6 +452,24 @@ export function DonorsListV2() {
     else change({ owner: owner === s.owner ? null : s.owner, ...(owner === s.owner ? {} : { q: "" }) })
   }
 
+  function pickList(item: ReportListItem) {
+    setPickedName({ id: item.id, title: item.title })
+    if (choice?.id === item.id && choice.criteria === null && choice.columns === null) return
+    // A list replaces the suggestion and the tag, and starts whole: no words, no owner.
+    change({
+      list: { id: item.id, criteria: null, columns: null },
+      chip: "everyone",
+      tagId: null,
+      owner: null,
+      q: "",
+      sort: defaultSortFor("everyone"),
+    })
+  }
+
+  function showEveryone() {
+    change({ list: null, q: "", owner: null })
+  }
+
   function goToPage(page: number) {
     change({ page })
     requestAnimationFrame(() => listBox.current?.scrollIntoView({ block: "nearest" }))
@@ -447,7 +522,7 @@ export function DonorsListV2() {
   }))
 
   const filters: Array<{ suggestion: FilterSuggestion; on: boolean }> = []
-  if (tagId !== null) {
+  if (choice === null && tagId !== null) {
     const tag = data.tags.find((t) => t.id === tagId)
     if (tag) filters.push({ suggestion: { kind: "tag", tagId, label: `Tagged ${tag.name}` }, on: true })
   }
@@ -455,9 +530,36 @@ export function DonorsListV2() {
     filters.push({ suggestion: { kind: "owner", owner, label: ownerPillLabel(owner, data) }, on: true })
   }
   for (const s of suggestFilters(state.q, data.tags, data.owners, data.viewerId)) {
+    // With a list chosen there is one way of narrowing by kind: the list. Owners are still offered.
+    if (choice !== null && s.kind === "tag") continue
     const already = s.kind === "tag" ? s.tagId === tagId : s.owner === owner
     if (!already) filters.push({ suggestion: s, on: false })
   }
+
+  // The chosen list: its name, its line, and what the header and the foot of the table may state.
+  const listName =
+    choice === null
+      ? null
+      : (listMeta?.item.title ??
+        (choice.id !== null && pickedName?.id === choice.id ? pickedName.title : null) ??
+        (choice.id === null ? LIST_WORDS.newListName : null))
+  const listReady = listView.status === "ready"
+  const listIncomplete = listView.status === "ready" && listView.incomplete
+  const listPeople = onList?.count ?? 0
+  const listNotes: string[] = []
+  if (listIncomplete) listNotes.push(incompleteLine)
+  if (choice !== null && choice.columns === null && listMeta !== null && listMeta.droppedColumns > 0) {
+    listNotes.push(droppedLine(listMeta.droppedColumns))
+  }
+  const listBar =
+    choice === null ? null : (
+      <ListBar
+        name={listName ?? LIST_WORDS.button}
+        line={barState(choice, listMeta).line}
+        notes={listNotes}
+        onShowEveryone={showEveryone}
+      />
+    )
 
   const effectiveId = selectedId ?? (wide ? (result.rows[0]?.id ?? null) : null)
   const selectedRow = effectiveId === null ? null : (data.rows.find((r) => r.id === effectiveId) ?? null)
@@ -492,8 +594,40 @@ export function DonorsListV2() {
         </button>
       </div>
     )
-  } else if (loadingTag) {
+  } else if (loadingTag || listView.status === "loading") {
     listBody = <ListLoading />
+  } else if (listView.status === "attention") {
+    listBody = (
+      <div data-testid="list-attention" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
+        <p className="m-0 text-lg font-semibold">{LIST_WORDS.attentionTitle}</p>
+        <p className="m-0 max-w-[44ch] text-ink-2">
+          {LIST_WORDS.attentionBody}
+          {listView.meta.item.canManage ? "" : ` ${askMakerLine(listView.meta.item)}`}
+        </p>
+        <button type="button" onClick={showEveryone} className={BTN_SECONDARY}>
+          {LIST_WORDS.showEveryone}
+        </button>
+      </div>
+    )
+  } else if (choice !== null && listPeople === 0) {
+    listBody = (
+      <div data-testid="list-empty" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
+        <p className="m-0 text-lg font-semibold">{LIST_WORDS.emptyTitle}</p>
+        <p className="m-0 max-w-[44ch] text-ink-2">{LIST_WORDS.emptyBody}</p>
+        <button type="button" onClick={showEveryone} className={BTN_SECONDARY}>
+          {LIST_WORDS.showEveryone}
+        </button>
+      </div>
+    )
+  } else if (choice !== null && result.total === 0) {
+    listBody = (
+      <div data-testid="list-no-match" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
+        <p className="m-0 text-lg font-semibold">{LIST_WORDS.noMatchTitle}</p>
+        <button type="button" onClick={() => change({ q: "", owner: null })} className={BTN_SECONDARY}>
+          {LIST_WORDS.showWholeList}
+        </button>
+      </div>
+    )
   } else if (result.total === 0) {
     listBody = (
       <div data-testid="donors-empty" className="flex flex-col items-center gap-3 px-6 py-16 text-center">
@@ -541,7 +675,13 @@ export function DonorsListV2() {
         />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3.5 text-ink-2 tabular-nums">
           <p data-testid="showing-line" aria-live="polite" className="m-0">
-            {showingLine({ from: result.from, to: result.to, total: result.total, orgTotal: data.rows.length })}
+            {showingLine({
+              from: result.from,
+              to: result.to,
+              total: result.total,
+              orgTotal: choice === null ? data.rows.length : listPeople,
+              incomplete: listIncomplete,
+            })}
           </p>
           <div className="flex gap-2">
             <button
@@ -573,9 +713,20 @@ export function DonorsListV2() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h1 className="m-0 text-[28px]/[36px] font-bold tracking-[-0.025em] text-ink md:text-[32px]/[40px]">Donors</h1>
-          <p data-testid="donors-count" className="m-0 text-ink-2 tabular-nums">
-            {peopleCount(data.rows.length)}
-          </p>
+          {choice === null ? (
+            <p data-testid="donors-count" className="m-0 text-ink-2 tabular-nums">
+              {peopleCount(data.rows.length)}
+            </p>
+          ) : listView.status === "loading" ? (
+            <div aria-hidden="true" className="my-1 h-4 w-28 animate-pulse rounded-xl bg-surface-2 motion-reduce:animate-none" />
+          ) : listReady && !listIncomplete ? (
+            <p data-testid="donors-count" aria-live="polite" className="m-0 text-ink-2 tabular-nums">
+              {countLine(listPeople)}
+            </p>
+          ) : (
+            // No count is stated (the list needs attention, or may be incomplete): keep the line's room.
+            <div aria-hidden="true" className="h-6" />
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3">
           <ViewToggle current="list" />
@@ -605,6 +756,20 @@ export function DonorsListV2() {
           onChip={pickChip}
           filters={filters}
           onFilter={pickFilter}
+          lists={
+            <ListsPicker
+              chosenName={listName}
+              chosenId={choice?.id ?? null}
+              hasChoice={choice !== null}
+              lists={lists.data}
+              onOpen={lists.refresh}
+              onRetry={lists.refresh}
+              onEveryone={showEveryone}
+              onPick={pickList}
+            />
+          }
+          bar={listBar}
+          placeholder={choice === null ? undefined : LIST_WORDS.placeholder}
         />
       </section>
 
@@ -661,7 +826,7 @@ export function DonorsListV2() {
         onChanged={() => void reload()}
         onShowTag={(id) => {
           setSetup(false)
-          change({ tagId: id, q: "", chip: "everyone", owner: null })
+          change({ tagId: id, q: "", chip: "everyone", owner: null, list: null })
         }}
       />
 

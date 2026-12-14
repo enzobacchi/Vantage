@@ -6,10 +6,13 @@
  * How nothing goes twice, and nothing is lost: each email has its own stamp on the subscription
  * row. A run claims the stamp first (one update that only succeeds while it is empty), then sends.
  * If the send fails, the stamp is cleared again so the next daily run tries once more.
+ *
+ * The same run also tells Enzo, once per organisation, about free trials that have not got going:
+ * a few days in and still no donors (signup follow-up, 2026-12-13).
  */
 
 import { PLANS, billingPageUrl } from "@/lib/subscription"
-import { cleanBookingUrl, isTestAddress, type Email } from "@/lib/signup-follow-up/emails"
+import { cleanBookingUrl, isTestAddress, stalledTrialEmail, type Email } from "@/lib/signup-follow-up/emails"
 import type { SendMail } from "@/lib/signup-follow-up/send"
 import type { SubscriptionPlan } from "@/types/database"
 
@@ -28,6 +31,7 @@ export type StampColumn =
   | "trial_ending_soon_sent_at"
   | "trial_ended_sent_at"
   | "paid_thanks_sent_at"
+  | "stalled_alert_sent_at"
 
 export const STAGE_STAMP: Record<TrialStage, StampColumn> = {
   week_left: "trial_reminder_sent_at",
@@ -54,12 +58,28 @@ export function stageWindow(stage: TrialStage, now: Date): { after: string; unti
   }
 }
 
-export type Owner = { email: string; fullName: string | null; billingInterval: unknown }
+/** How many days a free trial may go with no donors before Enzo hears about it. */
+export const STALLED_AFTER_DAYS = 3
+
+/**
+ * The free trials worth a stalled check: the organisation was made at least STALLED_AFTER_DAYS
+ * ago and the trial is still running. Trials that ended before this shipped are never written to.
+ */
+export function stalledWindow(now: Date): { createdBefore: string; trialEndsAfter: string } {
+  return {
+    createdBefore: new Date(now.getTime() - STALLED_AFTER_DAYS * DAY_MS).toISOString(),
+    trialEndsAfter: now.toISOString(),
+  }
+}
+
+export type Owner = { email: string; fullName: string | null; billingInterval: unknown; phone?: string | null }
 
 export type NoteEnv = {
   FOUNDER_EMAIL_FROM?: string
   FOUNDER_BOOKING_URL?: string
   NEXT_PUBLIC_APP_URL?: string
+  /** Enzo's inbox for the stalled-trial alert; unset turns the alert off. */
+  FEEDBACK_EMAIL_TO?: string
 }
 
 type Common = {
@@ -70,6 +90,8 @@ type Common = {
 
 export type DueTrial = { id: string; orgId: string; trialEndsAt: string }
 
+export type StalledCandidate = { id: string; orgId: string; orgName: string | null; orgCreatedAt: string }
+
 export type TrialEmailDeps = Common & {
   now: Date
   /** Free trials (plan "trial", status "trialing") in the window whose stamp is still empty. */
@@ -77,9 +99,19 @@ export type TrialEmailDeps = Common & {
   /** Sets the stamp only if it is empty; true when this call set it. */
   claim: (subscriptionId: string, column: StampColumn) => Promise<boolean>
   release: (subscriptionId: string, column: StampColumn) => Promise<void>
+  /** Free trials in the window whose stalled_alert_sent_at is still empty, donors not yet counted. */
+  findStalled: (window: { createdBefore: string; trialEndsAfter: string }) => Promise<StalledCandidate[]>
+  countDonors: (orgId: string) => Promise<number>
 }
 
-export type RunSummary = { sent: number; skipped: number; failed: number; errors: string[] }
+export type RunSummary = {
+  sent: number
+  skipped: number
+  failed: number
+  errors: string[]
+  /** Stalled-trial alerts sent to Enzo. */
+  stalled: number
+}
 
 function sender(env: NoteEnv): string {
   return env.FOUNDER_EMAIL_FROM?.trim() || NOTIFICATIONS_FROM
@@ -112,7 +144,7 @@ function message(e: unknown): string {
 
 /** The daily run: every stage, every due trial. Never throws for one trial's failure. */
 export async function runTrialEmails(deps: TrialEmailDeps): Promise<RunSummary> {
-  const summary: RunSummary = { sent: 0, skipped: 0, failed: 0, errors: [] }
+  const summary: RunSummary = { sent: 0, skipped: 0, failed: 0, errors: [], stalled: 0 }
 
   for (const stage of TRIAL_STAGES) {
     const column = STAGE_STAMP[stage]
@@ -139,7 +171,69 @@ export async function runTrialEmails(deps: TrialEmailDeps): Promise<RunSummary> 
       }
     }
   }
+
+  await alertStalledTrials(deps, summary)
   return summary
+}
+
+const STALLED_STAMP: StampColumn = "stalled_alert_sent_at"
+
+/**
+ * Tells Enzo about each free trial that is STALLED_AFTER_DAYS in with no donors, once: the stamp
+ * is claimed before sending and cleared if the send fails. A trial that adds a donor first is
+ * never stamped. Test logins are stamped and skipped, like the trial emails.
+ */
+async function alertStalledTrials(deps: TrialEmailDeps, summary: RunSummary): Promise<void> {
+  const enzo = deps.env.FEEDBACK_EMAIL_TO?.trim()
+  if (!enzo) return
+
+  let candidates: StalledCandidate[]
+  try {
+    candidates = await deps.findStalled(stalledWindow(deps.now))
+  } catch (e) {
+    summary.errors.push(`stalled: ${message(e)}`)
+    return
+  }
+
+  for (const trial of candidates) {
+    try {
+      if ((await deps.countDonors(trial.orgId)) > 0) continue
+      if (!(await deps.claim(trial.id, STALLED_STAMP))) continue
+    } catch (e) {
+      // Nothing was sent and nothing stays stamped: tomorrow's run looks again.
+      summary.errors.push(`stalled ${trial.id}: ${message(e)}`)
+      continue
+    }
+
+    let outcome: Outcome
+    try {
+      const owner = await deps.findOwner(trial.orgId)
+      if (owner && isTestAddress(owner.email)) {
+        outcome = { kind: "skipped" }
+      } else {
+        const email = stalledTrialEmail({
+          orgName: trial.orgName,
+          ownerName: owner?.fullName ?? null,
+          email: owner?.email ?? null,
+          phone: owner?.phone ?? null,
+          signedUpAt: trial.orgCreatedAt,
+          now: deps.now,
+        })
+        await deps.send({ from: NOTIFICATIONS_FROM, to: enzo, ...email, replyTo: owner?.email })
+        outcome = { kind: "sent" }
+      }
+    } catch (e) {
+      outcome = { kind: "failed", reason: message(e) }
+    }
+
+    if (outcome.kind === "sent") summary.stalled++
+    else if (outcome.kind === "skipped") summary.skipped++
+    else {
+      summary.failed++
+      summary.errors.push(`stalled ${trial.id}: ${outcome.reason}`)
+      await releaseQuietly(() => deps.release(trial.id, STALLED_STAMP))
+    }
+  }
 }
 
 type Outcome = { kind: "sent" } | { kind: "skipped" } | { kind: "failed"; reason: string }

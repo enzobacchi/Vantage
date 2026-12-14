@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { cleanBookingUrl, founderWelcomeEmail, isTestAddress, signupHeadsUpEmail } from "./emails"
+import { cleanBookingUrl, founderWelcomeEmail, isTestAddress, signupHeadsUpEmail, stalledTrialEmail } from "./emails"
 import { cleanPhone } from "./phone"
 
 const HOSTILE = `<b>"x"&</b>`
@@ -172,5 +172,32 @@ describe("signupHeadsUpEmail", () => {
     const e = headsUp({ fullName: HOSTILE, orgName: HOSTILE, phone: HOSTILE })
     expect(e.html).not.toContain(HOSTILE)
     expect(e.subject).not.toMatch(/[\r\n]/)
+  })
+})
+
+describe("stalledTrialEmail", () => {
+  const base = {
+    orgName: "Grace <b>Church</b>",
+    ownerName: "Ruth Ames",
+    email: "ruth@grace.org",
+    phone: "+1 269-555-0142",
+    signedUpAt: "2027-01-09T15:00:00Z",
+    now: new Date("2027-01-10T16:00:00Z"),
+  }
+
+  it("escapes what the signup typed and links email and phone", () => {
+    const { html, subject } = stalledTrialEmail(base)
+    expect(subject).toBe("No donors yet: Grace <b>Church</b> (1 day in)")
+    expect(html).toContain("Grace &lt;b&gt;Church&lt;/b&gt;")
+    expect(html).not.toContain("<b>Church")
+    expect(html).toContain('href="mailto:ruth@grace.org"')
+    expect(html).toContain('href="tel:+12695550142"')
+  })
+
+  it("falls back to the owner's name when the organisation has no real name", () => {
+    const { subject, text } = stalledTrialEmail({ ...base, orgName: "My Organization", phone: null })
+    expect(subject).toBe("No donors yet: Ruth Ames (1 day in)")
+    expect(text).toContain("Organisation: not given")
+    expect(text).toContain("Phone: not given")
   })
 })

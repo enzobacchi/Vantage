@@ -4,6 +4,9 @@
  * do-not-email list are passed in.
  */
 
+import { classifyStored } from "@/lib/reports-v2/criteria"
+import type { Criteria, StoredReport } from "@/lib/reports-v2/types"
+
 import { MAX_RECIPIENTS_PER_MAILING } from "./caps"
 import { normaliseEmail } from "./links"
 import type {
@@ -241,4 +244,20 @@ export function audienceLabel(
   if (!group) return extra
   const base = groupLabel(group, names)
   return extra ? `${base} and ${extra}` : base
+}
+
+/**
+ * The conditions a saved report gives Mailings as a group, or null when it is
+ * not offered as one. The one reader is Reports' own `classifyStored`, so the
+ * two screens cannot disagree about what a report means; a fixed copy (a v1
+ * list, or filters Reports cannot read) is never a group.
+ *
+ * Nor is a list with no conditions (everyone, saved on Donors for its
+ * columns): Mailings has its own "everyone" group, and a list's name must never
+ * stand for the whole organisation (Enzo, 2026-12-14).
+ */
+export function reportGroupCriteria(report: StoredReport): Criteria | null {
+  const kind = classifyStored(report)
+  if (kind.kind !== "live") return null
+  return kind.criteria.conditions.length > 0 ? kind.criteria : null
 }

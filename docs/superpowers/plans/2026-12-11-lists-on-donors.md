@@ -533,8 +533,10 @@ expect(listFileName("???", "2026-12-11")).toBe("vantage-list-2026-12-11.csv")
 - A list's saved CSV copy (what the phone shows) is written on every save, as for reports. For an
   everyone list in a large organisation that is a large `content` cell; nothing reads it on Donors.
 - A saved list is offered as a group in Mailings like any report, and is not offered when it has
-  no engine filter rows (an everyone list). The "group wider than the report" problem found in the
-  design is its own fix and is not made worse here.
+  no conditions (an everyone list). The "group wider than the report" problem found in the
+  design was its own fix (PR #88). Since that fix Mailings reads a report the way Reports does, so
+  after the rebase onto `main` (2026-12-14) an everyone list would have been offered; Enzo chose
+  to leave it out, and `reportGroupCriteria` (`lib/mailings/audience.ts`) now says so in code.
 - v1's regenerate route can replace `filter_criteria` for a report its maker names, dropping
   `listColumns` as it already drops `v2`. A v2 organisation has no screen that calls it.
 - The remembered list is per browser tab; a new tab opens on Everyone.

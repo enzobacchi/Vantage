@@ -8,10 +8,12 @@ import {
   isIsoDate,
   leftOutSentence,
   quickRange,
+  reportGroupCriteria,
   resolveAudience,
   toAudiencePreview,
 } from "./audience"
 import type { Candidate, LeftOut } from "./types"
+import type { StoredReport } from "@/lib/reports-v2/types"
 
 const c = (donorId: string, name: string, email: string | null, firstName: string | null = null): Candidate => ({
   donorId,
@@ -242,5 +244,43 @@ describe("dates", () => {
     expect(gaveLastYearNotThis("2024-12-31", "2026-12-04")).toBe(false)
     expect(gaveLastYearNotThis(null, "2026-12-04")).toBe(false)
     expect(gaveLastYearNotThis("garbage", "2026-12-04")).toBe(false)
+  })
+})
+
+describe("reportGroupCriteria", () => {
+  const base: StoredReport = {
+    id: "r1",
+    title: "A report",
+    type: "CSV",
+    createdAt: "2026-03-11T00:00:00Z",
+    createdBy: null,
+    visibility: "shared",
+    folderId: null,
+    source: "v2",
+    filters: null,
+    v2: null,
+    selectedColumns: null,
+    listColumns: null,
+  }
+  const tagged = { conditions: [{ kind: "zip", text: "328" }] }
+
+  it("a report with conditions is a group, with those conditions", () => {
+    expect(reportGroupCriteria({ ...base, v2: tagged })).toEqual(tagged)
+  })
+
+  it("a list with conditions is a group like any report", () => {
+    expect(reportGroupCriteria({ ...base, v2: tagged, listColumns: ["email", "phone"] })).toEqual(tagged)
+  })
+
+  it("a list of everyone (no conditions) is not a group: its name must not stand for the whole organisation", () => {
+    expect(reportGroupCriteria({ ...base, v2: { conditions: [] }, listColumns: ["email", "phone"] })).toBeNull()
+  })
+
+  it("a fixed copy is not a group", () => {
+    expect(reportGroupCriteria({ ...base, source: null, filters: [{ field: "state", operator: "is_exactly", value: "ND" }] })).toBeNull()
+  })
+
+  it("a v1 donor-list report is not a group", () => {
+    expect(reportGroupCriteria({ ...base, type: "crm", v2: tagged })).toBeNull()
   })
 })

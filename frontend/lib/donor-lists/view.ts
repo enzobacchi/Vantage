@@ -2,7 +2,7 @@
 
 import { readColumns, sameColumns } from "@/lib/catalogue/columns"
 import type { PartId } from "@/lib/catalogue/parts"
-import type { IndexRow, ListChoice, SortKey } from "@/lib/donors-list/types"
+import type { ChipKey, IndexRow, ListChoice, SortKey } from "@/lib/donors-list/types"
 import { sameCriteria } from "@/lib/reports-v2/criteria"
 import type { Criteria, ReportListItem } from "@/lib/reports-v2/types"
 
@@ -37,6 +37,15 @@ export function shownColumns(choice: ListChoice | null, meta: ListMeta | null, f
   return meta ? meta.columns : readColumns(null, features).columns
 }
 
+/**
+ * The columns the table draws. With no list chosen, the Biggest givers suggestion puts Lifetime giving
+ * first, since that is the figure it ranks by; a chosen list's columns are never touched.
+ */
+export function tableColumns(columns: readonly PartId[], chip: ChipKey, listChosen: boolean): PartId[] {
+  if (listChosen || chip !== "biggest_givers" || columns.includes("lifetime")) return [...columns]
+  return ["lifetime", ...columns]
+}
+
 /** The people rule now in force: the unsaved one, else the stored one. */
 export function currentCriteria(choice: ListChoice, meta: ListMeta | null): Criteria | null {
   return choice.criteria ?? meta?.criteria ?? null
@@ -60,6 +69,10 @@ const SORT_COLUMN: Partial<Record<SortKey, PartId>> = {
   last_gift_desc: "last_gift",
   last_gift_asc: "last_gift",
   meter_desc: "meter",
+  lifetime_desc: "lifetime",
+  lifetime_asc: "lifetime",
+  given_desc: "given_this_year",
+  given_asc: "given_this_year",
 }
 
 /** A sort needs its column on screen: a list without it is listed A to Z. */

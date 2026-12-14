@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest"
 import { DEFAULT_COLUMNS, type PartId } from "@/lib/catalogue/parts"
 import type { IndexRow, ListChoice } from "@/lib/donors-list/types"
 import type { Criteria, ReportListItem } from "@/lib/reports-v2/types"
-import { barState, currentCriteria, isChanged, listCount, peopleKey, shownColumns, sortFor, type ListMeta } from "./view"
+import { barState, currentCriteria, isChanged, listCount, peopleKey, shownColumns, sortFor, tableColumns, type ListMeta } from "./view"
 
 const C: Criteria = { conditions: [] }
 const ID = "3f2b8c1e-5a4d-4e6f-8b7a-1c2d3e4f5a6b"
@@ -128,6 +128,23 @@ describe("peopleKey", () => {
   })
 })
 
+describe("tableColumns", () => {
+  it("shows Lifetime giving first for Biggest givers when no list is chosen", () => {
+    expect(tableColumns(["given_this_year", "last_gift"], "biggest_givers", false)).toEqual([
+      "lifetime",
+      "given_this_year",
+      "last_gift",
+    ])
+  })
+  it("changes nothing for any other suggestion, or when the column is already there", () => {
+    expect(tableColumns(["given_this_year"], "everyone", false)).toEqual(["given_this_year"])
+    expect(tableColumns(["last_gift", "lifetime"], "biggest_givers", false)).toEqual(["last_gift", "lifetime"])
+  })
+  it("leaves a chosen list's columns alone", () => {
+    expect(tableColumns(["email"], "biggest_givers", true)).toEqual(["email"])
+  })
+})
+
 describe("sortFor", () => {
   it("keeps a sort whose column is on screen", () => {
     expect(sortFor("last_gift_desc", ["last_gift"])).toBe("last_gift_desc")
@@ -138,6 +155,12 @@ describe("sortFor", () => {
     expect(sortFor("last_gift_desc", ["email"])).toBe("name_asc")
     expect(sortFor("last_gift_asc", [])).toBe("name_asc")
     expect(sortFor("meter_desc", ["last_gift"])).toBe("name_asc")
+  })
+  it("a sort by money needs its column too", () => {
+    expect(sortFor("lifetime_desc", ["lifetime"])).toBe("lifetime_desc")
+    expect(sortFor("lifetime_asc", ["last_gift"])).toBe("name_asc")
+    expect(sortFor("given_desc", ["given_this_year"])).toBe("given_desc")
+    expect(sortFor("given_asc", ["lifetime"])).toBe("name_asc")
   })
   it("always keeps a sort by name", () => {
     expect(sortFor("name_asc", [])).toBe("name_asc")

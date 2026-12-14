@@ -7,13 +7,14 @@ import type { ChipKey, IndexRow, StandContext } from "./types"
 
 export const CHIP_LABEL: Record<ChipKey, string> = {
   everyone: "Everyone",
+  biggest_givers: "Biggest givers",
   lapsed_this_year: "Gave last year, not yet this year",
   first_this_month: "First gift this month",
   ready_or_close: "Ready or close to an ask",
   slipping: "Slipping away",
 }
 
-const ORDER: readonly ChipKey[] = ["everyone", "lapsed_this_year", "first_this_month", "ready_or_close", "slipping"]
+const ORDER: readonly ChipKey[] = ["everyone", "biggest_givers", "lapsed_this_year", "first_this_month", "ready_or_close", "slipping"]
 
 export function visibleChips(features: { meter: boolean }): ChipKey[] {
   return ORDER.filter((key) => key !== "ready_or_close" || features.meter)
@@ -23,6 +24,9 @@ export function chipMatches(chip: ChipKey, row: IndexRow, ctx: StandContext): bo
   switch (chip) {
     case "everyone":
       return true
+    case "biggest_givers":
+      // Everyone who has given, listed biggest first (the order is `defaultSortFor`'s).
+      return row.lifetime !== null && row.lifetime > 0
     case "lapsed_this_year": {
       const last = row.lastGiftDate
       if (last === null) return false

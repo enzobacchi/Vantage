@@ -41,6 +41,11 @@ describe("parseListState", () => {
     expect(parseListState('{"sort":"zzz"}', ALL).sort).toBe("last_gift_desc")
     expect(parseListState('{"sort":"meter_desc"}', ALL).sort).toBe("meter_desc")
   })
+  it("remembers a sort by money", () => {
+    for (const sort of ["lifetime_desc", "lifetime_asc", "given_desc", "given_asc"]) {
+      expect(parseListState(JSON.stringify({ sort }), ALL).sort).toBe(sort)
+    }
+  })
   it("clips q to 100 characters and ignores a non-string q", () => {
     expect(parseListState(JSON.stringify({ q: "x".repeat(300) }), ALL).q).toHaveLength(100)
     expect(parseListState('{"q":5}', ALL).q).toBe("")

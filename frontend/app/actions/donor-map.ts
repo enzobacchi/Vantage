@@ -90,6 +90,7 @@ export async function getDonorMapV2(input: { timeZone?: string }): Promise<Donor
       state: p.state,
       lastGiftDate: p.lastGiftDate,
       lastGiftAmount: p.lastGiftAmount,
+      lifetime: p.lifetimeGiving,
       assignedTo: p.assignedTo,
     }))
     const [firstGifts, monthlyStopped, team] = await Promise.allSettled([

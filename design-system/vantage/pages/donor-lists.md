@@ -82,7 +82,7 @@ Opens from **Columns**. 360px; a bottom sheet under 768px. Title "Columns", then
 - A new column's cells show a short bar until their figures arrive (50 rows at a time).
 - The table grows by each column's width and scrolls in its own box, Person pinned. With the usual
   five it is exactly as wide as today.
-- Sorting is still Person and Last gift only. A list with no Last gift column opens A to Z.
+- Sorting is by Person, Last gift, Lifetime giving and Given this year, each from its own heading (the two money columns since 2026-12-14). A sort whose column the list does not show falls back to A to Z.
 
 ## Making and changing a list
 
@@ -168,7 +168,7 @@ Opens from **Columns**. 360px; a bottom sheet under 768px. Title "Columns", then
 Nothing is on screen that is not real. These wait:
 
 - Custom fields as columns and conditions (slice 1b); asking Scout for a list (slice 2).
-- Reordering columns; a sort saved with a list; sorting by the new columns.
+- Reordering columns; a sort saved with a list; sorting by First gift, Meter, Where they stand, Owner, Tags, Email or Phone.
 - A link in the address that opens a list; "Open on Donors" from Reports.
 - Filing a list in a folder from Donors (it is in Reports).
 - Address, town on its own, and gift count as columns: none asked for yet.

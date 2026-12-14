@@ -7,7 +7,7 @@
 > Designed with the `ui-ux-pro-max` skill (2026-12-14). Owner's decisions, 2026-12-14: lists with a
 > field condition are offered as group-email audiences; a choice field also offers "is not one of",
 > which includes people with no answer.
-> **Status:** not built.
+> **Status:** built (2026-12-14, branch `feat/list-fields`). See "As built" at the end.
 
 ## The job
 
@@ -170,3 +170,17 @@ Nothing is on screen that is not real. These wait:
   already mean tags on this table.
 - The skill suggests validating on blur. Inputs are checked when "Show these people" is pressed and
   then on every change, because the window is short and the rows sit next to each other.
+
+## As built
+
+Words and choices added while building, beyond the plan's own list:
+
+- The rule menu in a field row is named "Rule". A choice field's ticks are a group named
+  "{field}, one of" or "{field}, not one of", because the row itself is already named by the field.
+- A row whose field was deleted reads "A field that was removed" and offers only Remove.
+- The "is between" pair reads "{from} and {to}" on one line from 768px; two dates sit together on
+  the line under the rule.
+- A number box does not take a negative number (the window's existing number box does not).
+- In Reports, a saved report whose field was deleted opens as nobody, and its sentence names
+  "a field that was removed". "Needs attention" shows on Donors only, as for a deleted tag.
+- A column remembered in a browser tab for a field deleted since is not drawn and is not saved.

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import dynamic from "next/dynamic"
-import { useParams, useRouter } from "next/navigation"
+import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { toast } from "sonner"
 import {
   ArrowLeft,
@@ -1063,6 +1063,12 @@ const DonorProfileV2 = dynamic(
 export default function DonorProfilePage() {
   const { ui } = useAppShell()
   const { id } = useParams<{ id: string }>()
+  // Opened from the donors map (`?from=map`): the back link goes to the map, which reopens where it was left.
+  const fromMap = useSearchParams().get("from") === "map"
   // Keyed by donor so the v2 screen starts clean when moving from one donor to another.
-  return ui === "v2" ? <DonorProfileV2 key={id} donorId={id} /> : <DonorProfileV1 />
+  return ui === "v2" ? (
+    <DonorProfileV2 key={id} donorId={id} backTo={fromMap ? "map" : "donors"} />
+  ) : (
+    <DonorProfileV1 />
+  )
 }

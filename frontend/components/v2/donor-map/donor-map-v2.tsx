@@ -15,6 +15,9 @@
  * - A fresh visit opens on everyone, on Plan a trip, with nothing in Show me: the remembered trip only fills
  *   the fields in. The trip is planned again, and the panel's tab and Show me restored, only when the visit
  *   is the way Back from a profile opened from this map with a trip on screen or Show me open.
+ * - Coming back from a profile opened from this map (its "Back to map" link or the browser's Back, within
+ *   half an hour) opens the map where it was left, zoom and all, with that person's card open again, and a
+ *   trip planned again on the way back does not move it (`lib/donor-map/map-spot.ts`).
  * - From 1024px the map fits the window and the panel beside it is exactly as tall as the map column,
  *   scrolling its open tab inside itself, so the page never scrolls past the map. (Sticky cannot do this:
  *   the document scrolls, and the shell's overflow box around the page only grows.)
@@ -38,6 +41,7 @@ import { MapPanel } from "@/components/v2/donor-map/map-panel"
 import { ShowMePanel } from "@/components/v2/donor-map/show-me-panel"
 import { TripPanel, type TripStatus } from "@/components/v2/donor-map/trip-panel"
 import { ViewToggle } from "@/components/v2/donor-map/view-toggle"
+import type { MapCamera } from "@/components/v2/donor-map/map-canvas"
 import { AddPersonDialog } from "@/components/v2/donors/add-person-dialog"
 import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
@@ -66,6 +70,7 @@ import {
   serialiseTripState,
   shouldReplan,
 } from "@/lib/donor-map/trip-state"
+import { MAP_SPOT_KEY, parseMapSpot, serialiseMapSpot } from "@/lib/donor-map/map-spot"
 import type { DonorMapData, MapPerson, TripPlan, TripState } from "@/lib/donor-map/types"
 import { peopleCount } from "@/lib/donors-list/format"
 
@@ -200,6 +205,21 @@ export function DonorMapV2() {
   const [showMe, setShowMe] = React.useState<ShowMeState>(EMPTY_SHOW_ME)
   const [fit, setFit] = React.useState<{ id: number; people: readonly MapPerson[] } | null>(null)
   const [closeIn, setCloseIn] = React.useState<{ id: number; personId: string } | null>(null)
+  /** Where the map opens when it was left to open a profile (read once, on the first load). */
+  const [startView, setStartView] = React.useState<MapCamera | null>(null)
+  /** True while the trip on screen is the one planned again on the way back to that spot. */
+  const [tripHeld, setTripHeld] = React.useState(false)
+  /** Half-typed notes by person: kept when the card closes or someone else is picked, until the page goes. */
+  const [drafts, setDrafts] = React.useState<ReadonlyMap<string, string>>(() => new Map())
+  const forgetStartView = React.useCallback(() => setStartView(null), [])
+  const changeDraft = React.useCallback((donorId: string, text: string) => {
+    setDrafts((prev) => {
+      const next = new Map(prev)
+      if (text === "") next.delete(donorId)
+      else next.set(donorId, text)
+      return next
+    })
+  }, [])
 
   const requestId = React.useRef(0)
   const hasData = React.useRef(false)
@@ -217,6 +237,10 @@ export function DonorMapV2() {
   /** The remembered place, kept when Within or Giving at least change before any trip is planned. */
   const rememberedWhere = React.useRef("")
   const mapBoxRef = React.useRef<HTMLDivElement | null>(null)
+  /** Reads the map's camera now; filled in by the map once it is there. */
+  const cameraRef = React.useRef<(() => MapCamera | null) | null>(null)
+  /** The plan run on the way back to a remembered spot: its trip must not move the map. */
+  const restorePlanId = React.useRef<number | null>(null)
 
   const overMap = React.useSyncExternalStore(subscribeOverMap, overMapNow, overMapOnServer)
 
@@ -242,6 +266,7 @@ export function DonorMapV2() {
         planned.current = used
         rememberedWhere.current = where
         setTrip(result.trip)
+        setTripHeld(id === restorePlanId.current)
         rememberTrip(used)
         next = "idle"
       } else if (result.reason === "place_not_found" || result.reason === "limited") {
@@ -310,17 +335,27 @@ export function DonorMapV2() {
           let saved: TripState = DEFAULT_TRIP_STATE
           let back: string | null = null
           let panelRaw: string | null = null
+          let spotRaw: string | null = null
           try {
             saved = parseTripState(window.sessionStorage.getItem(TRIP_STATE_KEY))
             back = window.sessionStorage.getItem(TRIP_RETURN_KEY)
             panelRaw = window.sessionStorage.getItem(PANEL_STATE_KEY)
+            spotRaw = window.sessionStorage.getItem(MAP_SPOT_KEY)
             window.sessionStorage.removeItem(TRIP_RETURN_KEY)
+            window.sessionStorage.removeItem(MAP_SPOT_KEY)
           } catch {
             // Storage can throw (private mode, blocked): start from the default.
           }
           rememberedWhere.current = saved.where
           setFields(saved)
           const now = Date.now()
+          // The spot the map was left at to open a profile: the map opens there, with that card open.
+          const spot = parseMapSpot(spotRaw, now)
+          if (spot) {
+            setStartView({ lng: spot.lng, lat: spot.lat, zoom: spot.zoom })
+            const again = spot.selectedId
+            if (again !== null && next.people.some((p) => p.id === again)) setSelectedId(again)
+          }
           if (isRecentReturn(back, now)) {
             const panel = parsePanelMemory(panelRaw)
             setTab(panel.tab)
@@ -330,7 +365,11 @@ export function DonorMapV2() {
             // so a later Back cannot bring it back.
             rememberPanel("trip", EMPTY_SHOW_ME)
           }
-          if (shouldReplan(back, saved, now)) void runPlan(saved, false)
+          if (shouldReplan(back, saved, now)) {
+            void runPlan(saved, false)
+            // runPlan takes its id before its first await, so this is that plan's id.
+            if (spot) restorePlanId.current = planId.current
+          }
         } else if (quiet && planned.current !== null) {
           void runPlan(planned.current, true)
         }
@@ -520,19 +559,33 @@ export function DonorMapV2() {
   const card =
     selected === null ? null : (
       <PersonCard
+        key={selected.id}
         person={selected}
         trip={trip}
         today={data.today}
         meterOn={data.features.meter}
         reloadKey={reloadKey}
+        drafts={drafts}
+        onDraft={changeDraft}
         onOpenProfile={(e) => {
-          // Coming Back from this profile plans the trip on screen again and restores the panel (see the
-          // header). Not for a profile opened in another tab: this map stays as it is, and the flag would
-          // outlive the visit.
-          const worthKeeping = trip !== null || tab === "show" || hasAnything(showMe)
-          if (!worthKeeping || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+          // Not for a profile opened in another tab: this map stays as it is, and what is kept would outlive
+          // the visit.
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+          const now = Date.now()
+          // Coming back opens the map where it is now, with this card open (see the header).
+          const camera = cameraRef.current?.()
           try {
-            window.sessionStorage.setItem(TRIP_RETURN_KEY, returnFlag(Date.now(), trip !== null))
+            if (camera) {
+              window.sessionStorage.setItem(MAP_SPOT_KEY, serialiseMapSpot({ ...camera, selectedId: selected.id, at: now }))
+            }
+          } catch {
+            // Coming back then opens on everyone, like a fresh visit.
+          }
+          // Coming Back from this profile also plans the trip on screen again and restores the panel.
+          const worthKeeping = trip !== null || tab === "show" || hasAnything(showMe)
+          if (!worthKeeping) return
+          try {
+            window.sessionStorage.setItem(TRIP_RETURN_KEY, returnFlag(now, trip !== null))
           } catch {
             // Back then opens on everyone, like a fresh visit.
           }
@@ -604,6 +657,10 @@ export function DonorMapV2() {
                   closeIn={closeIn}
                   legend={<GivingLegend breaks={breaks} counts={bandCounts} fills={fills} onChange={changeBreaks} />}
                   onSelect={select}
+                  startView={startView}
+                  cameraRef={cameraRef}
+                  holdTripFit={tripHeld}
+                  onStarted={forgetStartView}
                 />
               </MapBoundary>
             )}

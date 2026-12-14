@@ -990,7 +990,7 @@ test("Open profile then Back: the fields are restored and the same trip is on sc
 
   await stopName(page, "big").click()
   await card(page).getByTestId("map-card-open").click()
-  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("big")}$`))
+  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("big")}\\?from=map$`))
   await expect(page.getByTestId("profile-v2")).toBeVisible()
   // See the Show me Back test: a profile server action finishing after Back puts the profile back.
   await actionsSettled(page)
@@ -1484,7 +1484,7 @@ test("Show me: Open profile then Back brings the tab and its words back; a fresh
   await showQ(page).fill(`${PREFIX} Bea`)
   await showName(page, "big").click()
   await card(page).getByTestId("map-card-open").click()
-  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("big")}$`))
+  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("big")}\\?from=map$`))
   await expect(page.getByTestId("profile-v2")).toBeVisible()
   // The profile loads its sections with server actions. One still running when Back is pressed finishes
   // afterwards and puts the profile back (seen in traces: map, then the profile again). Wait for them.
@@ -1558,6 +1558,143 @@ async function shotTrip(page: Page, theme: "light" | "dark") {
     await growToContent(page, width)
     await reviewShot(page, `donor-map-${theme}-${width}`, true)
   }
+}
+
+/* ───────── 17. Notes on the card, and the way back ───────── */
+
+const noteBox = (page: Page) => card(page).getByTestId("map-card-note-text")
+const MAP_SPOT_KEY = "vantage:v2:donor-map-spot"
+
+/** The spot the map wrote when Open profile was pressed (still in the tab's storage on the profile). */
+async function savedSpot(page: Page): Promise<{ lng: number; lat: number; zoom: number; selectedId: string | null }> {
+  const raw = await page.evaluate((key) => window.sessionStorage.getItem(key), MAP_SPOT_KEY)
+  expect(raw, "Open profile should remember where the map was").not.toBeNull()
+  return JSON.parse(raw as string)
+}
+
+/** Picks a person by name in Show me, which takes the map in close and opens their card. */
+async function pickByName(page: Page, key: string) {
+  await showQ(page).fill(nameOf(key))
+  await showName(page, key).click()
+  await expect(card(page).getByTestId("map-card-name")).toHaveText(nameOf(key))
+}
+
+// Planned trips: 0.
+test("a note can be written on the map card: saved, shown on the card, and the map stays put", async ({ page }) => {
+  await openShowMe(page)
+  await pickByName(page, "big")
+  await expect(card(page).getByTestId("map-card-note-none")).toHaveText("Nothing saved yet.")
+
+  // Saving an empty box says what to do and saves nothing.
+  await card(page).getByTestId("map-card-note-save").click()
+  await expect(card(page).getByRole("alert")).toHaveText("Write the note first.")
+
+  // A half-typed note is kept while another person's card is looked at, and when the card is closed.
+  await noteBox(page).fill("Half a thought")
+  await pickByName(page, "lastYear")
+  await expect(noteBox(page)).toHaveValue("")
+  await pickByName(page, "big")
+  await expect(noteBox(page)).toHaveValue("Half a thought")
+  await card(page).getByTestId("map-card-close").click()
+  await expect(card(page)).toHaveCount(0)
+  await pickByName(page, "big")
+  await expect(noteBox(page)).toHaveValue("Half a thought")
+
+  const text = `${PREFIX} asked about the spring visit`
+  await noteBox(page).fill(text)
+  await card(page).getByTestId("map-card-note-save").click()
+  await expect(page.getByText("Note saved")).toBeVisible()
+  await expect(noteBox(page)).toHaveValue("")
+  await expect(card(page).getByTestId("map-card-note")).toHaveText(text)
+  await expect(page).toHaveURL(/view=donor-map/)
+
+  const { data, error } = await admin.from("donor_notes").select("note").eq("donor_id", idOf("big"))
+  if (error) throw new Error(error.message)
+  expect((data ?? []).map((r: { note: string }) => r.note)).toContain(text)
+})
+
+// Planned trips: 0.
+test("Back to map, and the browser's Back, reopen the map at the same spot with the same card", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await openShowMe(page)
+  test.skip(!(await mapReady(page)), "The map canvas did not start here (no Mapbox key or WebGL)")
+  await pickByName(page, "big")
+  // Somewhere no fit would land: in close, then one step closer.
+  await page.getByRole("button", { name: "Zoom in" }).click()
+  await page.waitForTimeout(1_000)
+
+  await card(page).getByTestId("map-card-open").click()
+  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("big")}\\?from=map$`))
+  const first = await savedSpot(page)
+  expect(first.selectedId).toBe(idOf("big"))
+  const back = page.getByTestId("profile-back")
+  await expect(back).toHaveText("Back to map")
+  await actionsSettled(page)
+
+  await back.click()
+  await expect(page.getByTestId("map-count")).toBeVisible()
+  await expect(card(page).getByTestId("map-card-name")).toHaveText(nameOf("big"))
+  await mapReady(page)
+  await page.waitForTimeout(1_000)
+
+  // Leaving again records the camera as it is now: it must be where it was left.
+  const expectSame = (a: typeof first, b: typeof first) => {
+    expect(Math.abs(a.lng - b.lng)).toBeLessThan(1e-4)
+    expect(Math.abs(a.lat - b.lat)).toBeLessThan(1e-4)
+    expect(Math.abs(a.zoom - b.zoom)).toBeLessThan(0.01)
+  }
+  await card(page).getByTestId("map-card-open").click()
+  await expect(page.getByTestId("profile-v2")).toBeVisible()
+  const second = await savedSpot(page)
+  expectSame(second, first)
+  await actionsSettled(page)
+
+  await page.goBack()
+  await expect(page.getByTestId("map-count")).toBeVisible()
+  await expect(card(page).getByTestId("map-card-name")).toHaveText(nameOf("big"))
+  await mapReady(page)
+  await page.waitForTimeout(1_000)
+  await card(page).getByTestId("map-card-open").click()
+  await expect(page.getByTestId("profile-v2")).toBeVisible()
+  expectSame(await savedSpot(page), first)
+  await actionsSettled(page)
+})
+
+// Planned trips: 0.
+test("the profile's back link says Back to map only when it was opened from the map", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`/dashboard/donors/${idOf("big")}`)
+  const back = page.getByTestId("profile-back")
+  await expect(back).toHaveText("All donors")
+  await expect(back).toHaveAttribute("href", /view=donor-crm/)
+
+  await page.goto(`/dashboard/donors/${idOf("big")}?from=elsewhere`)
+  await expect(back).toHaveText("All donors")
+
+  await page.goto(`/dashboard/donors/${idOf("big")}?from=map`)
+  await expect(back).toHaveText("Back to map")
+  await expect(back).toHaveAttribute("href", /view=donor-map/)
+  await reviewShot(page, "donor-map-profile-back-to-map")
+  await actionsSettled(page)
+})
+
+for (const theme of ["light", "dark"] as const) {
+  test.describe(`review screenshots of the note box, ${theme}`, () => {
+    test.use({ colorScheme: theme })
+
+    // Planned trips: 0.
+    test("the card with its note box, over the map and below it", async ({ page }) => {
+      if (theme === "dark") await page.addInitScript(() => window.localStorage.setItem("theme", "dark"))
+      for (const width of [1440, 375]) {
+        await openShowMe(page, width)
+        await pickByName(page, "big")
+        await mapReady(page)
+        await card(page).scrollIntoViewIfNeeded()
+        await page.waitForLoadState("networkidle")
+        await reviewShot(page, `donor-map-note-${theme}-${width}`, width === 375)
+      }
+    })
+  })
 }
 
 test.describe("review screenshots, light", () => {

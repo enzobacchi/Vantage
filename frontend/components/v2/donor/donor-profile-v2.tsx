@@ -8,7 +8,7 @@ import { useQuickLog } from "@/components/touchpoints/quick-log"
 import { ComingUp } from "@/components/v2/donor/coming-up"
 import { GivingCard } from "@/components/v2/donor/giving-card"
 import { MoreAbout } from "@/components/v2/donor/more-about"
-import { ProfileHeader } from "@/components/v2/donor/profile-header"
+import { ProfileHeader, type ProfileBack } from "@/components/v2/donor/profile-header"
 import { ProfileSkeleton } from "@/components/v2/donor/profile-skeleton"
 import { ReachCard } from "@/components/v2/donor/reach-card"
 import { ThingsToRemember } from "@/components/v2/donor/things-to-remember"
@@ -22,7 +22,7 @@ type Failure = "not_found" | "error"
 const CENTRED = "mx-auto flex w-full max-w-[1208px] flex-col items-center gap-4 px-4 py-16 text-center md:px-10"
 
 /** The Experience v2 donor profile. */
-export function DonorProfileV2({ donorId }: { donorId: string }) {
+export function DonorProfileV2({ donorId, backTo = "donors" }: { donorId: string; backTo?: ProfileBack }) {
   const quickLog = useQuickLog()
   const [data, setData] = React.useState<DonorProfileV2Data | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
@@ -107,7 +107,12 @@ export function DonorProfileV2({ donorId }: { donorId: string }) {
       data-testid="profile-v2"
       className="mx-auto flex w-full max-w-[1208px] flex-col gap-10 px-4 py-6 text-ink sm:px-6 md:px-10 md:py-10"
     >
-      <ProfileHeader donor={data.donor} headerLine={data.headerLine} canLog={data.features.quickLog} />
+      <ProfileHeader
+        donor={data.donor}
+        headerLine={data.headerLine}
+        canLog={data.features.quickLog}
+        backTo={backTo}
+      />
       <div className="flex flex-wrap items-stretch gap-6">
         <div className="min-w-0 flex-[999_1_560px]">
           <WhereThingsStand

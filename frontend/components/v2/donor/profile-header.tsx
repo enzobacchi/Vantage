@@ -15,6 +15,8 @@ import { TEMPLATES_HREF } from "@/lib/templates/rules"
 import { cn } from "@/lib/utils"
 
 /** Under 768px Call, Text and Write share one row in equal widths, with Log a touchpoint full width below. */
+export type ProfileBack = "donors" | "map"
+
 const PHONE_SHARE = "max-md:min-w-0 max-md:flex-1 max-md:basis-0 max-md:px-3"
 
 function initialsOf(donor: ProfileDonor): string {
@@ -35,10 +37,13 @@ export function ProfileHeader({
   donor,
   headerLine,
   canLog,
+  backTo = "donors",
 }: {
   donor: ProfileDonor
   headerLine: string | null
   canLog: boolean
+  /** Where the back link goes: the donors map when the profile was opened from it, else the donors list. */
+  backTo?: ProfileBack
 }) {
   const quickLog = useQuickLog()
   const [composeOpen, setComposeOpen] = React.useState(false)
@@ -51,11 +56,12 @@ export function ProfileHeader({
     <header className="flex flex-col gap-2">
       <Link
         prefetch={false}
-        href={viewHref("donor-crm")}
+        data-testid="profile-back"
+        href={viewHref(backTo === "map" ? "donor-map" : "donor-crm")}
         className={`${LINK_FOCUS} -ml-1 inline-flex h-11 w-fit items-center gap-1 px-1 text-ink-2 hover:text-ink`}
       >
         <ChevronLeft aria-hidden="true" size={18} strokeWidth={1.75} />
-        All donors
+        {backTo === "map" ? "Back to map" : "All donors"}
       </Link>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
         <div

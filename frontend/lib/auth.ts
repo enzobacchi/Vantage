@@ -64,6 +64,13 @@ async function getFullUser(via: SignedIn["via"]) {
 
 type Membership = Omit<SessionContext, "userId">;
 
+/**
+ * What a membership lookup found. `known: false` means the database could not be read, which is
+ * NOT "no membership": a login is only ever given a first organisation on `known: true` with
+ * none (on 2026-12-14 a moment's failed read gave an existing login a second, empty one).
+ */
+type MembershipRead = { known: true; membership: Membership | null } | { known: false };
+
 /** The `features` column of `current_membership`: a JSON array of {feature_key, enabled}. */
 export function featuresFromJson(raw: unknown): ResolvedFeatures {
   const rows = Array.isArray(raw)
@@ -93,15 +100,20 @@ function isMissingFunction(error: { code?: string; message: string }): boolean {
 /**
  * The caller's membership in one database trip (`current_membership`, migration
  * 20261216000001_current_membership). If that function cannot be called (not applied yet, or an
- * error), the same answer from the separate queries it replaced. Null: no membership.
+ * error), the same answer from the separate queries it replaced. `known: false` when neither
+ * could be read.
  */
-async function loadMembership(userId: string): Promise<Membership | null> {
+async function loadMembership(userId: string): Promise<MembershipRead> {
   const admin = createAdminClient();
   if (!membershipFunctionMissing) {
     const { data, error } = await admin.rpc("current_membership", { p_user_id: userId });
-    if (!error) return membershipFromRow(data);
-    if (isMissingFunction(error)) membershipFunctionMissing = true;
-    console.warn("[auth] current_membership unavailable, using separate queries:", error.message);
+    // Only a list is an answer: an empty one means no membership, anything else is a failed read.
+    if (!error && Array.isArray(data)) return { known: true, membership: membershipFromRow(data) };
+    if (error && isMissingFunction(error)) membershipFunctionMissing = true;
+    console.warn(
+      "[auth] current_membership unavailable, using separate queries:",
+      error?.message ?? "the answer was not a list"
+    );
   }
   return loadMembershipSeparately(admin, userId);
 }
@@ -129,19 +141,24 @@ function membershipFromRow(data: unknown): Membership | null {
 async function loadMembershipSeparately(
   admin: ReturnType<typeof createAdminClient>,
   userId: string
-): Promise<Membership | null> {
-  const membership = await pickBestMembership(userId);
-  if (!membership) return null;
+): Promise<MembershipRead> {
+  const read = await readBestMembership(userId);
+  if (!read.ok) return { known: false };
+  const membership = read.membership;
+  if (!membership) return { known: true, membership: null };
   const [features, { data: org }] = await Promise.all([
     getOrgFeatures(membership.organization_id, admin),
     admin.from("organizations").select("name, logo_url").eq("id", membership.organization_id).maybeSingle(),
   ]);
   return {
-    orgId: membership.organization_id,
-    role: membership.role,
-    orgName: (org as { name: string | null } | null)?.name ?? null,
-    orgLogoUrl: (org as { logo_url: string | null } | null)?.logo_url ?? null,
-    features,
+    known: true,
+    membership: {
+      orgId: membership.organization_id,
+      role: membership.role,
+      orgName: (org as { name: string | null } | null)?.name ?? null,
+      orgLogoUrl: (org as { logo_url: string | null } | null)?.logo_url ?? null,
+      features,
+    },
   };
 }
 
@@ -152,6 +169,8 @@ async function loadMembershipSeparately(
  *
  * A signed-in user with no organisation yet gets one created (as `getCurrentUserOrg` always did),
  * unless `createOrg: false`, which answers null instead (as `getCurrentUserOrgWithRole` did).
+ * "No organisation" must have been read from the database: when the lookup fails it is tried once
+ * more, and if it fails again the answer is null and nothing is created.
  *
  * Not wrapped in React `cache`: sharing one answer between a layout and its page made them
  * finish together and broke hydration on /dashboard/mailings (speed release 1).
@@ -162,8 +181,13 @@ export async function getSessionContext(
   const signedIn = await getSignedIn();
   if (!signedIn) return null;
 
-  const membership = await loadMembership(signedIn.userId);
-  if (membership) return { userId: signedIn.userId, ...membership };
+  let read = await loadMembership(signedIn.userId);
+  if (!read.known) read = await loadMembership(signedIn.userId);
+  if (!read.known) {
+    console.error("[auth] membership could not be read; answering as for a failed lookup", signedIn.userId);
+    return null;
+  }
+  if (read.membership) return { userId: signedIn.userId, ...read.membership };
   if (opts.createOrg === false) return null;
 
   const created = await createFirstOrganization(signedIn);
@@ -193,6 +217,17 @@ export async function getSessionContext(
 export async function pickBestMembership(
   userId: string
 ): Promise<{ organization_id: string; role: string } | null> {
+  const read = await readBestMembership(userId);
+  return read.ok ? read.membership : null;
+}
+
+/**
+ * `pickBestMembership` for a caller that will make something when there is no membership: it
+ * tells a failed read (`ok: false`) apart from a login that has none (`membership: null`).
+ */
+export async function readBestMembership(
+  userId: string
+): Promise<{ ok: true; membership: { organization_id: string; role: string } | null } | { ok: false }> {
   const admin = createAdminClient();
   const { data: members, error: memberError } = await admin
     .from("organization_members")
@@ -203,20 +238,28 @@ export async function pickBestMembership(
     // proxy.ts pickGatingOrgId and the database function gate_org_subscription.
     .order("id", { ascending: true });
 
-  if (memberError || !members || members.length === 0) {
-    return null;
+  if (memberError || !members) {
+    console.error("[auth] membership read failed", memberError?.message ?? "no rows returned");
+    return { ok: false };
   }
+  if (members.length === 0) return { ok: true, membership: null };
 
   const orgIds = members.map((m) => m.organization_id);
 
   // Single query to get all members for candidate orgs, then count in JS
-  const { data: allMembers } = await admin
+  const { data: allMembers, error: countError } = await admin
     .from("organization_members")
     .select("organization_id")
     .in("organization_id", orgIds);
+  // Without the counts the shared-organisation preference cannot be applied: a failed read, not
+  // "every one is a solo organisation".
+  if (countError || !allMembers) {
+    console.error("[auth] member count read failed", countError?.message ?? "no rows returned");
+    return { ok: false };
+  }
 
   const countByOrg = new Map<string, number>();
-  for (const row of allMembers ?? []) {
+  for (const row of allMembers) {
     const oid = row.organization_id;
     countByOrg.set(oid, (countByOrg.get(oid) ?? 0) + 1);
   }
@@ -224,12 +267,12 @@ export async function pickBestMembership(
   // Prefer a multi-member org (in recency order)
   for (const m of members) {
     if ((countByOrg.get(m.organization_id) ?? 0) > 1) {
-      return { organization_id: m.organization_id, role: m.role ?? "member" };
+      return { ok: true, membership: { organization_id: m.organization_id, role: m.role ?? "member" } };
     }
   }
 
   // Fall back to most recent membership if all are solo orgs
-  return { organization_id: members[0].organization_id, role: members[0].role ?? "member" };
+  return { ok: true, membership: { organization_id: members[0].organization_id, role: members[0].role ?? "member" } };
 }
 
 /**

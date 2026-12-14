@@ -11,6 +11,18 @@ const state = vi.hoisted(() => ({
   claimsSub: null as string | null,
   bearerId: null as string | null,
   rpc: { data: null as unknown, error: null as { message: string } | null },
+  /** Answers for the first current_membership calls, in order; then `rpc`. */
+  rpcQueue: [] as Array<{ data: unknown; error: { message: string } | null }>,
+  /** How many of the fallback's membership reads fail, counted from the first. */
+  memberReadFailures: 0,
+  /** Every organisation the code tried to make. */
+  orgInserts: [] as unknown[],
+  getUserCalls: 0,
+  /** The full user record Auth answers with (needed to make a first organisation). */
+  fullUser: null as { id: string; user_metadata: Record<string, unknown> } | null,
+  claimCalls: [] as Array<{ userId: string; orgName: string }>,
+  /** Fail the member-count read (the fallback's second query). */
+  countReadFails: false,
   rpcCalls: [] as unknown[][],
   members: [] as Array<{ organization_id: string; role: string }>,
   allMembers: [] as Array<{ organization_id: string }>,
@@ -22,7 +34,11 @@ const state = vi.hoisted(() => ({
 /** A query that answers `result` however it is chained. */
 function query(result: unknown) {
   const chain: Record<string, unknown> = {}
-  for (const m of ["select", "eq", "order", "in", "insert", "upsert"]) chain[m] = () => chain
+  for (const m of ["select", "eq", "order", "in", "upsert"]) chain[m] = () => chain
+  chain.insert = (row: unknown) => {
+    state.orgInserts.push(row)
+    return chain
+  }
   chain.maybeSingle = async () => result
   chain.single = async () => result
   chain.then = (resolve: (v: unknown) => unknown) => Promise.resolve(result).then(resolve)
@@ -32,12 +48,19 @@ function query(result: unknown) {
 const fakeAdmin = {
   rpc: async (...args: unknown[]) => {
     state.rpcCalls.push(args)
-    return state.rpc
+    return state.rpcQueue.shift() ?? state.rpc
   },
   from: (table: string) => {
     if (table === "organization_members") {
       // First call: the user's memberships; second: member counts.
+      if (state.memberReadFailures > 0) {
+        state.memberReadFailures -= 1
+        return query({ data: null, error: { message: "TypeError: fetch failed" } })
+      }
       state.memberReads += 1
+      if (state.memberReads === 2 && state.countReadFails) {
+        return query({ data: null, error: { message: "TypeError: fetch failed" } })
+      }
       return query(state.memberReads === 1 ? { data: state.members, error: null } : { data: state.allMembers, error: null })
     }
     if (table === "organizations") return query({ data: state.org, error: null })
@@ -52,11 +75,22 @@ vi.mock("@/lib/supabase/server", () => ({
     auth: {
       getClaims: async () =>
         state.claimsSub ? { data: { claims: { sub: state.claimsSub } }, error: null } : { data: null, error: null },
-      getUser: async () => ({ data: { user: null }, error: { message: "no user" } }),
+      getUser: async () => {
+        state.getUserCalls += 1
+        return state.fullUser
+          ? { data: { user: state.fullUser }, error: null }
+          : { data: { user: null }, error: { message: "no user" } }
+      },
     },
   }),
   getUserIdFromBearerToken: async () => state.bearerId,
   getUserFromBearerToken: async () => null,
+}))
+vi.mock("@/lib/first-organization", () => ({
+  claimFirstOrganization: async (_admin: unknown, userId: string, orgName: string) => {
+    state.claimCalls.push({ userId, orgName })
+    return { orgId: "org-made", orgName, created: false }
+  },
 }))
 vi.mock("@/lib/subscription", () => ({
   TRIAL_DURATION_DAYS: 14,
@@ -72,12 +106,20 @@ import {
   getCurrentUserOrg,
   getCurrentUserOrgWithRole,
   getSessionContext,
+  readBestMembership,
 } from "./auth"
 
 beforeEach(() => {
   state.claimsSub = null
   state.bearerId = null
   state.rpc = { data: null, error: null }
+  state.rpcQueue = []
+  state.memberReadFailures = 0
+  state.orgInserts = []
+  state.getUserCalls = 0
+  state.fullUser = null
+  state.claimCalls = []
+  state.countReadFails = false
   state.rpcCalls = []
   state.members = []
   state.allMembers = []
@@ -145,6 +187,84 @@ describe("getSessionContext", () => {
     warn.mockRestore()
     expect(ctx).toMatchObject({ userId: "user-3", orgId: "shared-old", role: "member", orgName: "Shared" })
     expect(ctx?.features.quick_log).toBe(true)
+  })
+
+  it("makes no organisation when the membership cannot be read at all", async () => {
+    // What happened on 2026-12-14: the database dropped both reads for a moment, the login was
+    // taken for a new one, and it was given a second, empty organisation.
+    state.claimsSub = "user-6"
+    state.rpc = { data: null, error: { message: "TypeError: fetch failed" } }
+    state.memberReadFailures = 99
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const ctx = await getSessionContext()
+    warn.mockRestore()
+    error.mockRestore()
+
+    expect(ctx).toBeNull()
+    expect(state.getUserCalls).toBe(0)
+    expect(state.claimCalls).toEqual([])
+    expect(state.rpcCalls).toHaveLength(2)
+  })
+
+  it("asks once more after a failed read and answers with the organisation the login is in", async () => {
+    state.claimsSub = "user-7"
+    state.rpcQueue = [{ data: null, error: { message: "TypeError: fetch failed" } }]
+    state.memberReadFailures = 1
+    state.rpc = { data: [{ org_id: "org-7", role: "owner", org_name: "Real", org_logo_url: null, features: [] }], error: null }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const ctx = await getSessionContext()
+    warn.mockRestore()
+    error.mockRestore()
+
+    expect(ctx).toMatchObject({ userId: "user-7", orgId: "org-7", orgName: "Real" })
+    expect(state.getUserCalls).toBe(0)
+    expect(state.orgInserts).toEqual([])
+  })
+
+  it("does not take an answer that is not a list for 'no organisation'", async () => {
+    state.claimsSub = "user-8"
+    state.rpc = { data: null, error: null }
+    state.members = [{ organization_id: "org-8", role: "owner" }]
+    state.allMembers = [{ organization_id: "org-8" }]
+    state.org = { name: "Eight", logo_url: null }
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const ctx = await getSessionContext()
+    warn.mockRestore()
+
+    expect(ctx).toMatchObject({ orgId: "org-8", orgName: "Eight" })
+    expect(state.orgInserts).toEqual([])
+  })
+
+  it("still makes a first organisation for a login confirmed to have none", async () => {
+    state.claimsSub = "user-9"
+    state.rpc = { data: [], error: null }
+    state.fullUser = { id: "user-9", user_metadata: { org_name: "Hope Church" } }
+    const ctx = await getSessionContext()
+    expect(state.claimCalls).toEqual([{ userId: "user-9", orgName: "Hope Church" }])
+    expect(ctx).toMatchObject({ userId: "user-9", orgId: "org-made", role: "owner", orgName: "Hope Church" })
+  })
+
+  it("makes no organisation when the member counts cannot be read, and picks none on a guess", async () => {
+    state.claimsSub = "user-10"
+    state.rpc = { data: null, error: { message: "TypeError: fetch failed" } }
+    state.members = [
+      { organization_id: "solo-new", role: "owner" },
+      { organization_id: "shared-old", role: "member" },
+    ]
+    state.countReadFails = true
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const first = await readBestMembership("user-10")
+    state.memberReads = 0
+    const ctx = await getSessionContext()
+    warn.mockRestore()
+    error.mockRestore()
+
+    expect(first).toEqual({ ok: false })
+    expect(ctx).toBeNull()
+    expect(state.claimCalls).toEqual([])
   })
 
   it("answers null for a user with no organisation when asked not to create one", async () => {

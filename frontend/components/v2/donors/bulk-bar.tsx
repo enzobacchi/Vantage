@@ -30,6 +30,8 @@ export interface BulkBarProps {
   meterSwitches?: boolean
   /** Called after any successful save: the list clears the ticks and reloads. */
   onChanged: () => void
+  /** With a list chosen: makes the file for these people with the list's columns, in place of the usual one. */
+  onExport?: (ids: string[]) => Promise<void>
 }
 
 type Open = "add-tag" | "remove-tag" | "assign" | "meter" | "merge" | "delete" | null
@@ -41,7 +43,17 @@ function who(selected: IndexRow[]): string {
   return selected.length === 1 ? selected[0].name : people(selected.length)
 }
 
-export function BulkBar({ selected, tags, owners, viewerId, today, onClear, meterSwitches = false, onChanged }: BulkBarProps) {
+export function BulkBar({
+  selected,
+  tags,
+  owners,
+  viewerId,
+  today,
+  onClear,
+  meterSwitches = false,
+  onChanged,
+  onExport,
+}: BulkBarProps) {
   const [open, setOpen] = React.useState<Open>(null)
   const [busy, setBusy] = React.useState<"export" | "email" | null>(null)
   const [recipients, setRecipients] = React.useState<EmailRecipient[] | null>(null)
@@ -50,6 +62,15 @@ export function BulkBar({ selected, tags, owners, viewerId, today, onClear, mete
 
   async function exportFile() {
     setBusy("export")
+    if (onExport) {
+      // A list is chosen: its columns go in the file, and the screen that knows them makes it.
+      try {
+        await onExport(ids)
+      } finally {
+        setBusy(null)
+      }
+      return
+    }
     try {
       const result = await getDonorDetailsV2({ ids })
       if (!result.ok) throw new Error(result.reason)

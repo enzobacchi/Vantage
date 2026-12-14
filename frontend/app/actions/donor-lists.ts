@@ -4,10 +4,13 @@ import { z } from "zod"
 
 import { getSessionContext } from "@/lib/auth"
 import type { PageValues } from "@/lib/catalogue/cells"
-import { readColumns } from "@/lib/catalogue/columns"
-import { loadPageValues } from "@/lib/catalogue/loaders"
+import { checkColumns, readColumns } from "@/lib/catalogue/columns"
+import { fetchedExportParts } from "@/lib/catalogue/export"
+import { loadCustomFieldLabels, loadPageValues } from "@/lib/catalogue/loaders"
 import { partOf, type PartId } from "@/lib/catalogue/parts"
 import type { ListMeta } from "@/lib/donor-lists/view"
+import { loadExportRows } from "@/lib/donors-list/service"
+import type { ExportRow } from "@/lib/donors-list/types"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import type { ResolvedFeatures } from "@/lib/org-features"
 import { canSee, splitLists, toListItem } from "@/lib/reports-v2/access"
@@ -59,6 +62,14 @@ const valueIdsSchema = z
   .array(z.string().uuid())
   .min(1)
   .max(MAX_VALUE_IDS)
+  .refine((ids) => new Set(ids).size === ids.length)
+
+/** The people in one request for a file. */
+const MAX_EXPORT_IDS = 500
+const exportIdsSchema = z
+  .array(z.string().uuid())
+  .min(1)
+  .max(MAX_EXPORT_IDS)
   .refine((ids) => new Set(ids).size === ids.length)
 
 /** The viewer's local today; an invalid or missing time zone falls back to UTC. */
@@ -242,6 +253,44 @@ export async function getColumnValuesV2(input: {
     return { ok: true, values }
   } catch (e) {
     console.error(`${LOG} column values failed`, errorMessage(e))
+    return { ok: false, reason: "error" }
+  }
+}
+
+/**
+ * One batch of a list's file (five hundred people at most): today's Donors export rows, the
+ * organisation's custom columns, and the values of the list's fetched columns. `parts` is the
+ * list's columns as shown; only those the file adds are read. Ids that are not this
+ * organisation's donors get no row and no value.
+ */
+export async function getListExportV2(input: { ids: string[]; parts: string[]; timeZone?: string }): Promise<
+  | { ok: true; rows: ExportRow[]; customFields: Array<{ key: string; label: string }>; values: PageValues }
+  | { ok: false; reason: Refusal | "invalid" | "error" }
+> {
+  try {
+    const ctx = await v2Context()
+    if (!ctx.ok) return ctx
+    const ids = exportIdsSchema.safeParse(input?.ids)
+    const columns = checkColumns(input?.parts)
+    if (!ids.success || !columns) return { ok: false, reason: "invalid" }
+
+    const [rows, values, fields] = await Promise.allSettled([
+      loadExportRows(ctx.admin, ctx.orgId, ids.data),
+      loadPageValues(ctx.admin, ctx.orgId, ids.data, fetchedExportParts(columns), todayIn(input?.timeZone)),
+      loadCustomFieldLabels(ctx.admin, ctx.orgId),
+    ])
+    if (rows.status === "rejected") throw rows.reason
+    if (values.status === "rejected") throw values.reason
+    // As today's export: without the custom columns the file is still made.
+    if (fields.status === "rejected") console.error(`${LOG} custom fields failed`, errorMessage(fields.reason))
+    return {
+      ok: true,
+      rows: rows.value,
+      customFields: fields.status === "fulfilled" ? fields.value : [],
+      values: values.value,
+    }
+  } catch (e) {
+    console.error(`${LOG} export failed`, errorMessage(e))
     return { ok: false, reason: "error" }
   }
 }

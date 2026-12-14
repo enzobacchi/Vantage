@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type Request } from "@playwright/test"
 import { createServerClient } from "@supabase/ssr"
 
@@ -7,6 +9,7 @@ import {
   countLine,
   deletedToast,
   droppedLine,
+  exportedToast,
   leftToast,
   LIST_WORDS,
   madeLine,
@@ -1530,7 +1533,7 @@ test("a teammate's shared list offers Save a copy, not Save changes; the origina
 
   // Not the maker: no Rename, Share or Delete.
   await openMore(page)
-  await expect(page.getByRole("menuitem")).toHaveText([LIST_WORDS.changeWho, LIST_WORDS.saveCopy])
+  await expect(page.getByRole("menuitem")).toHaveText([LIST_WORDS.changeWho, LIST_WORDS.saveCopy, LIST_WORDS.exportList])
   await closeMore(page)
 
   await tickColumn(page, "email")
@@ -1614,6 +1617,7 @@ test("Rename, Share (three ways) and Delete from More, worded for a list; Delete
     LIST_WORDS.rename,
     LIST_WORDS.share,
     LIST_WORDS.saveCopy,
+    LIST_WORDS.exportList,
     LIST_WORDS.delete,
   ])
   await expect(moreButton(page)).toHaveAttribute("aria-label", LIST_WORDS.moreLabel)
@@ -1814,4 +1818,141 @@ test("keyboard only: open the picker, choose, open Columns, tick, save", async (
   await expect(toastText(page, LIST_WORDS.saved)).toBeVisible()
   await expect(barLine(page)).toHaveText("Made by you · Only me")
   expect((await storedList(made.keyboard))?.listColumns).toEqual(["last_gift", "email"])
+})
+
+/* ───────── 30-32. The list's file ───────── */
+
+const CSV_HEADER = "ID,External ID,Name,Email,State,Billing Address,Total Giving,Last Donation Date,Last Donation Amount,Notes"
+const tick = (page: Page, key: PersonKey) => page.getByRole("checkbox", { name: `Select ${nameOf(key)}`, exact: true })
+
+/** Today's header: the fixed columns, then the organisation's custom fields in their order. */
+async function todaysHeader(): Promise<string> {
+  const { data, error } = await admin
+    .from("custom_field_definitions")
+    .select("label")
+    .eq("org_id", orgId)
+    .order("sort_order")
+    .order("created_at")
+  if (error) throw new Error(`custom_field_definitions: ${error.message}`)
+  return [CSV_HEADER, ...(data ?? []).map((f) => (f as { label: string }).label)].join(",")
+}
+
+/**
+ * The requests that ask for a batch of a list's file. The table's own column figures also send
+ * `parts`, fifty ids at most, so the file's action is told by a request with more ids than that,
+ * and every request to that action is one batch: how many people each one asked for.
+ */
+function watchExportBatches(page: Page): { sizes: () => number[] } {
+  const seen: Array<{ action: string; ids: number }> = []
+  page.on("request", (request: Request) => {
+    const action = request.headers()["next-action"]
+    const body = request.postData() ?? ""
+    if (request.method() === "POST" && action && body.includes('"parts"')) {
+      seen.push({ action, ids: (body.match(/[0-9a-f]{8}-[0-9a-f-]{27}/g) ?? []).length })
+    }
+  })
+  return {
+    sizes: () => {
+      const file = seen.find((r) => r.ids > 50)?.action
+      return seen.filter((r) => r.action === file).map((r) => r.ids)
+    },
+  }
+}
+
+async function downloaded(page: Page, press: () => Promise<void>): Promise<{ name: string; lines: string[] }> {
+  const waiting = page.waitForEvent("download")
+  await press()
+  const file = await waiting
+  const lines = readFileSync(await file.path(), "utf8").split("\n")
+  return { name: file.suggestedFilename(), lines }
+}
+
+const lineOf = (lines: string[], key: PersonKey): string => {
+  const line = lines.find((l) => l.startsWith(`${idOf(key)},`))
+  if (!line) throw new Error(`${key} is not in the file`)
+  return line
+}
+
+test("Export this list writes everyone on it to one file: today's columns, then the list's own", async ({ page }) => {
+  test.setTimeout(120_000)
+  const total = await orgDonorCount()
+  expect(total).toBeGreaterThan(500)
+  const batches = watchExportBatches(page)
+
+  await openDonors(page)
+  await choose(page, "everyone")
+  await expect(count(page)).toHaveText(countLine(total))
+  // Columns chosen on screen go in the file, saved or not; typed words do not narrow it.
+  await openColumns(page)
+  for (const id of ["given_this_year", "tags", "phone"] as const) await columnTick(page, id).click()
+  await page.keyboard.press("Escape")
+  await expect(columnsWindow(page)).toBeHidden()
+  await showMe(page).fill("Boardone")
+  await expectZz(page, ["ada"])
+
+  const file = await downloaded(page, async () => {
+    await openMore(page)
+    await menuItem(page, LIST_WORDS.exportList).click()
+  })
+  await expect(toastText(page, exportedToast(total))).toBeVisible()
+  expect(file.name).toBe(`vantage-zz24-everyone-with-contact-${TODAY}.csv`)
+
+  // Last gift is in today's file already; the others follow it in the catalogue's order.
+  expect(file.lines[0]).toBe(`${await todaysHeader()},Given This Year,Owner,Tags,Phone`)
+  expect(file.lines.filter((l) => /^[0-9a-f-]{36},/.test(l))).toHaveLength(total)
+  expect(new Set(file.lines.slice(1).map((l) => l.slice(0, 36))).size).toBe(total)
+  // Five hundred people a request, one request after another.
+  const sizes = batches.sizes()
+  expect(sizes).toHaveLength(Math.ceil(total / 500))
+  expect(Math.max(...sizes)).toBe(500)
+  expect(sizes.reduce((a, b) => a + b, 0)).toBe(total)
+
+  const tags = [TAGS.alumni, TAGS.board, TAGS.monthly].join("; ")
+  expect(lineOf(file.lines, "ada")).toMatch(new RegExp(`,600,[^,]+,${tags},${ADA.phone}$`))
+  // The owner by full name, never "You"; no tags and no phone are empty cells.
+  expect(lineOf(file.lines, "bo").endsWith(`,100,${TEAMMATE.fullName},${TAGS.board},`)).toBe(true)
+  expect(lineOf(file.lines, "eli").endsWith(",0,,,")).toBe(true)
+  expect(lineOf(file.lines, "ada")).not.toContain(",You,")
+})
+
+test("ticked people in a list export the list's columns too", async ({ page }) => {
+  await openDonors(page)
+  await choose(page, "tagged")
+  await expectZz(page, ["ada", "bo", "cy"])
+  await tick(page, "ada").click()
+  await tick(page, "bo").click()
+  await expect(page.getByTestId("bulk-count")).toHaveText("2 selected")
+
+  const file = await downloaded(page, () => page.getByTestId("bulk-export").click())
+  await expect(toastText(page, exportedToast(2))).toBeVisible()
+  expect(file.name).toBe(`vantage-donors-${TODAY}.csv`)
+  expect(file.lines).toHaveLength(3)
+  expect(file.lines[0]).toBe(`${await todaysHeader()},Given This Year,Owner`)
+  expect(lineOf(file.lines, "bo").endsWith(`,100,${TEAMMATE.fullName}`)).toBe(true)
+  expect(lineOf(file.lines, "ada")).toMatch(/,600,[^,]+$/)
+})
+
+test("with no list chosen the ticked export is today's file exactly", async ({ page }) => {
+  const batches: string[] = []
+  page.on("request", (request: Request) => {
+    if (request.method() === "POST" && request.headers()["next-action"] && (request.postData() ?? "").includes('"parts"')) {
+      batches.push(request.postData() ?? "")
+    }
+  })
+  await openDonors(page)
+  await showMe(page).fill("Zz24 Board")
+  await expectZz(page, ["ada", "bo", "cy"])
+  await tick(page, "ada").click()
+  await tick(page, "bo").click()
+
+  const file = await downloaded(page, () => page.getByTestId("bulk-export").click())
+  await expect(toastText(page, "Exported 2 people")).toBeVisible()
+  expect(file.name).toBe(`vantage-donors-${TODAY}.csv`)
+  // Today's columns and nothing after them, from today's request.
+  const header = await todaysHeader()
+  expect(file.lines[0]).toBe(header)
+  expect(file.lines).toHaveLength(3)
+  const cells = header.split(",").length
+  expect(lineOf(file.lines, "ada").split(",")).toHaveLength(cells)
+  expect(batches).toEqual([])
 })

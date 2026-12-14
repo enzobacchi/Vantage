@@ -62,6 +62,8 @@ export function useListManager(args: {
   onShared(): void
   /** The list was deleted: back to Everyone, with nothing said about leaving. */
   onDeleted(): void
+  /** Downloads the list's file; null while it has no one to write (or a file is being made). */
+  onExport: (() => void) | null
 }): {
   /** Opens "Who is on this list" for a new list. */
   newList: () => void
@@ -228,6 +230,15 @@ export function useListManager(args: {
               {saved !== null && ready && (
                 <DropdownMenuItem className="min-h-11 text-base" onSelect={() => ask({ kind: "name", mode: "save_copy" })}>
                   {LIST_WORDS.saveCopy}
+                </DropdownMenuItem>
+              )}
+              {saved !== null && ready && (
+                <DropdownMenuItem
+                  className="min-h-11 text-base"
+                  disabled={args.onExport === null}
+                  onSelect={() => args.onExport?.()}
+                >
+                  {LIST_WORDS.exportList}
                 </DropdownMenuItem>
               )}
               {saved !== null && mine && (

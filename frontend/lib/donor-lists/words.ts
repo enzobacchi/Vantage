@@ -31,6 +31,9 @@ export const LIST_WORDS = {
   rename: "Rename",
   share: "Share",
   exportList: "Export this list",
+  /** A list that may be incomplete states no count, here either. */
+  exportedNoCount: "Exported this list.",
+  exportError: "Couldn't export. Try again.",
   delete: "Delete",
   placeholder: "a name, in this list",
   whoTitle: "Who is on this list",

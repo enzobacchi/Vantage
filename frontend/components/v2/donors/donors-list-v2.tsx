@@ -19,6 +19,7 @@ import { ColumnsPopover } from "@/components/v2/donor-lists/columns-popover"
 import { ListBar } from "@/components/v2/donor-lists/list-bar"
 import { useListManager } from "@/components/v2/donor-lists/list-manager"
 import { ListsPicker, useLists } from "@/components/v2/donor-lists/lists-picker"
+import { exportListFile } from "@/components/v2/donor-lists/export-list"
 import { useColumnValues } from "@/components/v2/donor-lists/use-column-values"
 import { useList } from "@/components/v2/donor-lists/use-list"
 import { ViewToggle } from "@/components/v2/donor-map/view-toggle"
@@ -34,10 +35,20 @@ import type { PageValues } from "@/lib/catalogue/cells"
 import { pageParts, sameColumns } from "@/lib/catalogue/columns"
 import type { PartId } from "@/lib/catalogue/parts"
 import { barState, isChanged, listCount, shownColumns, type ListMeta } from "@/lib/donor-lists/view"
-import { askMakerLine, countLine, droppedLine, incompleteLine, leftToast, LIST_WORDS } from "@/lib/donor-lists/words"
+import {
+  askMakerLine,
+  countLine,
+  droppedLine,
+  exportedToast,
+  incompleteLine,
+  leftToast,
+  LIST_WORDS,
+} from "@/lib/donor-lists/words"
 import { FIELDS_PARAM, SETUP_WORDS } from "@/lib/donor-setup/rules"
+import { NO_METER } from "@/lib/meter-toggle/rules"
 import { CHIP_LABEL, visibleChips } from "@/lib/donors-list/chips"
-import { isDonorId, peopleCount, showingLine } from "@/lib/donors-list/format"
+import { csvFileName, listFileName } from "@/lib/donors-list/csv"
+import { isDonorId, meterText, peopleCount, showingLine } from "@/lib/donors-list/format"
 import { DEFAULT_LIST_STATE, LIST_STATE_KEY, parseListState, serialiseListState } from "@/lib/donors-list/list-state"
 import { runQuery } from "@/lib/donors-list/query"
 import { suggestFilters } from "@/lib/donors-list/show-me"
@@ -507,6 +518,63 @@ export function DonorsListV2() {
     change({ list: null, q: "", owner: null })
   }
 
+  // ── The list's file ───────────────────────────────────────────────────────
+
+  const [exporting, setExporting] = React.useState(false)
+
+  /**
+   * One file for these people with today's columns and then the list's. Where they stand, Meter
+   * and Owner are written from what this page already holds; the rest is fetched. `whole` is the
+   * whole list (named after it; no count is stated when it may be incomplete).
+   */
+  async function exportPeople(ids: readonly string[], whole: boolean) {
+    if (!data || !ctx || exporting) return
+    const byId = new Map(data.rows.map((row) => [row.id, row]))
+    const meters = standing.meters
+    const local: Partial<Record<PartId, (donorId: string) => string>> = {
+      stand: (id) => {
+        const row = byId.get(id)
+        return row && standingOk ? STAND_LABEL[standOf(row, ctx)] : ""
+      },
+      meter: (id) => {
+        if (!standingOk || meters === null) return ""
+        if (tracked !== null && !tracked.has(id)) return NO_METER
+        return Object.hasOwn(meters, id) ? meterText(meters[id]) : ""
+      },
+      // The full name: "You" means nothing in a file someone else opens.
+      owner: (id) => {
+        const assignedTo = byId.get(id)?.assignedTo ?? null
+        return assignedTo === null ? "" : (data.owners.find((o) => o.userId === assignedTo)?.name ?? "")
+      },
+    }
+    setExporting(true)
+    const written = await exportListFile({
+      ids,
+      columns,
+      fileName: whole ? listFileName(listName ?? "", data.today) : csvFileName(data.today),
+      local,
+    })
+    setExporting(false)
+    if (written === null) toast.error(LIST_WORDS.exportError)
+    else toast(whole && listIncomplete ? LIST_WORDS.exportedNoCount : exportedToast(written))
+  }
+
+  /** Everyone on the list, in the order the table lists them, whatever words are typed. */
+  function exportWholeList() {
+    if (!data || !ctx || listMembers === null) return
+    const everyone = runQuery(
+      data.rows,
+      { ...state, sort, chip: "everyone", tagId: null, owner: null, q: "", page: 0 },
+      ctx,
+      null,
+      listMembers
+    ).matching
+    void exportPeople(
+      everyone.map((row) => row.id),
+      true
+    )
+  }
+
   const manager = useListManager({
     choice,
     meta: listMeta,
@@ -533,6 +601,7 @@ export function DonorsListV2() {
       setSelectedId(null)
       change({ list: null, q: "", owner: null })
     },
+    onExport: listView.status === "ready" && (onList?.count ?? 0) > 0 && !exporting ? exportWholeList : null,
   })
 
   /** The table changes at once; the page and the ticks stay. Back on the stored columns is no change. */
@@ -893,6 +962,7 @@ export function DonorsListV2() {
               today={data.today}
               onClear={() => setTicked(EMPTY_TICKS)}
               meterSwitches={meterOn && tracked !== null}
+              onExport={choice !== null && listReady ? (ids) => exportPeople(ids, false) : undefined}
               onChanged={() => {
                 setTicked(EMPTY_TICKS)
                 void reloadAfterSave()

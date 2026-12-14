@@ -127,3 +127,19 @@ export async function loadPageValues(
   if (wanted.has("phone")) out.phone = Object.fromEntries(donors.map((d) => [d.id, text(d.phone)]))
   return out
 }
+
+/**
+ * The organisation's custom fields as the Donors file lists them: the same rows, in the same
+ * order, as `getCustomFieldDefinitions` (app/actions/custom-fields.ts), read for an organisation
+ * the caller already knows.
+ */
+export async function loadCustomFieldLabels(admin: Admin, orgId: string): Promise<Array<{ key: string; label: string }>> {
+  const { data, error } = await admin
+    .from("custom_field_definitions")
+    .select("key, label")
+    .eq("org_id", orgId)
+    .order("sort_order")
+    .order("created_at")
+  if (error) throw new Error(`custom_field_definitions: ${error.message}`)
+  return ((data ?? []) as Array<{ key: string; label: string }>).map((f) => ({ key: f.key, label: f.label }))
+}

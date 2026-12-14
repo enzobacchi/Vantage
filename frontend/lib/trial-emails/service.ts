@@ -4,6 +4,7 @@
  */
 
 import { createAdminClient } from "@/lib/supabase/admin"
+import { cleanPhone } from "@/lib/signup-follow-up/phone"
 import { resendSender } from "@/lib/signup-follow-up/send"
 import { SIGNUP_INTERVAL_KEY } from "@/lib/subscription"
 import type { SubscriptionPlan } from "@/types/database"
@@ -14,6 +15,7 @@ import {
   type DueTrial,
   type NoteEnv,
   type Owner,
+  type StalledCandidate,
   type StampColumn,
   type ThanksDeps,
   type TrialEmailDeps,
@@ -27,6 +29,7 @@ export function noteEnv(): NoteEnv {
     FOUNDER_EMAIL_FROM: process.env.FOUNDER_EMAIL_FROM,
     FOUNDER_BOOKING_URL: process.env.FOUNDER_BOOKING_URL,
     NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    FEEDBACK_EMAIL_TO: process.env.FEEDBACK_EMAIL_TO,
   }
 }
 
@@ -51,6 +54,7 @@ export async function findOwner(admin: Admin, orgId: string): Promise<Owner | nu
     email: user.email,
     fullName: (user.user_metadata?.full_name as string | undefined)?.trim() || null,
     billingInterval: user.user_metadata?.[SIGNUP_INTERVAL_KEY],
+    phone: cleanPhone(user.user_metadata?.phone),
   }
 }
 
@@ -97,6 +101,37 @@ export function trialEmailDeps(apiKey: string, now = new Date()): TrialEmailDeps
     release: async (id, column) => {
       const { error } = await admin.from("subscriptions").update(stamp(column, null)).eq("id", id)
       if (error) throw new Error(error.message)
+    },
+    findStalled: async (window): Promise<StalledCandidate[]> => {
+      const { data: subs, error } = await admin
+        .from("subscriptions")
+        .select("id, org_id")
+        .eq("status", "trialing")
+        .eq("plan_id", "trial")
+        .is("stalled_alert_sent_at", null)
+        .gt("trial_ends_at", window.trialEndsAfter)
+      if (error) throw new Error(error.message)
+      if (!subs?.length) return []
+
+      const { data: orgs, error: orgError } = await admin
+        .from("organizations")
+        .select("id, name, created_at")
+        .in("id", subs.map((row) => row.org_id))
+        .lte("created_at", window.createdBefore)
+      if (orgError) throw new Error(orgError.message)
+      const byId = new Map((orgs ?? []).map((org) => [org.id, org]))
+      return subs.flatMap((row) => {
+        const org = byId.get(row.org_id)
+        return org ? [{ id: row.id, orgId: row.org_id, orgName: org.name, orgCreatedAt: org.created_at }] : []
+      })
+    },
+    countDonors: async (orgId) => {
+      const { count, error } = await admin
+        .from("donors")
+        .select("id", { count: "exact", head: true })
+        .eq("org_id", orgId)
+      if (error) throw new Error(error.message)
+      return count ?? 0
     },
   }
 }

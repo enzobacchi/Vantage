@@ -9,6 +9,7 @@ import {
   STAGE_STAMP,
   runTrialEmails,
   stageWindow,
+  stalledWindow,
   thankNewCustomer,
   type DueTrial,
   type Owner,
@@ -24,12 +25,32 @@ const at = (days: number) => new Date(NOW.getTime() + days * DAY).toISOString()
 const OWNER: Owner = { email: "ruth@grace.org", fullName: "Ruth Ames", billingInterval: null }
 
 /** A small in-memory stand-in for the subscriptions table and the mail service. */
-function fakeWorld(trials: Array<DueTrial & { stamps?: Partial<Record<StampColumn, string>> }>, opts: { failSendTo?: string; owner?: Owner | null } = {}) {
+type FakeTrial = DueTrial & {
+  stamps?: Partial<Record<StampColumn, string>>
+  /** For the stalled check: when the organisation was made, its name and its donor count. */
+  orgCreatedAt?: string
+  orgName?: string | null
+  donors?: number
+}
+
+function fakeWorld(trials: FakeTrial[], opts: { failSendTo?: string; owner?: Owner | null } = {}) {
   const stamps = new Map(trials.map((t) => [t.id, { ...(t.stamps ?? {}) } as Partial<Record<StampColumn, string>>]))
-  const sent: Array<{ to: string; subject: string; from: string; text?: string }> = []
+  const sent: Array<{ to: string; subject: string; from: string; text?: string; replyTo?: string }> = []
   const deps: TrialEmailDeps = {
     now: NOW,
     env: { FOUNDER_EMAIL_FROM: "Enzo <enzo@vantagedonorai.com>", FOUNDER_BOOKING_URL: "https://calendar.app.google/x", NEXT_PUBLIC_APP_URL: "https://app.example.test" },
+    // Like the real query: only rows whose organisation is old enough and whose trial still runs.
+    findStalled: async (window) =>
+      trials
+        .filter(
+          (t) =>
+            t.orgCreatedAt &&
+            !stamps.get(t.id)?.stalled_alert_sent_at &&
+            t.orgCreatedAt <= window.createdBefore &&
+            t.trialEndsAt > window.trialEndsAfter
+        )
+        .map((t) => ({ id: t.id, orgId: t.orgId, orgName: t.orgName ?? null, orgCreatedAt: t.orgCreatedAt! })),
+    countDonors: async (orgId) => trials.find((t) => t.orgId === orgId)?.donors ?? 0,
     findOwner: async () => (opts.owner === undefined ? OWNER : opts.owner),
     findDue: async (stage: TrialStage, window) =>
       trials.filter(
@@ -189,5 +210,119 @@ describe("thankNewCustomer", () => {
     const { deps, isStamped } = thanksWorld("growth", { fail: true })
     expect(await thankNewCustomer("o1", deps)).toBe("failed")
     expect(isStamped()).toBe(false)
+  })
+})
+
+describe("stalled trials", () => {
+  const ENZO = "enzo@inbox.example.test"
+  /** A free trial started `daysAgo` days ago (14-day trial), with `donors` donors. */
+  const trial = (id: string, daysAgo: number, donors = 0): FakeTrial => ({
+    id,
+    orgId: `org-${id}`,
+    orgName: `Org ${id}`,
+    orgCreatedAt: at(-daysAgo),
+    trialEndsAt: at(14 - daysAgo),
+    donors,
+  })
+  const stalledWorld = (trials: FakeTrial[], opts: Parameters<typeof fakeWorld>[1] = {}) => {
+    const world = fakeWorld(trials, { owner: { ...OWNER, phone: "(269) 555-0142" }, ...opts })
+    world.deps.env = { ...world.deps.env, FEEDBACK_EMAIL_TO: ENZO }
+    const alerts = () => world.sent.filter((m) => m.to === ENZO)
+    return { ...world, alerts }
+  }
+
+  it("looks at trials made 3 or more days ago that are still running", () => {
+    expect(stalledWindow(NOW)).toEqual({ createdBefore: at(-3), trialEndsAfter: at(0) })
+  })
+
+  it("tells Enzo about trials 3+ days in with no donors, and no one else", async () => {
+    const { deps, alerts, stamps } = stalledWorld([
+      trial("young", 2),
+      trial("stalled", 4),
+      trial("going", 5, 12),
+      trial("just-3", 3),
+    ])
+    const summary = await runTrialEmails(deps)
+    expect(summary).toMatchObject({ stalled: 2, failed: 0, errors: [] })
+    expect(alerts().map((m) => m.subject)).toEqual([
+      "No donors yet: Org stalled (4 days in)",
+      "No donors yet: Org just-3 (3 days in)",
+    ])
+    expect(stamps.get("stalled")?.stalled_alert_sent_at).toBeTruthy()
+    // A trial with donors is never stamped, nor one too young to judge.
+    expect(stamps.get("going")?.stalled_alert_sent_at).toBeUndefined()
+    expect(stamps.get("young")?.stalled_alert_sent_at).toBeUndefined()
+  })
+
+  it("leaves out trials that have already ended", async () => {
+    const { deps, alerts } = stalledWorld([trial("ended", 20)])
+    await runTrialEmails(deps)
+    expect(alerts()).toHaveLength(0)
+  })
+
+  it("gives Enzo who to contact and says plainly why", async () => {
+    const { deps, alerts } = stalledWorld([trial("stalled", 4)])
+    await runTrialEmails(deps)
+    const [m] = alerts()
+    expect(m.from).toBe("Vantage <notifications@vantagedonorai.com>")
+    expect(m.replyTo).toBe(OWNER.email)
+    expect(m.text).toContain("no donors yet, worth a personal email or call")
+    expect(m.text).toContain("Organisation: Org stalled")
+    expect(m.text).toContain("Owner: Ruth Ames")
+    expect(m.text).toContain("Email: ruth@grace.org")
+    expect(m.text).toContain("Phone: (269) 555-0142")
+    expect(m.text).toContain("Signed up: Jan 6, 2027 (4 days ago)")
+  })
+
+  it("reports each organisation once, however many times the run goes", async () => {
+    const { deps, alerts } = stalledWorld([trial("stalled", 4)])
+    await runTrialEmails(deps)
+    await runTrialEmails(deps)
+    deps.now = new Date(NOW.getTime() + DAY)
+    await runTrialEmails(deps)
+    expect(alerts()).toHaveLength(1)
+  })
+
+  it("skips test logins but keeps them stamped", async () => {
+    const { deps, alerts, stamps } = stalledWorld([trial("stalled", 4)], {
+      owner: { email: "owner@sample.vantage.test", fullName: null, billingInterval: null },
+    })
+    const summary = await runTrialEmails(deps)
+    expect(summary).toMatchObject({ stalled: 0, skipped: 1 })
+    expect(alerts()).toHaveLength(0)
+    expect(stamps.get("stalled")?.stalled_alert_sent_at).toBeTruthy()
+  })
+
+  it("clears the stamp when the send fails, so tomorrow's run tries again", async () => {
+    const { deps, stamps } = stalledWorld([trial("stalled", 4)], { failSendTo: ENZO })
+    const summary = await runTrialEmails(deps)
+    expect(summary.failed).toBe(1)
+    expect(summary.errors[0]).toContain("mail service refused")
+    expect(stamps.get("stalled")?.stalled_alert_sent_at).toBeUndefined()
+  })
+
+  it("still tells Enzo when the organisation has no owner login", async () => {
+    const { deps, alerts } = stalledWorld([trial("stalled", 4)], { owner: null })
+    await runTrialEmails(deps)
+    expect(alerts()[0].text).toContain("Email: no owner login found")
+    expect(alerts()[0].replyTo).toBeUndefined()
+  })
+
+  it("is off while FEEDBACK_EMAIL_TO is unset, and stamps nothing", async () => {
+    const { deps, sent, stamps } = stalledWorld([trial("stalled", 4)])
+    deps.env = { ...deps.env, FEEDBACK_EMAIL_TO: " " }
+    await runTrialEmails(deps)
+    expect(sent).toHaveLength(0)
+    expect(stamps.get("stalled")).toEqual({})
+  })
+
+  it("keeps the trial emails going when the stalled lookup fails", async () => {
+    const { deps, sent } = stalledWorld([trial("stalled", 12)])
+    deps.findStalled = async () => {
+      throw new Error("database busy")
+    }
+    const summary = await runTrialEmails(deps)
+    expect(summary.errors).toEqual(["stalled: database busy"])
+    expect(sent.map((m) => m.subject)).toEqual(["Your Vantage trial ends in 2 days"])
   })
 })

@@ -62,6 +62,8 @@ export function useListManager(args: {
   onShared(): void
   /** The list was deleted: back to Everyone, with nothing said about leaving. */
   onDeleted(): void
+  /** A save found the list deleted meanwhile: as when opening a list that is gone. */
+  onGone(): void
   /** Downloads the list's file; null while it has no one to write (or a file is being made). */
   onExport: (() => void) | null
 }): {
@@ -79,6 +81,8 @@ export function useListManager(args: {
   const [renaming, setRenaming] = React.useState<ReportListItem | null>(null)
   const [deleting, setDeleting] = React.useState<ReportListItem | null>(null)
   const [saving, setSaving] = React.useState(false)
+  /** The guard itself: two presses in one tick both see the state as it was. */
+  const savingNow = React.useRef(false)
 
   const status = lists.data.status
   const home = lists.data.status === "ready" ? lists.data.home : null
@@ -145,7 +149,8 @@ export function useListManager(args: {
   }
 
   async function saveChanges() {
-    if (choice === null || choice.id === null || people === null || saving) return
+    if (choice === null || choice.id === null || people === null || savingNow.current) return
+    savingNow.current = true
     setSaving(true)
     let res: Awaited<ReturnType<typeof updateReportCriteriaV2>> | null = null
     try {
@@ -158,7 +163,13 @@ export function useListManager(args: {
     } catch {
       res = null
     }
+    savingNow.current = false
     setSaving(false)
+    if (res !== null && !res.ok && res.reason === "not_found") {
+      args.onGone()
+      refreshLists()
+      return
+    }
     if (res === null || !res.ok) {
       toast.error(LIST_WORDS.saveError)
       return
@@ -283,7 +294,12 @@ export function useListManager(args: {
           initial={pending.initial}
           home={home}
           onSubmit={submitConditions}
-          words={{ title: LIST_WORDS.whoTitle, description: LIST_WORDS.whoDescription, submit: LIST_WORDS.whoSubmit }}
+          words={{
+            title: LIST_WORDS.whoTitle,
+            description: LIST_WORDS.whoDescription,
+            submit: LIST_WORDS.whoSubmit,
+            atMost: LIST_WORDS.whoAtMost,
+          }}
           allowEmpty
         />
       )}

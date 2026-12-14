@@ -35,7 +35,7 @@ describe("exportCells", () => {
   it("writes one cell per extra column, in the headers' order", () => {
     expect(exportCells(["phone", "tags", "owner", "stand", "first_gift", "given_this_year"], "a", values, local)).toEqual([
       "600",
-      "2024-06-15 · $25",
+      "2024-06-15 - $25",
       "stand:a",
       "Tessa Teammate",
       "Alumni; Board",
@@ -48,5 +48,10 @@ describe("exportCells", () => {
   })
   it("writes nothing for a column held in the browser that has no writer", () => {
     expect(exportCells(["meter", "stand"], "a", values, { meter: () => "12 / 20" })).toEqual(["12 / 20", ""])
+  })
+
+  it("writes Vantage's own middle dots as hyphens, so the file needs no byte-order mark", () => {
+    expect(exportCells(["meter"], "a", values, { meter: () => "20 of 20 · Ready" })).toEqual(["20 of 20 - Ready"])
+    expect(exportCells(["first_gift"], "a", values, {}).join("")).toMatch(/^[\x20-\x7e]+$/)
   })
 })

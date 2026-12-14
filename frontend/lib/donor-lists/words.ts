@@ -40,6 +40,11 @@ export const LIST_WORDS = {
   whoDescription: "Everyone who matches all of these. Leave it empty for everyone.",
   whoSubmit: "Show these people",
   nameTitle: "Name this list",
+  nameLabel: "Name",
+  nameInvalid: "Enter a name of 1 to 120 characters.",
+  saving: "Saving…",
+  /** In "Who is on this list", at the limit; the number is the limit itself. */
+  whoAtMost: (max: number) => `That is the most a list can hold (${max}).`,
   save: "Save",
   cancel: "Cancel",
   saved: "Saved.",

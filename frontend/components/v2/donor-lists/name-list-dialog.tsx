@@ -51,7 +51,7 @@ function NameForm({
   async function submit() {
     const title = name.trim()
     if (title.length < 1 || title.length > NAME_MAX) {
-      setFieldError("Enter a name of 1 to 120 characters.")
+      setFieldError(LIST_WORDS.nameInvalid)
       inputRef.current?.focus()
       return
     }
@@ -76,11 +76,11 @@ function NameForm({
       onCancel={onClose}
       busy={busy}
       submitLabel={LIST_WORDS.save}
-      busyLabel="Saving…"
+      busyLabel={LIST_WORDS.saving}
       cancelLabel={LIST_WORDS.cancel}
       error={null}
     >
-      <Field id="name-list-name" label="Name">
+      <Field id="name-list-name" label={LIST_WORDS.nameLabel}>
         <input
           ref={inputRef}
           id="name-list-name"

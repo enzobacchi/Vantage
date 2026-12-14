@@ -313,8 +313,26 @@ export function DonorsListV2() {
       toast(LIST_WORDS.gone)
     },
     onFailed: (lost) => {
+      // A list never saved, or unsaved changes, exist only on this screen: when their people
+      // cannot be read, the message offers the way back (which reads them again).
+      const was = state
+      const unsaved =
+        sameList(was.list, lost) && was.list !== null && (was.list.id === null || was.list.criteria !== null || was.list.columns !== null)
       setState((s) => (sameList(s.list, lost) ? { ...s, list: null, page: 0 } : s))
-      toast.error(LIST_WORDS.loadError)
+      if (!unsaved) {
+        toast.error(LIST_WORDS.loadError)
+        return
+      }
+      toast.error(LIST_WORDS.loadError, {
+        duration: 10_000,
+        action: {
+          label: LIST_WORDS.goBack,
+          onClick: () => {
+            setTicked(EMPTY_TICKS)
+            setState(was)
+          },
+        },
+      })
     },
   })
   const listView = listHook.view
@@ -508,7 +526,7 @@ export function DonorsListV2() {
   function pickList(item: ReportListItem) {
     setPickedName({ id: item.id, title: item.title })
     if (choice?.id === item.id && choice.criteria === null && choice.columns === null) return
-    if (choice?.id !== item.id) sayLeft()
+    sayLeft()
     openList({ id: item.id, criteria: null, columns: null })
   }
 
@@ -521,6 +539,8 @@ export function DonorsListV2() {
   // ── The list's file ───────────────────────────────────────────────────────
 
   const [exporting, setExporting] = React.useState(false)
+  /** The guard itself: two presses in one tick both see the state as it was. */
+  const exportingNow = React.useRef(false)
 
   /**
    * One file for these people with today's columns and then the list's. Where they stand, Meter
@@ -528,7 +548,8 @@ export function DonorsListV2() {
    * whole list (named after it; no count is stated when it may be incomplete).
    */
   async function exportPeople(ids: readonly string[], whole: boolean) {
-    if (!data || !ctx || exporting) return
+    if (!data || !ctx || exportingNow.current) return
+    exportingNow.current = true
     const byId = new Map(data.rows.map((row) => [row.id, row]))
     const meters = standing.meters
     const local: Partial<Record<PartId, (donorId: string) => string>> = {
@@ -554,6 +575,7 @@ export function DonorsListV2() {
       fileName: whole ? listFileName(listName ?? "", data.today) : csvFileName(data.today),
       local,
     })
+    exportingNow.current = false
     setExporting(false)
     if (written === null) toast.error(LIST_WORDS.exportError)
     else toast(whole && listIncomplete ? LIST_WORDS.exportedNoCount : exportedToast(written))
@@ -600,6 +622,11 @@ export function DonorsListV2() {
     onDeleted: () => {
       setSelectedId(null)
       change({ list: null, q: "", owner: null })
+    },
+    onGone: () => {
+      setSelectedId(null)
+      setState((s) => ({ ...s, list: null, page: 0 }))
+      toast(LIST_WORDS.gone)
     },
     onExport: listView.status === "ready" && (onList?.count ?? 0) > 0 && !exporting ? exportWholeList : null,
   })
@@ -999,6 +1026,7 @@ export function DonorsListV2() {
         onChanged={() => void reload()}
         onShowTag={(id) => {
           setSetup(false)
+          sayLeft()
           change({ tagId: id, q: "", chip: "everyone", owner: null, list: null })
         }}
       />

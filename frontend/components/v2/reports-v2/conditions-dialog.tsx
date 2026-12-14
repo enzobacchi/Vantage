@@ -41,7 +41,7 @@ export type ConditionsDialogProps = {
   /** Called with valid criteria (at least one condition, unless `allowEmpty`). The parent runs them and closes the window. */
   onSubmit(criteria: Criteria): void
   /** The window's own words where it is not Reports' (a list on Donors). */
-  words?: { title: string; description: string; submit: string }
+  words?: { title: string; description: string; submit: string; atMost?: (max: number) => string }
   /** A list may hold no condition at all: everyone. Reports asks for at least one. */
   allowEmpty?: boolean
 }
@@ -740,7 +740,11 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
             </DropdownMenu>
           </div>
         )}
-        {atMax && <p className="m-0 pt-3 text-sm/5 text-ink-2">That is the most a report can hold ({MAX_CONDITIONS}).</p>}
+        {atMax && (
+          <p className="m-0 pt-3 text-sm/5 text-ink-2">
+            {words?.atMost?.(MAX_CONDITIONS) ?? `That is the most a report can hold (${MAX_CONDITIONS}).`}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap justify-end gap-2 pt-2">

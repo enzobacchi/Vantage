@@ -1713,13 +1713,74 @@ test("leaving an unsaved list, or unsaved changes, says so once; Go back restore
   await expect(barLine(page)).toHaveText("Changed, not saved")
   await choose(page, "owner")
   await expect(toastText(page, leftToast(TITLES.tagged))).toBeVisible()
-  await page
+  const taggedGoBack = page
     .locator("[data-sonner-toast]")
     .filter({ hasText: leftToast(TITLES.tagged) })
     .getByRole("button", { name: LIST_WORDS.goBack, exact: true })
-    .click()
+  await taggedGoBack.click()
   await expect(listsButton(page)).toContainText(TITLES.tagged.slice(0, 20))
   await expect(barLine(page)).toHaveText("Changed, not saved")
+  expect(await columnLabels(page)).toEqual(labelsOf([...COLUMNS.tagged, "email"]))
+
+  // Choosing the same list again puts the stored one back, and says so too.
+  await expect(taggedGoBack).toHaveCount(0)
+  await openPicker(page)
+  await option(page, "tagged").click()
+  await expect(picker(page)).toBeHidden()
+  await expect(barLine(page)).toHaveText("Made by you · Only me")
+  expect(await columnLabels(page)).toEqual(labelsOf(COLUMNS.tagged))
+  await expect(taggedGoBack).toBeVisible()
+})
+
+test("a list that cannot be read does not lose unsaved work: the message offers Go back", async ({ page }) => {
+  // The read of people by conditions not saved yet (its request alone carries conditions and no name or columns).
+  let failing = true
+  await page.route("**/dashboard**", async (route) => {
+    const request = route.request()
+    const body = request.postData() ?? ""
+    const preview =
+      request.method() === "POST" &&
+      Boolean(request.headers()["next-action"]) &&
+      body.includes('"conditions"') &&
+      !body.includes('"title"') &&
+      !body.includes('"listColumns"')
+    if (failing && preview) await route.abort()
+    else await route.continue()
+  })
+  const goBack = (text: string) =>
+    page.locator("[data-sonner-toast]").filter({ hasText: text }).getByRole("button", { name: LIST_WORDS.goBack, exact: true })
+
+  // A list never saved.
+  await openDonors(page)
+  await switchOnBoardTag(page)
+  const fresh = await newList(page)
+  await fresh.getByTestId("conditions-submit").click()
+  await expect(fresh).toBeHidden()
+  await expect(toastText(page, LIST_WORDS.loadError)).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  failing = false
+  await goBack(LIST_WORDS.loadError).click()
+  await expect(bar(page)).toBeVisible()
+  await expect(barLine(page)).toHaveText("Not saved yet")
+  await expectZz(page, ["ada", "bo", "cy"])
+  await page.getByTestId("list-show-everyone").click()
+  await expect(bar(page)).toHaveCount(0)
+
+  // A saved list whose people were changed, with a column changed too.
+  await choose(page, "tagged")
+  await tickColumn(page, "email")
+  failing = true
+  const dialog = await changeWho(page)
+  await dialog.getByTestId("add-condition").click()
+  await menuItem(page, "Looked after by").click()
+  await dialog.getByTestId("conditions-submit").click()
+  await expect(dialog).toBeHidden()
+  await expect(toastText(page, LIST_WORDS.loadError).last()).toBeVisible()
+  failing = false
+  await goBack(LIST_WORDS.loadError).last().click()
+  await expect(listsButton(page)).toContainText(TITLES.tagged.slice(0, 20))
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+  await expectZz(page, ["ada"])
   expect(await columnLabels(page)).toEqual(labelsOf([...COLUMNS.tagged, "email"]))
 })
 
@@ -1759,7 +1820,7 @@ test("a save that carries 9 columns, or a column that does not exist, is refused
   await expect(barLine(page)).toHaveText("Changed, not saved")
   expect(await storedList(listOf("tagged"))).toEqual(before)
 
-  // And a new list: Save as a list with the same nine stays in its window with the reason.
+  // And a list made from this one (Save a copy, the same write as Save as a list): the window stays open with the reason.
   carry = ["given_this_year", "last_gift", "lifetime", "first_gift", "stand", "owner", "tags", "email", "phone"]
   const title = `${PREFIX} Never saved`
   await openMore(page)

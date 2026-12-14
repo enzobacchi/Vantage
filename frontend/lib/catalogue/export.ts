@@ -33,7 +33,9 @@ function fetched(part: PartId, donorId: string, values: PageValues): string {
     case "first_gift": {
       const gift = held(values.first_gift, donorId)
       if (!gift) return ""
-      return gift.amount === null ? gift.date : `${gift.date} · ${money(gift.amount)}`
+      // A plain hyphen: the file carries no byte-order mark, so a spreadsheet program may
+      // read it as Windows-1252 and garble a middle dot.
+      return gift.amount === null ? gift.date : `${gift.date} - ${money(gift.amount)}`
     }
     case "tags":
       return (held(values.tags, donorId) ?? []).join("; ")
@@ -56,6 +58,7 @@ export function exportCells(
 ): string[] {
   return exportParts(columns).map((part) => {
     const write = local[part]
-    return write ? write(donorId) : fetched(part, donorId, values)
+    // The screen's own middle dot ("20 of 20 · Ready") is a hyphen in a file, as in First Gift.
+    return write ? write(donorId).replaceAll(" · ", " - ") : fetched(part, donorId, values)
   })
 }

@@ -166,7 +166,7 @@ export function ListsPicker(props: {
       aria-expanded={open}
       aria-label={buttonAccessibleName(chosenName)}
       title={chosenName ?? undefined}
-      className={`${FOCUS} inline-flex h-[52px] shrink-0 cursor-pointer items-center justify-between gap-2 rounded-2xl border-[1.5px] border-border-strong bg-background px-[18px] font-semibold text-ink hover:bg-surface-2 max-md:w-full`}
+      className={`${FOCUS} inline-flex h-[52px] shrink-0 cursor-pointer items-center justify-between gap-2 rounded-2xl border-[1.5px] border-border-strong bg-background px-[18px] font-semibold text-ink hover:bg-surface-2 max-md:w-full md:max-w-[60%]`}
     >
       <span className="min-w-0 truncate">{buttonLabel(chosenName)}</span>
       <ChevronDown aria-hidden="true" size={18} strokeWidth={1.75} className="shrink-0 text-ink-2" />

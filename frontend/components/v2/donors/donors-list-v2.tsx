@@ -15,8 +15,10 @@ import { useChatOverlay } from "@/components/chat/chat-provider"
 import { useNav } from "@/components/nav-context"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
 import { useQuickLog } from "@/components/touchpoints/quick-log"
+import { ColumnsPopover } from "@/components/v2/donor-lists/columns-popover"
 import { ListBar } from "@/components/v2/donor-lists/list-bar"
 import { ListsPicker, useLists } from "@/components/v2/donor-lists/lists-picker"
+import { useColumnValues } from "@/components/v2/donor-lists/use-column-values"
 import { useList } from "@/components/v2/donor-lists/use-list"
 import { ViewToggle } from "@/components/v2/donor-map/view-toggle"
 import { AddPersonDialog } from "@/components/v2/donors/add-person-dialog"
@@ -28,6 +30,8 @@ import { FieldsTagsSheet } from "@/components/v2/donors/fields-tags-sheet"
 import { ShowMe } from "@/components/v2/donors/show-me"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import type { PageValues } from "@/lib/catalogue/cells"
+import { pageParts, sameColumns } from "@/lib/catalogue/columns"
+import type { PartId } from "@/lib/catalogue/parts"
 import { barState, listCount, shownColumns } from "@/lib/donor-lists/view"
 import { askMakerLine, countLine, droppedLine, incompleteLine, LIST_WORDS } from "@/lib/donor-lists/words"
 import { FIELDS_PARAM, SETUP_WORDS } from "@/lib/donor-setup/rules"
@@ -309,7 +313,14 @@ export function DonorsListV2() {
     () => shownColumns(choice, listMeta, { meter: meterOn }),
     [choice, listMeta, meterOn]
   )
-  const values = React.useMemo<PageValues>(() => ({ given_this_year: given }), [given])
+  // Sorting by last gift needs its column: a list without one is listed A to Z.
+  const sort: SortKey =
+    !columns.includes("last_gift") && (state.sort === "last_gift_desc" || state.sort === "last_gift_asc")
+      ? "name_asc"
+      : state.sort
+  const showsGiven = columns.includes("given_this_year")
+  // The other fetched columns (only a list can choose them, so nothing is asked for without one).
+  const extraParts = React.useMemo(() => pageParts(columns).filter((id) => id !== "given_this_year"), [columns])
   // When the organisation chooses who has a meter: the people switched on (null = everyone has one).
   const meterChoice = data?.meterChoice ?? null
   const tracked = React.useMemo(
@@ -333,9 +344,9 @@ export function DonorsListV2() {
   const result = React.useMemo(
     () =>
       data && ctx
-        ? runQuery(data.rows, { ...state, chip, tagId, owner, q: deferredQ }, ctx, members, listMembers)
+        ? runQuery(data.rows, { ...state, sort, chip, tagId, owner, q: deferredQ }, ctx, members, listMembers)
         : null,
-    [data, ctx, state, chip, tagId, owner, deferredQ, members, listMembers]
+    [data, ctx, state, sort, chip, tagId, owner, deferredQ, members, listMembers]
   )
 
   // The list's count is the people of it that are on this page's index. When the list holds
@@ -405,8 +416,11 @@ export function DonorsListV2() {
 
   // Given this year, for the people on screen.
   const pageRows = result?.rows
+  const pageIds = React.useMemo(() => (pageRows ? pageRows.map((r) => r.id) : null), [pageRows])
+  const extra = useColumnValues({ rowIds: pageIds, parts: extraParts, version: listVersion })
+  const values = React.useMemo<PageValues>(() => ({ ...extra, given_this_year: given }), [extra, given])
   React.useEffect(() => {
-    if (!pageRows) return
+    if (!pageRows || !showsGiven) return
     const missing = pageRows
       .map((r) => r.id)
       .filter((id) => !givenFresh.current.has(id) && !givenFailed.current.has(id) && !givenInflight.current.has(id))
@@ -432,7 +446,7 @@ export function DonorsListV2() {
       for (const id of missing) givenFresh.current.add(id)
       setGiven((prev) => ({ ...prev, ...got }))
     })()
-  }, [pageRows])
+  }, [pageRows, showsGiven])
 
   // ── Changes ───────────────────────────────────────────────────────────────
 
@@ -471,6 +485,15 @@ export function DonorsListV2() {
   function showEveryone() {
     setSelectedId(null)
     change({ list: null, q: "", owner: null })
+  }
+
+  /** The table changes at once; the page and the ticks stay. Back on the stored columns is no change. */
+  function setColumns(next: PartId[]) {
+    setState((s) => {
+      if (s.list === null) return s
+      const stored = s.list.id !== null && listMeta !== null && sameColumns(next, listMeta.columns)
+      return { ...s, list: { ...s.list, columns: stored ? null : next } }
+    })
   }
 
   function goToPage(page: number) {
@@ -561,7 +584,9 @@ export function DonorsListV2() {
         line={barState(choice, listMeta).line}
         notes={listNotes}
         onShowEveryone={showEveryone}
-      />
+      >
+        {listReady && <ColumnsPopover columns={columns} meter={meterOn} onChange={setColumns} />}
+      </ListBar>
     )
 
   // A list whose people are not known (still loading, or it needs attention) previews no one.
@@ -677,7 +702,7 @@ export function DonorsListV2() {
           owners={data.owners}
           viewerId={data.viewerId}
           today={data.today}
-          sort={state.sort}
+          sort={sort}
           onSort={sortBy}
           selectedId={effectiveId}
           onSelect={setSelectedId}
@@ -819,7 +844,7 @@ export function DonorsListV2() {
 
       {!wide && (
         <Sheet
-          open={selectedId !== null}
+          open={selectedId !== null && !listUnread}
           onOpenChange={(open) => {
             if (!open) setSelectedId(null)
           }}

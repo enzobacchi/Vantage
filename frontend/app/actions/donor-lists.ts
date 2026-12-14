@@ -3,7 +3,10 @@
 import { z } from "zod"
 
 import { getSessionContext } from "@/lib/auth"
+import type { PageValues } from "@/lib/catalogue/cells"
 import { readColumns } from "@/lib/catalogue/columns"
+import { loadPageValues } from "@/lib/catalogue/loaders"
+import { partOf, type PartId } from "@/lib/catalogue/parts"
 import type { ListMeta } from "@/lib/donor-lists/view"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import type { ResolvedFeatures } from "@/lib/org-features"
@@ -26,8 +29,9 @@ import { createAdminClient } from "@/lib/supabase/admin"
  * Lists on the Experience v2 Donors screen. A list is a saved v2 report that can be re-run
  * (Reports' "live" kind), with the columns it stores under `listColumns`. The organisation and
  * the user always come from the session. The browser chooses only its time zone (validated, else
- * UTC) and a list id (a UUID, always looked up together with the organisation and checked against
- * who may see it). Every action refuses unless `experience_v2` is on, never throws to the browser,
+ * UTC), a list id (a UUID, always looked up together with the organisation and checked against
+ * who may see it), and for a column's figures up to fifty donor ids (UUIDs; ids that are not this
+ * organisation's get no value) and column ids from the catalogue. Every action refuses unless `experience_v2` is on, never throws to the browser,
  * reads only, and logs fixed messages with the error's message: never a name or a condition value.
  */
 
@@ -49,6 +53,13 @@ async function v2Context(): Promise<({ ok: true } & Ctx) | { ok: false; reason: 
 
 const timeZoneSchema = z.string().max(100).optional()
 const listIdSchema = z.string().uuid()
+/** The rows on one page of the table. */
+const MAX_VALUE_IDS = 50
+const valueIdsSchema = z
+  .array(z.string().uuid())
+  .min(1)
+  .max(MAX_VALUE_IDS)
+  .refine((ids) => new Set(ids).size === ids.length)
 
 /** The viewer's local today; an invalid or missing time zone falls back to UTC. */
 function todayIn(rawTimeZone: unknown): string {
@@ -169,6 +180,40 @@ export async function openListV2(input: {
     return { ok: true, state: "ready", list, donorIds: members.donorIds, mayBeIncomplete: members.mayBeIncomplete }
   } catch (e) {
     console.error(`${LOG} open failed`, errorMessage(e))
+    return { ok: false, reason: "error" }
+  }
+}
+
+// ── A column's figures ──────────────────────────────────────────────────────
+
+/** Catalogue columns that are fetched for the page: at least one, no repeats; else null. */
+function pagePartsOf(raw: unknown): PartId[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null
+  const parts: PartId[] = []
+  for (const entry of raw) {
+    const part = typeof entry === "string" ? partOf(entry) : null
+    if (!part || part.source !== "page" || parts.includes(part.id)) return null
+    parts.push(part.id)
+  }
+  return parts
+}
+
+/** The figures of the fetched columns for the rows on screen (fifty at most). */
+export async function getColumnValuesV2(input: {
+  ids: string[]
+  parts: string[]
+  timeZone?: string
+}): Promise<{ ok: true; values: PageValues } | { ok: false; reason: Refusal | "invalid" | "error" }> {
+  try {
+    const ctx = await v2Context()
+    if (!ctx.ok) return ctx
+    const ids = valueIdsSchema.safeParse(input?.ids)
+    const parts = pagePartsOf(input?.parts)
+    if (!ids.success || !parts) return { ok: false, reason: "invalid" }
+    const values = await loadPageValues(ctx.admin, ctx.orgId, ids.data, parts, todayIn(input?.timeZone))
+    return { ok: true, values }
+  } catch (e) {
+    console.error(`${LOG} column values failed`, errorMessage(e))
     return { ok: false, reason: "error" }
   }
 }

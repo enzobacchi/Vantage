@@ -30,7 +30,8 @@ export function ShowMe({ q, onQ, chips, onChip, filters, onFilter, lists, bar, p
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-3 md:flex-row md:items-center">
         {lists}
-        <div className="flex h-[52px] w-full max-w-[720px] items-center gap-3 rounded-2xl border-[1.5px] border-border-strong bg-background px-[18px] transition-colors duration-150 ease-out focus-within:border-indigo motion-reduce:transition-none">
+        {/* min-w-0: beside the Lists button the box gives way, instead of pushing the page sideways. */}
+        <div className="flex h-[52px] w-full max-w-[720px] min-w-0 items-center gap-3 rounded-2xl border-[1.5px] border-border-strong bg-background px-[18px] transition-colors duration-150 ease-out focus-within:border-indigo motion-reduce:transition-none">
           <label htmlFor="donors-show-me" className="shrink-0 font-semibold text-ink">
             Show me
           </label>

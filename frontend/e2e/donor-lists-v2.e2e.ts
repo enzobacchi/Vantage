@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test"
 
-import { DEFAULT_COLUMNS, partOf, type PartId } from "@/lib/catalogue/parts"
-import { countLine, LIST_WORDS, madeLine, pickerLine } from "@/lib/donor-lists/words"
+import { DEFAULT_COLUMNS, MAX_COLUMNS, partOf, type PartId } from "@/lib/catalogue/parts"
+import { countLine, droppedLine, LIST_WORDS, madeLine, pickerLine } from "@/lib/donor-lists/words"
 import { peopleCount } from "@/lib/donors-list/format"
 import { DEFAULT_LIST_STATE, LIST_STATE_KEY, serialiseListState } from "@/lib/donors-list/list-state"
 import { localDate } from "@/lib/home/week"
@@ -39,7 +39,7 @@ const LONG_AGO = `${YEAR - 2}-06-15`
 const TEAMMATE = { email: "zz24-teammate@example.test", fullName: "Tessa Teammate", firstName: "Tessa" }
 const OTHER_ORG = `${PREFIX} Other Organisation`
 const OTHER = { donor: `${PREFIX} Quinn Elsewhere`, tag: `${PREFIX} Elsewhere tag`, list: `${PREFIX} Elsewhere list` }
-const TAGS = { board: `${PREFIX} Board`, gone: `${PREFIX} Gone` } as const
+const TAGS = { board: `${PREFIX} Board`, gone: `${PREFIX} Gone`, alumni: `${PREFIX} Alumni`, monthly: `${PREFIX} Monthly` } as const
 type TagKey = keyof typeof TAGS
 
 type Gift = { date: string; amount: number }
@@ -54,7 +54,11 @@ type PersonKey = "ada" | "bo" | "cy" | "dee" | "eli"
  *   dee      no             you               $500 (exactly the gave-list's amount)
  *   eli      no             no one            none (one small gift two years ago)
  */
-const PEOPLE: Record<PersonKey, { first: string; last: string; gifts: Gift[]; tags: TagKey[]; owner: Owner }> = {
+const ADA = { email: "zz24-ada@example.test", phone: "701 555 0100" }
+const PEOPLE: Record<
+  PersonKey,
+  { first: string; last: string; gifts: Gift[]; tags: TagKey[]; owner: Owner; email?: string; phone?: string }
+> = {
   ada: {
     first: "Ada",
     last: "Boardone",
@@ -62,8 +66,9 @@ const PEOPLE: Record<PersonKey, { first: string; last: string; gifts: Gift[]; ta
       { date: LONG_AGO, amount: 10 },
       { date: TODAY, amount: 600 },
     ],
-    tags: ["board"],
+    tags: ["board", "alumni", "monthly"],
     owner: "you",
+    ...ADA,
   },
   bo: { first: "Bo", last: "Boardtwo", gifts: [{ date: TODAY, amount: 100 }], tags: ["board"], owner: "teammate" },
   cy: { first: "Cy", last: "Boardthree", gifts: [], tags: ["board"], owner: null },
@@ -74,7 +79,7 @@ const PERSON_KEYS = Object.keys(PEOPLE) as PersonKey[]
 const nameOf = (key: PersonKey) => `${PREFIX} ${PEOPLE[key].first} ${PEOPLE[key].last}`
 const NEWCOMER = `${PREFIX} Nia Newcomer`
 
-type ListKey = "tagged" | "owner" | "gave" | "everyone" | "teammateShared" | "teammatePrivate" | "attention"
+type ListKey = "tagged" | "owner" | "gave" | "everyone" | "teammateShared" | "teammatePrivate" | "attention" | "unknown"
 const TITLES: Record<ListKey, string> = {
   tagged: `${PREFIX} Board members`,
   owner: `${PREFIX} People I look after`,
@@ -83,6 +88,7 @@ const TITLES: Record<ListKey, string> = {
   teammateShared: `${PREFIX} Tessa's board`,
   teammatePrivate: `${PREFIX} Tessa private`,
   attention: `${PREFIX} Uses a deleted tag`,
+  unknown: `${PREFIX} Has a column that is gone`,
 }
 /** The columns each list stores (Person is always shown). */
 const COLUMNS: Record<ListKey, PartId[]> = {
@@ -93,6 +99,8 @@ const COLUMNS: Record<ListKey, PartId[]> = {
   teammateShared: ["last_gift"],
   teammatePrivate: ["last_gift"],
   attention: ["last_gift"],
+  // Stored with one more column, "birthday", that the catalogue does not have (see beforeAll).
+  unknown: ["last_gift"],
 }
 
 // ── Module state (filled in beforeAll) ──────────────────────────────────────
@@ -394,11 +402,15 @@ test.beforeAll(async () => {
 
   tagIds.board = await insertTag(TAGS.board, orgId)
   tagIds.gone = await insertTag(TAGS.gone, orgId)
+  tagIds.alumni = await insertTag(TAGS.alumni, orgId)
+  tagIds.monthly = await insertTag(TAGS.monthly, orgId)
 
   for (const key of PERSON_KEYS) {
     const p = PEOPLE[key]
     ids[key] = await insertPerson(nameOf(key), p.gifts, {
       assigned_to: p.owner === "you" ? ownerId : p.owner === "teammate" ? teammateId : null,
+      email: p.email ?? null,
+      phone: p.phone ?? null,
     })
     for (const tag of p.tags) await tagPerson(idOf(key), tagIds[tag] as string)
   }
@@ -411,17 +423,18 @@ test.beforeAll(async () => {
   criteriaOf.teammateShared = board
   criteriaOf.teammatePrivate = board
   criteriaOf.attention = { conditions: [{ kind: "tagged", tagIds: [tagIds.gone] }] }
+  criteriaOf.unknown = board
 
-  // Oldest first, so the picker (newest first) reads: everyone, gave, owner, tagged.
-  const mine: ListKey[] = ["tagged", "owner", "gave", "everyone", "attention"]
+  // Oldest first, so the picker (newest first) reads: attention, everyone, gave, owner, tagged, unknown.
+  const mine: ListKey[] = ["unknown", "tagged", "owner", "gave", "everyone", "attention"]
   for (const [i, key] of mine.entries()) {
     lists[key] = await insertList({
       title: TITLES[key],
       createdBy: ownerId,
       visibility: "private",
       criteria: criteriaOf[key] as Criteria,
-      columns: COLUMNS[key],
-      minutesAgo: 50 - i * 10,
+      columns: key === "unknown" ? ([...COLUMNS.unknown, "birthday"] as PartId[]) : COLUMNS[key],
+      minutesAgo: 60 - i * 10,
     })
   }
   lists.teammateShared = await insertList({
@@ -603,6 +616,7 @@ test("Lists opens the picker: Everyone first and ticked, Your lists then Shared 
     TITLES.gave,
     TITLES.owner,
     TITLES.tagged,
+    TITLES.unknown,
   ])
   const shared = picker(page).getByRole("group", { name: LIST_WORDS.sharedWithYou }).getByTestId("list-option")
   await expect(shared.locator('[data-slot="list-name"]')).toHaveText([TITLES.teammateShared])
@@ -920,4 +934,219 @@ test("with experience_v2 switched off the old list is back", async ({ page }) =>
   } finally {
     await setFeature(orgId, "experience_v2", true)
   }
+})
+
+/* ───────── 12-17. Columns ───────── */
+
+const columnsButton = (page: Page) => page.getByTestId("list-columns")
+const columnsWindow = (page: Page) => page.getByTestId("columns-popover")
+const columnTick = (page: Page, id: PartId | "person") => page.getByTestId(`column-${id}`)
+const rowOf = (page: Page, key: PersonKey) => rows(page).filter({ hasText: nameOf(key) })
+
+async function openColumns(page: Page) {
+  await columnsButton(page).click()
+  await expect(columnsWindow(page)).toBeVisible()
+  await columnsWindow(page).evaluate((el) =>
+    Promise.all((el.closest('[data-slot="popover-content"], [data-slot="sheet-content"]') ?? el).getAnimations().map((a) => a.finished))
+  )
+}
+
+/** Neither the window nor the page's own scrolling area is wider than what shows. */
+async function expectNoSidewaysScroll(page: Page, width: number) {
+  const measure = () =>
+    page.evaluate(() => {
+      const doc = document.documentElement
+      const box = document.querySelector<HTMLElement>('[data-slot="page-scroll"]')
+      const over = box ? box.scrollWidth - box.clientWidth : 0
+      // What sticks out, for the failure message: the elements whose right edge passes the box's.
+      const culprits: string[] = []
+      if (box && over > 0) {
+        const edge = box.getBoundingClientRect().right
+        for (const el of box.querySelectorAll<HTMLElement>("*")) {
+          if (el.getBoundingClientRect().right > edge + 0.5 && !el.closest('[data-testid="donors-table"]')) {
+            culprits.push(`${el.tagName.toLowerCase()}[${el.getAttribute("data-testid") ?? ""}].${String(el.className).slice(0, 60)}`)
+          }
+        }
+      }
+      return { doc: doc.scrollWidth - doc.clientWidth, box: over, culprits: culprits.slice(0, 6) }
+    })
+  await expect.poll(measure, { message: `sideways scroll at ${width}px` }).toEqual({ doc: 0, box: 0, culprits: [] })
+}
+
+test("Columns opens with Person fixed and the list's columns ticked, in three groups", async ({ page }) => {
+  await openDonors(page)
+  await choose(page, "tagged")
+  await expect(columnsButton(page)).toHaveText(LIST_WORDS.columns)
+  await openColumns(page)
+
+  await expect(columnsWindow(page)).toContainText(LIST_WORDS.columnsHint)
+  await expect(columnTick(page, "person")).toBeChecked()
+  await expect(columnTick(page, "person")).toBeDisabled()
+  for (const id of ["given_this_year", "last_gift", "lifetime", "first_gift", "stand", "owner", "tags", "email", "phone"] as const) {
+    if (COLUMNS.tagged.includes(id)) await expect(columnTick(page, id)).toBeChecked()
+    else await expect(columnTick(page, id)).not.toBeChecked()
+    await expect(columnTick(page, id)).toBeEnabled()
+  }
+  // Meters are off for the run, so the Meter column is not offered.
+  await expect(columnTick(page, "meter")).toHaveCount(0)
+  for (const group of Object.values(LIST_WORDS.groups)) {
+    await expect(columnsWindow(page).getByRole("group", { name: group })).toBeVisible()
+  }
+  // Nothing was changed, so the usual-columns button can be used, and the limit is not mentioned.
+  await expect(page.getByTestId("columns-limit")).toHaveCount(0)
+
+  await page.keyboard.press("Escape")
+  await expect(columnsWindow(page)).toBeHidden()
+  await expect(columnsButton(page)).toBeFocused()
+})
+
+test("ticking Tags, Lifetime giving, First gift, Email and Phone adds each column with the person's real values; the ninth is refused; the usual columns come back", async ({ page }) => {
+  await openDonors(page)
+  await choose(page, "tagged")
+  await openColumns(page)
+
+  // One at a time: the table follows at once, in the catalogue's order whatever order they are ticked in.
+  await columnTick(page, "phone").click()
+  expect(await columnLabels(page)).toEqual(labelsOf(["given_this_year", "last_gift", "owner", "phone"]))
+  await columnTick(page, "tags").click()
+  await columnTick(page, "lifetime").click()
+  await columnTick(page, "email").click()
+  await columnTick(page, "first_gift").click()
+  const eight: PartId[] = ["given_this_year", "last_gift", "lifetime", "first_gift", "owner", "tags", "email", "phone"]
+  expect(eight).toHaveLength(MAX_COLUMNS)
+  expect(await columnLabels(page)).toEqual(labelsOf(eight))
+
+  // At eight the rest cannot be ticked, and the reason is given and tied to them.
+  const limit = page.getByTestId("columns-limit")
+  await expect(limit).toHaveText(LIST_WORDS.columnsLimit)
+  await expect(columnTick(page, "stand")).toBeDisabled()
+  await expect(columnTick(page, "stand")).toHaveAttribute("aria-describedby", (await limit.getAttribute("id")) ?? "missing")
+  await expect(columnTick(page, "phone")).toBeEnabled()
+  await reviewShot(page, "lists-t7-columns-limit-1440")
+  await page.keyboard.press("Escape")
+  await expect(columnsWindow(page)).toBeHidden()
+
+  // Ada: every figure as the database holds it.
+  const ada = rowOf(page, "ada")
+  await expect(ada.getByTestId("row-lifetime")).toHaveText("$610")
+  await expect(ada.getByTestId("row-first-gift")).toHaveText(`$10 · Jun 15, ${YEAR - 2}`)
+  await expect(ada.getByTestId("row-email")).toHaveText(ADA.email)
+  await expect(ada.getByTestId("row-email")).toHaveAttribute("title", ADA.email)
+  await expect(ada.getByTestId("row-phone")).toHaveText(ADA.phone)
+  // Three tags: two chips A to Z, then "+1"; every name in the title.
+  const tags = ada.getByTestId("row-tags")
+  await expect(tags).toContainText(TAGS.alumni)
+  await expect(tags).toContainText(TAGS.board)
+  await expect(tags).toContainText("+1")
+  await expect(tags.locator("[title]")).toHaveAttribute("title", [TAGS.alumni, TAGS.board, TAGS.monthly].join(", "))
+  // Bo has one tag and one gift, this year.
+  const bo = rowOf(page, "bo")
+  await expect(bo.getByTestId("row-tags")).toHaveText(TAGS.board)
+  await expect(bo.getByTestId("row-lifetime")).toHaveText("$100")
+  await expect(bo.getByTestId("row-first-gift")).toContainText("$100 · ")
+  // Cy has given nothing and has no address or number: a dash, read aloud as what it means.
+  const cy = rowOf(page, "cy")
+  await expect(cy.getByTestId("row-lifetime")).toContainText(LIST_WORDS.noGift)
+  await expect(cy.getByTestId("row-first-gift")).toContainText(LIST_WORDS.noGift)
+  await expect(cy.getByTestId("row-email")).toContainText("—")
+  await expect(cy.getByTestId("row-phone")).toContainText("—")
+  await expect(page.locator('[data-testid="donors-table"] .animate-pulse')).toHaveCount(0)
+
+  // The list now differs from what is stored.
+  await expect(page.getByTestId("list-bar-line")).toHaveText("Changed, not saved")
+  await reviewShot(page, "lists-t7-eight-columns-1440")
+
+  // Eight columns never make the page itself scroll sideways: the table scrolls in its own box.
+  for (const width of [375, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(rowOf(page, "ada")).toBeVisible()
+    await expectNoSidewaysScroll(page, width)
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Unticking one frees a place.
+  await openColumns(page)
+  await columnTick(page, "phone").click()
+  await expect(page.getByTestId("columns-limit")).toHaveCount(0)
+  await expect(columnTick(page, "stand")).toBeEnabled()
+
+  // Put back the usual columns (meters are off, so without Meter).
+  await page.getByTestId("columns-usual").click()
+  const usual: PartId[] = DEFAULT_COLUMNS.filter((id) => id !== "meter")
+  expect(await columnLabels(page)).toEqual(labelsOf(usual))
+  await expect(page.getByTestId("columns-usual")).toBeDisabled()
+  // Back on the list's own columns is no change at all.
+  for (const id of usual) if (!COLUMNS.tagged.includes(id)) await columnTick(page, id).click()
+  for (const id of COLUMNS.tagged) if (!usual.includes(id)) await columnTick(page, id).click()
+  expect(await columnLabels(page)).toEqual(labelsOf(COLUMNS.tagged))
+  await expect(page.getByTestId("list-bar-line")).toHaveText("Made by you · Only me")
+})
+
+test("the chosen columns come back after Open profile and Back", async ({ page }) => {
+  await openDonors(page, 1700)
+  await choose(page, "tagged")
+  await openColumns(page)
+  await columnTick(page, "email").click()
+  await page.keyboard.press("Escape")
+  const withEmail: PartId[] = ["given_this_year", "last_gift", "owner", "email"]
+  expect(await columnLabels(page)).toEqual(labelsOf(withEmail))
+
+  await rowOf(page, "ada").getByTestId("row-name").click()
+  await page.getByTestId("donor-preview").getByRole("link", { name: "Open profile" }).click()
+  await expect(page).toHaveURL(new RegExp(`/dashboard/donors/${idOf("ada")}`))
+  await page.goBack()
+
+  await expect(bar(page)).toBeVisible()
+  await expect(rowOf(page, "ada").getByTestId("row-email")).toHaveText(ADA.email)
+  expect(await columnLabels(page)).toEqual(labelsOf(withEmail))
+  await expect(page.getByTestId("list-bar-line")).toHaveText("Changed, not saved")
+})
+
+test("a list stored with a column that no longer exists says so, and shows the rest", async ({ page }) => {
+  await openDonors(page)
+  await choose(page, "unknown")
+  await expectZz(page, ["ada", "bo", "cy"])
+  expect(await columnLabels(page)).toEqual(labelsOf(COLUMNS.unknown))
+  await expect(page.getByTestId("list-note")).toHaveText(droppedLine(1))
+  await expect(page.getByTestId("list-note")).toHaveText("1 column on this list is no longer available and was left out.")
+  // It is not a change the person made.
+  await expect(page.getByTestId("list-bar-line")).toHaveText("Made by you · Only me")
+})
+
+test("a list with no Last gift column opens A to Z", async ({ page }) => {
+  await openDonors(page)
+  await choose(page, "gave")
+  await expect(rows(page).first()).toBeVisible()
+  expect(await columnLabels(page)).toEqual(labelsOf(COLUMNS.gave))
+  await expect(page.getByRole("columnheader", { name: "Person" })).toHaveAttribute("aria-sort", "ascending")
+  const shown = await names(page)
+  expect(shown.length).toBeGreaterThan(1)
+  expect(shown).toEqual([...shown].sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" })))
+
+  // With the column back, the list is by last gift again, newest first, as everywhere else.
+  await openColumns(page)
+  await columnTick(page, "last_gift").click()
+  await page.keyboard.press("Escape")
+  await expect(page.getByTestId("sort-last-gift")).toBeVisible()
+  await expect(page.getByRole("columnheader", { name: "Last gift" })).toHaveAttribute("aria-sort", "descending")
+})
+
+test("a column's figures are only ever this organisation's: another organisation's person gets none", async () => {
+  const { loadPageValues } = await import("@/lib/catalogue/loaders")
+  const parts: PartId[] = ["given_this_year", "lifetime", "first_gift", "tags", "email", "phone"]
+  const values = await loadPageValues(admin, orgId, [idOf("ada"), otherOrg.donorId], parts, TODAY)
+  for (const part of parts) {
+    const record = values[part as keyof typeof values] as Record<string, unknown> | undefined
+    expect(record, part).toBeDefined()
+    expect(Object.keys(record ?? {}), part).toEqual([idOf("ada")])
+  }
+  expect(values.lifetime?.[idOf("ada")]).toBe(610)
+  expect(values.given_this_year?.[idOf("ada")]).toBe(600)
+  expect(values.first_gift?.[idOf("ada")]).toEqual({ date: LONG_AGO, amount: 10 })
+  expect(values.tags?.[idOf("ada")]).toEqual([TAGS.alumni, TAGS.board, TAGS.monthly])
+  expect(values.email?.[idOf("ada")]).toBe(ADA.email)
+  // Asked as the other organisation, their own person is found (the read works) and ours is not.
+  const theirs = await loadPageValues(admin, otherOrg.id, [idOf("ada"), otherOrg.donorId], ["lifetime", "tags"], TODAY)
+  expect(Object.keys(theirs.lifetime ?? {})).toEqual([otherOrg.donorId])
+  expect(theirs.tags?.[otherOrg.donorId]).toEqual([OTHER.tag])
 })

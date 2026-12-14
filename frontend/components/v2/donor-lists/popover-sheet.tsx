@@ -31,9 +31,11 @@ export function PopoverSheet(props: {
   description: string
   /** Shown as the sheet's heading; in the panel the title is for screen readers only unless `showTitle`. */
   showTitle?: boolean
+  /** Which edge of the button the panel lines up with. */
+  align?: "start" | "end"
   children: React.ReactNode
 }) {
-  const { open, onOpenChange, trigger, title, description, showTitle = false, children } = props
+  const { open, onOpenChange, trigger, title, description, showTitle = false, align = "start", children } = props
   const phone = React.useSyncExternalStore(subscribePhone, phoneNow, phoneOnServer)
   const returnFocus = useReturnFocus()
 
@@ -42,7 +44,7 @@ export function PopoverSheet(props: {
       <Popover open={open && !phone} onOpenChange={onOpenChange}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
         <PopoverContent
-          align="start"
+          align={align}
           sideOffset={8}
           collisionPadding={16}
           role="dialog"

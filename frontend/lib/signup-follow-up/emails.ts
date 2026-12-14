@@ -5,6 +5,7 @@
  * - Enzo's welcome to them: a personal note, plain on purpose (no banner, button or card), so it
  *   reads as typed by a person and lands in the main inbox. His photo sits in the signature.
  * - A heads-up to Enzo, so he can write or call while they are still trying Vantage.
+ * - Later, from the daily trial run: a note to Enzo when a trial has no donors a few days in.
  *
  * Every value the signup typed is escaped. Pure: no sending here (see send.ts).
  */
@@ -157,24 +158,70 @@ export function signupHeadsUpEmail(input: {
   const rows: Array<[string, string, string]> = [
     ["Name", name || "not given", esc(name || "not given")],
     ["Organisation", org ?? "not given", esc(org ?? "not given")],
-    ["Email", email, `<a href="mailto:${esc(email)}" style="color:${INDIGO};">${esc(email)}</a>`],
-    [
-      "Phone",
-      input.phone ?? "not given",
-      input.phone
-        ? `<a href="tel:${esc(phoneHref(input.phone))}" style="color:${INDIGO};">${esc(input.phone)}</a>`
-        : "not given",
-    ],
+    emailRow(email),
+    phoneRow(input.phone),
     ["Size picked", size, esc(size)],
     ["Signed up", `${when} ET`, esc(`${when} ET`)],
   ]
 
   const lead = "Someone just started a Vantage trial. A welcome email is on its way to them; reply to this one to write to them directly."
+  return { subject, ...factsEmail(lead, rows) }
+}
+
+/** A short note to Enzo: one lead line, then "Label: value" lines. Rows are [label, plain, html]. */
+function factsEmail(lead: string, rows: Array<[string, string, string]>): { html: string; text: string } {
   const html = `<div style="max-width:560px;font-family:${EMAIL_SANS};color:${INK};">
 ${p(esc(lead))}
 ${rows.map(([label, , value]) => `<div style="margin:0 0 6px;font-family:${EMAIL_SANS};font-size:16px;line-height:24px;color:${INK};"><strong>${esc(label)}:</strong> ${value}</div>`).join("\n")}
 </div>`
   const text = [lead, rows.map(([label, plain]) => `${label}: ${plain}`).join("\n")].join("\n\n")
+  return { html, text }
+}
 
-  return { subject, html, text }
+function emailRow(email: string): [string, string, string] {
+  return ["Email", email, `<a href="mailto:${esc(email)}" style="color:${INDIGO};">${esc(email)}</a>`]
+}
+
+function phoneRow(phone: string | null): [string, string, string] {
+  return [
+    "Phone",
+    phone ?? "not given",
+    phone ? `<a href="tel:${esc(phoneHref(phone))}" style="color:${INDIGO};">${esc(phone)}</a>` : "not given",
+  ]
+}
+
+/**
+ * To Enzo, once per organisation: a free trial a few days old with no donors yet
+ * (lib/trial-emails/run.ts decides who). Plain, internal; replying writes to the owner.
+ */
+export function stalledTrialEmail(input: {
+  orgName: string | null
+  ownerName: string | null
+  /** Null when the organisation has no owner login with an email. */
+  email: string | null
+  phone: string | null
+  signedUpAt: string
+  now: Date
+}): Email {
+  const org = realOrgName(input.orgName)
+  const name = input.ownerName ? oneLine(input.ownerName) : ""
+  const email = input.email ? oneLine(input.email) : null
+  const days = Math.max(0, Math.floor((input.now.getTime() - new Date(input.signedUpAt).getTime()) / 86_400_000))
+  const daysText = `${days} ${days === 1 ? "day" : "days"}`
+  const signedUp = new Date(input.signedUpAt).toLocaleDateString("en-US", {
+    dateStyle: "medium",
+    timeZone: "America/New_York",
+  })
+  const who = org ? oneLine(org) : name || email || "A trial"
+
+  const lead = `${who} signed up ${daysText} ago and has no donors yet, worth a personal email or call.${email ? " Reply to this one to write to them directly." : ""}`
+  const rows: Array<[string, string, string]> = [
+    ["Organisation", org ?? "not given", esc(org ?? "not given")],
+    ["Owner", name || "not given", esc(name || "not given")],
+    email ? emailRow(email) : ["Email", "no owner login found", "no owner login found"],
+    phoneRow(input.phone),
+    ["Signed up", `${signedUp} (${daysText} ago)`, esc(`${signedUp} (${daysText} ago)`)],
+  ]
+
+  return { subject: `No donors yet: ${who} (${daysText} in)`, ...factsEmail(lead, rows) }
 }

@@ -20,6 +20,8 @@ export function SpreadsheetSection({
   onClosed: () => void
 }) {
   const [open, setOpen] = React.useState(false)
+  // True while a file is being sent: closing then would stop the import partway.
+  const [busy, setBusy] = React.useState(false)
   const opener = React.useRef<HTMLButtonElement>(null)
   const steps = React.useRef<HTMLDivElement>(null)
   const wasOpen = React.useRef(false)
@@ -48,7 +50,8 @@ export function SpreadsheetSection({
         >
           <button
             type="button"
-            className={BTN_TEXT}
+            className={`${BTN_TEXT} disabled:pointer-events-none disabled:opacity-50`}
+            disabled={busy}
             onClick={() => {
               setOpen(false)
               onClosed()
@@ -57,7 +60,7 @@ export function SpreadsheetSection({
             Close
           </button>
           <div className="w-full min-w-0">
-            <CSVImportWizard />
+            <CSVImportWizard onBusyChange={setBusy} />
           </div>
         </div>
       ) : (

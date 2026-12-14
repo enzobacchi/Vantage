@@ -1567,6 +1567,7 @@ export type Database = {
           trial_ending_soon_sent_at: string | null
           trial_ended_sent_at: string | null
           paid_thanks_sent_at: string | null
+          stalled_alert_sent_at: string | null
           trial_tier: string | null
           updated_at: string
         }
@@ -1585,6 +1586,7 @@ export type Database = {
           trial_ending_soon_sent_at?: string | null
           trial_ended_sent_at?: string | null
           paid_thanks_sent_at?: string | null
+          stalled_alert_sent_at?: string | null
           trial_tier?: string | null
           updated_at?: string
         }
@@ -1603,6 +1605,7 @@ export type Database = {
           trial_ending_soon_sent_at?: string | null
           trial_ended_sent_at?: string | null
           paid_thanks_sent_at?: string | null
+          stalled_alert_sent_at?: string | null
           trial_tier?: string | null
           updated_at?: string
         }

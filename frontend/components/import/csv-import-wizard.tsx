@@ -1,32 +1,30 @@
 "use client"
 
 import * as React from "react"
-import Papa from "papaparse"
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Download,
   FileSpreadsheet,
+  Info,
+  RotateCcw,
   Upload,
   X,
 } from "lucide-react"
 import { toast } from "sonner"
 
 import {
-  importDonorsFromCSV,
+  getImportLabels,
   importDonationsFromCSV,
-  type ImportRow,
-  type ImportResult,
-  type DonationImportRow,
-  type DonationImportResult,
+  importDonorsFromCSV,
 } from "@/app/actions/import"
 import {
   getCustomFieldDefinitions,
   type CustomFieldDefinition,
 } from "@/app/actions/custom-fields"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -35,6 +33,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Progress } from "@/components/ui/progress"
 import {
   Select,
   SelectContent,
@@ -51,214 +50,273 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { viewHref } from "@/lib/app-shell"
+import { msUntilSafeToResend, splitIntoBatches } from "@/lib/import/batches"
+import {
+  autoMapColumns,
+  fieldsFor,
+  hasRequiredColumns,
+  requiredHint,
+  SKIP_VALUE,
+  type ColumnMap,
+  type ImportField,
+  type ImportMode,
+} from "@/lib/import/columns"
+import { decodeFile, readTable } from "@/lib/import/file"
+import {
+  labelsOverLimit,
+  MAX_NEW_LABELS,
+  newLabels,
+  type LabelOption,
+  type LabelType,
+} from "@/lib/import/plan"
+import {
+  FIRST_DATA_ROW,
+  readDonorRows,
+  readGiftRows,
+  type DonorRow,
+  type GiftRow,
+  type RowProblem,
+} from "@/lib/import/rows"
+import {
+  EMPTY_FILE,
+  fileProblem,
+  leftOut,
+  limitLine,
+  newLabelsLine,
+  problemsCsv,
+  progressLine,
+  resultLines,
+  reviewLines,
+  startLabel,
+  stoppedLine,
+  WAITING_TO_RESEND,
+  tooManyLabelsText,
+  UNREADABLE_FILE,
+} from "@/lib/import/words"
 
 // ---------------------------------------------------------------------------
-// Field definitions for column mapping
+// How a file is sent
 // ---------------------------------------------------------------------------
+//
+// A file never goes to the server whole (Next.js refuses a request over 1 MB, and a
+// request has a time limit). The rows go a batch at a time. A batch is safe to send
+// twice (see app/actions/import.ts), which is what makes "Try again" safe.
 
-const DONOR_FIELDS = [
-  { value: "display_name", label: "Name", required: true },
-  { value: "external_id", label: "External ID" },
-  { value: "first_name", label: "First Name" },
-  { value: "last_name", label: "Last Name" },
-  { value: "email", label: "Email" },
-  { value: "phone", label: "Phone" },
-  { value: "billing_address", label: "Address" },
-  { value: "city", label: "City" },
-  { value: "state", label: "State" },
-  { value: "zip", label: "Zip" },
-  { value: "donor_type", label: "Donor Type" },
-  { value: "amount", label: "Donation Amount" },
-  { value: "date", label: "Donation Date" },
-  { value: "payment_method", label: "Payment Method" },
-  { value: "memo", label: "Memo / Notes" },
-] as const
+// A donors batch also looks addresses up for the map, so it is the smaller one.
+const DONOR_BATCH_ROWS = 200
+const GIFT_BATCH_ROWS = 500
+const BATCH_BYTES = 400_000
+// A batch that fails is sent once more on its own before the import stops.
+const SHOWN_PROBLEMS = 5
+const PREVIEW_ROWS = 20
 
-// Donations-history mode: one row per gift, matched to existing donors by
-// External ID → Email → Name. No donor creation in this mode.
-const DONATION_FIELDS = [
-  { value: "amount", label: "Amount", required: true },
-  { value: "date", label: "Date", required: true },
-  { value: "external_id", label: "Donor External ID" },
-  { value: "email", label: "Donor Email" },
-  { value: "display_name", label: "Donor Name" },
-  { value: "payment_method", label: "Payment Method" },
-  { value: "memo", label: "Memo / Notes" },
-  { value: "category", label: "Category" },
-  { value: "campaign", label: "Campaign" },
-  { value: "fund", label: "Fund" },
-] as const
+type Step = "upload" | "map" | "review"
+type NewLabel = { type: LabelType; name: string }
 
-type FieldValue =
-  | (typeof DONOR_FIELDS)[number]["value"]
-  | (typeof DONATION_FIELDS)[number]["value"]
+type Queue =
+  | { mode: "donors"; batches: DonorRow[][] }
+  | { mode: "donations"; batches: GiftRow[][] }
 
-type ImportMode = "donors" | "donations"
+/** What the batches sent so far have done. Lives in a ref: it is only read when the run ends. */
+interface Tally {
+  queue: Queue
+  /** The next batch to send. */
+  next: number
+  /** Problems found in the browser before anything was sent. */
+  found: RowProblem[]
+  created: Set<string>
+  updated: Set<string>
+  giftsAdded: number
+  problems: RowProblem[]
+  planMaxDonors: number | null
+  labelsAdded: NewLabel[]
+}
 
-const SKIP_VALUE = "__skip__"
+interface Outcome {
+  lines: string[]
+  /** Every row that did not come in whole, for the list and the file. */
+  problems: RowProblem[]
+  /** Rows the plan's donor limit cost, and the limit. */
+  limit: { rows: number; max: number } | null
+  labelsAdded: NewLabel[]
+  leftSomethingOut: boolean
+}
 
-// Auto-detect common CSV column names
-const AUTO_MAP: Record<string, FieldValue> = {
-  "external id": "external_id",
-  "external_id": "external_id",
-  "account number": "external_id",
-  "account id": "external_id",
-  "account #": "external_id",
-  "bloomerang id": "external_id",
-  "constituent id": "external_id",
-  "donor id": "external_id",
-  category: "category",
-  campaign: "campaign",
-  fund: "fund",
-  name: "display_name",
-  "display name": "display_name",
-  "display_name": "display_name",
-  "full name": "display_name",
-  "donor name": "display_name",
-  "donor": "display_name",
-  "first name": "first_name",
-  "first_name": "first_name",
-  "firstname": "first_name",
-  "last name": "last_name",
-  "last_name": "last_name",
-  "lastname": "last_name",
-  email: "email",
-  "email address": "email",
-  phone: "phone",
-  "phone number": "phone",
-  telephone: "phone",
-  address: "billing_address",
-  "street address": "billing_address",
-  "billing address": "billing_address",
-  "address line 1": "billing_address",
-  "street": "billing_address",
-  city: "city",
-  state: "state",
-  "st": "state",
-  zip: "zip",
-  "zip code": "zip",
-  "zipcode": "zip",
-  "postal code": "zip",
-  "postal": "zip",
-  type: "donor_type",
-  "donor type": "donor_type",
-  "donor_type": "donor_type",
-  amount: "amount",
-  "donation amount": "amount",
-  "gift amount": "amount",
-  "total": "amount",
-  date: "date",
-  "donation date": "date",
-  "gift date": "date",
-  "payment method": "payment_method",
-  "payment_method": "payment_method",
-  "method": "payment_method",
-  memo: "memo",
-  notes: "memo",
-  note: "memo",
-  comment: "memo",
-  comments: "memo",
+type Run =
+  | { status: "idle" }
+  | { status: "running"; done: number; total: number; /** Holding off before sending a lost batch again. */ waiting?: boolean }
+  | { status: "stopped"; done: number; total: number; reason: string | null }
+  | { status: "done"; outcome: Outcome }
+
+type BatchResult = { kind: "ok" } | { kind: "failed" } | { kind: "refused"; message: string }
+
+/** Today in the browser's own time zone, as YYYY-MM-DD. */
+function localToday(): string {
+  const now = new Date()
+  const two = (n: number) => String(n).padStart(2, "0")
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
+}
+
+const isBlank = (line: readonly string[]) => !line.some((cell) => (cell ?? "").trim() !== "")
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+function download(fileName: string, text: string) {
+  // The byte-order mark makes Excel read accented letters correctly.
+  const url = URL.createObjectURL(new Blob(["﻿", text], { type: "text/csv;charset=utf-8" }))
+  const a = document.createElement("a")
+  a.href = url
+  a.download = fileName
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  URL.revokeObjectURL(url)
+}
+
+function leftOutFileName(fileName: string): string {
+  return `${fileName.replace(/\.csv$/i, "")}-not-brought-in.csv`
+}
+
+function outcomeOf(t: Tally): Outcome {
+  const problems = [...t.found, ...t.problems]
+  const out = leftOut(problems)
+  const already = new Set(t.problems.filter((p) => p.kind === "already").map((p) => p.row))
+  const overLimit = new Set(problems.filter((p) => p.kind === "limit").map((p) => p.row))
+  return {
+    lines: resultLines({
+      peopleAdded: t.created.size,
+      // Someone added by one batch and touched again by a later one was added, not updated.
+      peopleUpdated: [...t.updated].filter((id) => !t.created.has(id)).length,
+      giftsAdded: t.giftsAdded,
+      giftsAlready: already.size,
+      rowsLeftOut: out.rows,
+      giftsLeftOut: out.gifts,
+    }),
+    problems,
+    limit: overLimit.size > 0 && t.planMaxDonors !== null ? { rows: overLimit.size, max: t.planMaxDonors } : null,
+    labelsAdded: t.labelsAdded,
+    leftSomethingOut: out.rows + out.gifts > 0,
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
-type Step = "upload" | "map" | "review"
-
-export function CSVImportWizard() {
+export function CSVImportWizard({
+  onBusyChange,
+}: {
+  /** Told when an import starts and stops sending, so the page around it can keep itself open. */
+  onBusyChange?: (busy: boolean) => void
+} = {}) {
   const [step, setStep] = React.useState<Step>("upload")
   const [mode, setMode] = React.useState<ImportMode>("donors")
   const [file, setFile] = React.useState<File | null>(null)
   const [csvHeaders, setCsvHeaders] = React.useState<string[]>([])
-  const [csvRows, setCsvRows] = React.useState<string[][]>([])
-  const [columnMap, setColumnMap] = React.useState<Record<number, string>>({})
-  const [importing, setImporting] = React.useState(false)
-  const [result, setResult] = React.useState<
-    ImportResult | DonationImportResult | null
-  >(null)
+  // Every line under the header, blank ones included: line i is spreadsheet row i + 2.
+  const [cells, setCells] = React.useState<string[][]>([])
+  const [columnMap, setColumnMap] = React.useState<ColumnMap>({})
+  const [run, setRun] = React.useState<Run>({ status: "idle" })
   const [dragActive, setDragActive] = React.useState(false)
   const [customFieldDefs, setCustomFieldDefs] = React.useState<CustomFieldDefinition[]>([])
+  const [labels, setLabels] = React.useState<LabelOption[] | null>(null)
+
+  const tally = React.useRef<Tally | null>(null)
+  const alive = React.useRef(true)
+  const retryButton = React.useRef<HTMLButtonElement>(null)
+  // When the last request the browser lost touch with was sent. It may still be saving its rows,
+  // so nothing is sent again until it has had time to finish (msUntilSafeToResend).
+  const lostAt = React.useRef<number | null>(null)
+
+  const running = run.status === "running"
+
+  React.useEffect(() => {
+    alive.current = true
+    return () => {
+      alive.current = false
+    }
+  }, [])
 
   React.useEffect(() => {
     getCustomFieldDefinitions().then(setCustomFieldDefs).catch(() => {})
   }, [])
 
-  // Org-defined custom fields are mappable in donors mode as "cf:<key>"
-  const activeFields = React.useMemo(() => {
-    const base = mode === "donors" ? DONOR_FIELDS : DONATION_FIELDS
-    if (mode !== "donors" || customFieldDefs.length === 0) {
-      return base as ReadonlyArray<{ value: string; label: string; required?: boolean }>
+  // The organisation's funds, campaigns and categories, so the review can say which names are new.
+  React.useEffect(() => {
+    if (step !== "review" || mode !== "donations") return
+    let current = true
+    getImportLabels()
+      .then((options) => {
+        if (current) setLabels(options)
+      })
+      .catch(() => {
+        if (current) setLabels(null)
+      })
+    return () => {
+      current = false
     }
-    return [
-      ...base,
-      ...customFieldDefs.map((d) => ({ value: `cf:${d.key}`, label: d.label })),
-    ] as ReadonlyArray<{ value: string; label: string; required?: boolean }>
+  }, [step, mode])
+
+  React.useEffect(() => {
+    onBusyChange?.(running)
+  }, [running, onBusyChange])
+
+  // Leaving the page mid-import stops it partway: ask first.
+  React.useEffect(() => {
+    if (!running) return
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener("beforeunload", ask)
+    return () => window.removeEventListener("beforeunload", ask)
+  }, [running])
+
+  React.useEffect(() => {
+    if (run.status === "stopped") retryButton.current?.focus()
+  }, [run.status])
+
+  // Org-defined custom fields are mappable in donors mode as "cf:<key>"
+  const activeFields = React.useMemo<readonly ImportField[]>(() => {
+    const base = fieldsFor(mode)
+    if (mode !== "donors" || customFieldDefs.length === 0) return base
+    return [...base, ...customFieldDefs.map((d) => ({ value: `cf:${d.key}`, label: d.label }))]
   }, [mode, customFieldDefs])
 
   // --- Step 1: Upload ---
-  function handleFile(f: File) {
-    if (!f.name.endsWith(".csv")) {
-      toast.error("Please upload a .csv file")
+  async function handleFile(f: File) {
+    const problem = fileProblem(f.name)
+    if (problem) {
+      toast.error(problem)
       return
     }
-
-    Papa.parse(f, {
-      skipEmptyLines: true,
-      complete(results) {
-        const data = results.data as string[][]
-        if (data.length < 2) {
-          toast.error("CSV must have at least a header row and one data row")
-          return
-        }
-
-        const headers = data[0]
-        const rows = data.slice(1)
-
-        setCsvHeaders(headers)
-        setCsvRows(rows)
-        setFile(f)
-
-        // Auto-map columns (only to fields valid for the active mode)
-        const fields = mode === "donors" ? DONOR_FIELDS : DONATION_FIELDS
-        const validValues = new Set<string>(fields.map((fd) => fd.value))
-        // Custom field labels auto-map by exact (case-insensitive) match
-        const customByLabel = new Map<string, string>(
-          mode === "donors"
-            ? customFieldDefs.map((d) => [d.label.toLowerCase().trim(), `cf:${d.key}`])
-            : []
-        )
-        const autoMap: Record<number, string> = {}
-        const usedFields = new Set<string>()
-        headers.forEach((h, i) => {
-          const normalized = h.toLowerCase().trim()
-          const field = AUTO_MAP[normalized] ?? customByLabel.get(normalized)
-          const isValid =
-            field && (validValues.has(field) || field.startsWith("cf:"))
-          if (field && isValid && !usedFields.has(field)) {
-            autoMap[i] = field
-            usedFields.add(field)
-          }
-        })
-        setColumnMap(autoMap)
-        setStep("map")
-      },
-      error() {
-        toast.error("Failed to parse CSV file")
-      },
-    })
+    let table: ReturnType<typeof readTable>
+    try {
+      table = readTable(decodeFile(new Uint8Array(await f.arrayBuffer())))
+    } catch {
+      toast.error(UNREADABLE_FILE)
+      return
+    }
+    if (!table) {
+      toast.error(EMPTY_FILE)
+      return
+    }
+    setCsvHeaders(table.headers)
+    setCells(table.cells)
+    setFile(f)
+    setColumnMap(autoMapColumns(table.headers, mode, customFieldDefs))
+    setStep("map")
   }
 
   function onDrop(e: React.DragEvent) {
     e.preventDefault()
     setDragActive(false)
     const f = e.dataTransfer.files?.[0]
-    if (f) handleFile(f)
+    if (f) void handleFile(f)
   }
 
   function onFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0]
-    if (f) handleFile(f)
+    // Cleared so choosing the same file again (after fixing it) is still a change.
+    e.target.value = ""
+    if (f) void handleFile(f)
   }
 
   // --- Step 2: Map ---
@@ -281,151 +339,157 @@ export function CSVImportWizard() {
   }
 
   const mappedFields = new Set(Object.values(columnMap))
-  const hasRequiredFields =
-    mode === "donors"
-      ? mappedFields.has("display_name")
-      : mappedFields.has("amount") &&
-        mappedFields.has("date") &&
-        (mappedFields.has("external_id") ||
-          mappedFields.has("email") ||
-          mappedFields.has("display_name"))
-  const requiredHint =
-    mode === "donors"
-      ? 'A "Name" column mapping is required to continue.'
-      : 'Map "Amount", "Date", and at least one donor identifier (External ID, Email, or Name) to continue.'
+  const hasRequiredFields = hasRequiredColumns(mode, columnMap)
+  const filledRows = React.useMemo(() => cells.filter((line) => !isBlank(line)).length, [cells])
 
   // --- Step 3: Review & Import ---
-  const parsedRows = React.useMemo(() => {
-    return csvRows.map((row) => {
-      const obj: Record<string, string> = {}
-      for (const [colIdx, field] of Object.entries(columnMap)) {
-        const value = row[Number(colIdx)]?.trim()
-        if (value) obj[field] = value
-      }
-      return obj
-    })
-  }, [csvRows, columnMap])
+  // One reading of the file, used for the numbers on screen and for what is sent.
+  const read = React.useMemo(() => {
+    if (step !== "review") return null
+    const today = localToday()
+    return mode === "donors"
+      ? { mode: "donors" as const, ...readDonorRows(cells, columnMap, today) }
+      : { mode: "donations" as const, ...readGiftRows(cells, columnMap, today) }
+  }, [step, mode, cells, columnMap])
 
-  const validationErrors = React.useMemo(() => {
-    const errors: Array<{ row: number; message: string }> = []
-    parsedRows.forEach((row, i) => {
-      if (mode === "donors") {
-        if (!row.display_name) {
-          errors.push({ row: i + 1, message: "Missing name" })
-        }
-        if (row.amount && isNaN(Number(row.amount))) {
-          errors.push({ row: i + 1, message: `Invalid amount: "${row.amount}"` })
-        }
-        if (row.date && isNaN(Date.parse(row.date))) {
-          errors.push({ row: i + 1, message: `Invalid date: "${row.date}"` })
-        }
-      } else {
-        if (!row.amount || isNaN(Number(row.amount))) {
-          errors.push({ row: i + 1, message: `Missing or invalid amount: "${row.amount ?? ""}"` })
-        }
-        if (!row.date || isNaN(Date.parse(row.date))) {
-          errors.push({ row: i + 1, message: `Missing or invalid date: "${row.date ?? ""}"` })
-        }
-        if (!row.external_id && !row.email && !row.display_name) {
-          errors.push({ row: i + 1, message: "No donor identifier (External ID, Email, or Name)" })
-        }
-      }
-    })
-    return errors
-  }, [parsedRows, mode])
+  const freshLabels = React.useMemo<NewLabel[]>(
+    () => (read?.mode === "donations" && labels ? newLabels(read.rows, labels) : []),
+    [read, labels]
+  )
+  const tooManyOf = labelsOverLimit(freshLabels)
 
-  async function runImport() {
-    setImporting(true)
+  async function sendBatch(t: Tally, index: number): Promise<BatchResult> {
+    const sentAt = Date.now()
     try {
-      if (mode === "donors") {
-        const importRows: ImportRow[] = parsedRows
-          .filter((r) => r.display_name)
-          .map((r) => {
-            const customFields: Record<string, string> = {}
-            for (const [key, value] of Object.entries(r)) {
-              if (key.startsWith("cf:") && value) {
-                customFields[key.slice(3)] = value
-              }
-            }
-            return {
-            display_name: r.display_name,
-            external_id: r.external_id || null,
-            first_name: r.first_name || null,
-            last_name: r.last_name || null,
-            email: r.email || null,
-            phone: r.phone || null,
-            billing_address: r.billing_address || null,
-            city: r.city || null,
-            state: r.state || null,
-            zip: r.zip || null,
-            donor_type: r.donor_type || null,
-            amount: r.amount ? Number(r.amount) : null,
-            date: r.date ? normalizeDate(r.date) : null,
-            payment_method: r.payment_method || null,
-            memo: r.memo || null,
-            custom_fields: Object.keys(customFields).length > 0 ? customFields : null,
-          }
-          })
-
-        const res = await importDonorsFromCSV(importRows)
-        setResult(res)
-        const imported = res.donorsCreated + res.donorsUpdated
-        const donationsSuffix = res.donationsCreated ? ` and ${res.donationsCreated} donations` : ""
-        if (res.capReached && res.donorsSkipped > 0) {
-          toast.warning(
-            `Imported ${imported} donors${donationsSuffix}. ${res.donorsSkipped} skipped — you've hit your plan's ${res.planMaxDonors.toLocaleString()} donor limit. Upgrade to import the rest.`,
-            { duration: 10_000 }
-          )
-        } else {
-          toast.success(`Imported ${imported} donors${donationsSuffix}`)
-        }
+      if (t.queue.mode === "donors") {
+        const res = await importDonorsFromCSV(t.queue.batches[index])
+        lostAt.current = null
+        if (!res.ok) return { kind: "refused", message: res.message }
+        for (const id of res.createdIds) t.created.add(id)
+        for (const id of res.updatedIds) t.updated.add(id)
+        t.giftsAdded += res.giftsAdded
+        t.problems.push(...res.problems)
+        t.planMaxDonors = res.planMaxDonors
       } else {
-        const donationRows: DonationImportRow[] = parsedRows
-          .filter((r) => r.amount && r.date)
-          .map((r) => ({
-            external_id: r.external_id || null,
-            email: r.email || null,
-            display_name: r.display_name || null,
-            amount: Number(r.amount),
-            date: normalizeDate(r.date) ?? r.date,
-            payment_method: r.payment_method || null,
-            memo: r.memo || null,
-            category: r.category || null,
-            campaign: r.campaign || null,
-            fund: r.fund || null,
-          }))
-
-        const res = await importDonationsFromCSV(donationRows)
-        setResult(res)
-        if (res.rowsSkipped > 0) {
-          toast.warning(
-            `Imported ${res.donationsCreated} donations. ${res.rowsSkipped} rows skipped — see details below.`,
-            { duration: 10_000 }
-          )
-        } else {
-          toast.success(`Imported ${res.donationsCreated} donations`)
-        }
+        const res = await importDonationsFromCSV(t.queue.batches[index])
+        lostAt.current = null
+        if (!res.ok) return { kind: "refused", message: res.message }
+        t.giftsAdded += res.giftsAdded
+        t.problems.push(...res.problems)
+        t.labelsAdded.push(...res.labelsAdded)
       }
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Import failed")
-    } finally {
-      setImporting(false)
+      return { kind: "ok" }
+    } catch {
+      lostAt.current = sentAt
+      return { kind: "failed" }
     }
   }
 
+  /** Waits, if a request was lost, until it is safe to send again. False if the run is gone by then. */
+  async function holdUntilSafe(t: Tally, done: number, total: number): Promise<boolean> {
+    const ms = msUntilSafeToResend(lostAt.current, Date.now())
+    if (ms === 0) return true
+    setRun({ status: "running", done, total, waiting: true })
+    await wait(ms)
+    if (!alive.current || tally.current !== t) return false
+    setRun({ status: "running", done, total })
+    return true
+  }
+
+  /**
+   * Send every batch from the tally's next one on. A batch whose request is lost is sent once
+   * more, after the wait; a second loss, or a refusal, stops the run where it is.
+   */
+  async function send() {
+    const t = tally.current
+    if (!t) return
+    const sizes = t.queue.batches.map((batch) => batch.length)
+    const total = sizes.reduce((sum, n) => sum + n, 0)
+    let done = sizes.slice(0, t.next).reduce((sum, n) => sum + n, 0)
+    setRun({ status: "running", done, total })
+
+    while (t.next < sizes.length) {
+      if (!(await holdUntilSafe(t, done, total))) return
+      let result = await sendBatch(t, t.next)
+      if (result.kind === "failed") {
+        if (!(await holdUntilSafe(t, done, total))) return
+        result = await sendBatch(t, t.next)
+      }
+      if (!alive.current || tally.current !== t) return
+      if (result.kind !== "ok") {
+        setRun({ status: "stopped", done, total, reason: result.kind === "refused" ? result.message : null })
+        return
+      }
+      done += sizes[t.next]
+      t.next++
+      setRun({ status: "running", done, total })
+    }
+
+    const outcome = outcomeOf(t)
+    setRun({ status: "done", outcome })
+    const description = outcome.lines.join(" · ")
+    if (outcome.leftSomethingOut) toast.warning("Import finished, with some rows left out", { description, duration: 10_000 })
+    else toast.success("Import finished", { description })
+  }
+
+  function start() {
+    if (!read || read.rows.length === 0) return
+    tally.current = {
+      queue:
+        read.mode === "donors"
+          ? { mode: "donors", batches: splitIntoBatches(read.rows, DONOR_BATCH_ROWS, BATCH_BYTES) }
+          : { mode: "donations", batches: splitIntoBatches(read.rows, GIFT_BATCH_ROWS, BATCH_BYTES) },
+      next: 0,
+      found: read.problems,
+      created: new Set(),
+      updated: new Set(),
+      giftsAdded: 0,
+      problems: [],
+      planMaxDonors: null,
+      labelsAdded: [],
+    }
+    void send()
+  }
+
+  function backToColumns() {
+    // Whatever was saved stays saved; bringing the file in again adds nothing twice.
+    tally.current = null
+    setRun({ status: "idle" })
+    setStep("map")
+  }
+
   function reset() {
+    tally.current = null
     setStep("upload")
     setFile(null)
     setCsvHeaders([])
-    setCsvRows([])
+    setCells([])
     setColumnMap({})
-    setResult(null)
+    setLabels(null)
+    setRun({ status: "idle" })
+  }
+
+  function downloadProblems(problems: readonly RowProblem[]) {
+    download(leftOutFileName(file?.name ?? "import.csv"), problemsCsv(csvHeaders, cells, problems))
   }
 
   // --- Render ---
-  if (result) {
-    return <ImportResults result={result} onReset={reset} />
+  if (run.status === "done") {
+    return (
+      <ImportResults
+        mode={mode}
+        outcome={run.outcome}
+        onDownload={() => downloadProblems(run.outcome.problems)}
+        onReset={reset}
+      />
+    )
   }
+
+  const mappedColumns = Object.entries(columnMap)
+    .map(([column, field]) => ({ column: Number(column), field }))
+    .sort((a, b) => a.column - b.column)
+  const review = read ? reviewLines(mode, read.counts, read.problems) : null
+  const labelsNote = tooManyOf ? null : newLabelsLine(freshLabels, "before")
 
   return (
     <div className="space-y-6">
@@ -456,6 +520,7 @@ export function CSVImportWizard() {
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
+                aria-pressed={mode === "donors"}
                 onClick={() => setMode("donors")}
                 className={`rounded-lg border p-3 text-left transition-colors ${
                   mode === "donors"
@@ -470,6 +535,7 @@ export function CSVImportWizard() {
               </button>
               <button
                 type="button"
+                aria-pressed={mode === "donations"}
                 onClick={() => setMode("donations")}
                 className={`rounded-lg border p-3 text-left transition-colors ${
                   mode === "donations"
@@ -509,12 +575,16 @@ export function CSVImportWizard() {
                   Browse Files
                   <input
                     type="file"
-                    accept=".csv"
+                    accept=".csv,text/csv"
                     className="sr-only"
                     onChange={onFileSelect}
                   />
                 </label>
               </Button>
+              <p className="mt-4 text-center text-xs text-muted-foreground">
+                Amounts like $1,234.56 and dates like 3/15/2024 are read as they are.
+                From Excel, choose File, Save As, CSV first.
+              </p>
             </div>
           </CardContent>
         </Card>
@@ -529,7 +599,7 @@ export function CSVImportWizard() {
               Match each CSV column to a donor field. Columns marked &quot;Skip&quot; won&apos;t be imported.
               {file && (
                 <span className="ml-2 text-foreground font-medium">
-                  {file.name} ({csvRows.length} rows)
+                  {file.name} ({filledRows.toLocaleString("en-US")} rows)
                 </span>
               )}
             </CardDescription>
@@ -538,7 +608,7 @@ export function CSVImportWizard() {
             {!hasRequiredFields && (
               <Alert variant="destructive">
                 <AlertCircle className="size-4" strokeWidth={1.5} />
-                <AlertDescription>{requiredHint}</AlertDescription>
+                <AlertDescription>{requiredHint(mode)}</AlertDescription>
               </Alert>
             )}
 
@@ -560,7 +630,7 @@ export function CSVImportWizard() {
                           value={columnMap[i] ?? SKIP_VALUE}
                           onValueChange={(v) => updateMapping(i, v)}
                         >
-                          <SelectTrigger className="w-[180px]">
+                          <SelectTrigger className="w-[180px]" aria-label={`${header} maps to`}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -577,17 +647,17 @@ export function CSVImportWizard() {
                                 }
                               >
                                 {f.label}
-                                {"required" in f && f.required && " *"}
+                                {f.required && " *"}
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                       </TableCell>
                       <TableCell className="text-muted-foreground text-xs max-w-[300px] truncate">
-                        {csvRows
+                        {cells
+                          .filter((line) => (line[i] ?? "").trim() !== "")
                           .slice(0, 3)
-                          .map((r) => r[i])
-                          .filter(Boolean)
+                          .map((line) => line[i])
                           .join(" · ")}
                       </TableCell>
                     </TableRow>
@@ -614,50 +684,44 @@ export function CSVImportWizard() {
       )}
 
       {/* Step 3: Review & Import */}
-      {step === "review" && (
+      {step === "review" && read && review && (
         <Card>
           <CardHeader>
             <CardTitle>Review & Import</CardTitle>
             <CardDescription>
-              Review the data below before importing. {parsedRows.length} rows will be processed.
+              {file?.name} · {read.counts.rows.toLocaleString("en-US")}{" "}
+              {read.counts.rows === 1 ? "row" : "rows"}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
-            {/* Summary badges */}
-            <div className="flex flex-wrap gap-2">
-              {mode === "donors" && (
-                <Badge variant="secondary">
-                  {parsedRows.filter((r) => r.display_name).length} donors
-                </Badge>
-              )}
-              {mappedFields.has("amount") && (
-                <Badge variant="secondary">
-                  {parsedRows.filter((r) => r.amount && !isNaN(Number(r.amount))).length} donations
-                </Badge>
-              )}
-              {validationErrors.length > 0 && (
-                <Badge variant="destructive">
-                  {validationErrors.length} warnings
-                </Badge>
-              )}
-            </div>
+            <p className="text-base font-medium" data-testid="import-summary">
+              {review.summary}
+            </p>
 
-            {validationErrors.length > 0 && (
-              <Alert variant="destructive">
+            {review.warning && (
+              <Alert>
                 <AlertCircle className="size-4" strokeWidth={1.5} />
                 <AlertDescription>
-                  {validationErrors.length} row(s) have issues and will be skipped:
-                  <ul className="mt-1 list-disc list-inside text-xs">
-                    {validationErrors.slice(0, 5).map((e, i) => (
-                      <li key={i}>
-                        Row {e.row}: {e.message}
-                      </li>
-                    ))}
-                    {validationErrors.length > 5 && (
-                      <li>...and {validationErrors.length - 5} more</li>
-                    )}
-                  </ul>
+                  <p className="font-medium text-foreground" data-testid="import-warning">
+                    {review.warning}
+                  </p>
+                  <ProblemList problems={read.problems} />
+                  <DownloadLink onClick={() => downloadProblems(read.problems)} />
                 </AlertDescription>
+              </Alert>
+            )}
+
+            {labelsNote && (
+              <Alert>
+                <Info className="size-4" strokeWidth={1.5} />
+                <AlertDescription>{labelsNote}</AlertDescription>
+              </Alert>
+            )}
+
+            {tooManyOf && (
+              <Alert variant="destructive">
+                <AlertCircle className="size-4" strokeWidth={1.5} />
+                <AlertDescription>{tooManyLabelsText(tooManyOf, MAX_NEW_LABELS)}</AlertDescription>
               </Alert>
             )}
 
@@ -666,36 +730,40 @@ export function CSVImportWizard() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-12">#</TableHead>
-                    {Object.values(columnMap).map((field) => (
-                      <TableHead key={field}>
+                    <TableHead className="w-12">Row</TableHead>
+                    {mappedColumns.map(({ column, field }) => (
+                      <TableHead key={column}>
                         {activeFields.find((f) => f.value === field)?.label ?? field}
                       </TableHead>
                     ))}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {parsedRows.slice(0, 20).map((row, i) => (
-                    <TableRow key={i}>
-                      <TableCell className="text-muted-foreground text-xs">
-                        {i + 1}
-                      </TableCell>
-                      {Object.values(columnMap).map((field) => (
-                        <TableCell key={field} className="text-sm max-w-[200px] truncate">
-                          {row[field] || (
-                            <span className="text-muted-foreground/40">—</span>
-                          )}
+                  {cells
+                    .map((line, i) => ({ line, row: i + FIRST_DATA_ROW }))
+                    .filter(({ line }) => !isBlank(line))
+                    .slice(0, PREVIEW_ROWS)
+                    .map(({ line, row }) => (
+                      <TableRow key={row}>
+                        <TableCell className="text-muted-foreground text-xs tabular-nums">
+                          {row}
                         </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                  {parsedRows.length > 20 && (
+                        {mappedColumns.map(({ column }) => (
+                          <TableCell key={column} className="text-sm max-w-[200px] truncate">
+                            {(line[column] ?? "").trim() || (
+                              <span className="text-muted-foreground/40">—</span>
+                            )}
+                          </TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  {read.counts.rows > PREVIEW_ROWS && (
                     <TableRow>
                       <TableCell
-                        colSpan={Object.keys(columnMap).length + 1}
+                        colSpan={mappedColumns.length + 1}
                         className="text-center text-xs text-muted-foreground py-3"
                       >
-                        ...and {parsedRows.length - 20} more rows
+                        ...and {(read.counts.rows - PREVIEW_ROWS).toLocaleString("en-US")} more rows
                       </TableCell>
                     </TableRow>
                   )}
@@ -703,26 +771,56 @@ export function CSVImportWizard() {
               </Table>
             </div>
 
+            {run.status === "running" && (
+              <div className="space-y-2">
+                <Progress
+                  value={run.total > 0 ? Math.round((run.done / run.total) * 100) : 0}
+                  aria-label="Import progress"
+                />
+                <p role="status" aria-live="polite" className="text-sm text-muted-foreground tabular-nums">
+                  {run.waiting ? WAITING_TO_RESEND : `${progressLine(run.done, run.total)} Keep this page open.`}
+                </p>
+              </div>
+            )}
+
+            {run.status === "stopped" && (
+              <Alert variant="destructive">
+                <AlertCircle className="size-4" strokeWidth={1.5} />
+                <AlertDescription>
+                  {run.reason && <p className="font-medium">{run.reason}</p>}
+                  <p>{stoppedLine(run.done, run.total)}</p>
+                </AlertDescription>
+              </Alert>
+            )}
+
             <div className="flex justify-between">
-              <Button variant="outline" onClick={() => setStep("map")}>
+              <Button variant="outline" onClick={backToColumns} disabled={running}>
                 <ArrowLeft className="size-4 mr-2" strokeWidth={1.5} />
                 Back
               </Button>
-              <Button onClick={runImport} disabled={importing}>
-                {importing ? (
-                  <>
-                    <Spinner className="mr-2 size-4" />
-                    Importing...
-                  </>
-                ) : (
-                  <>
-                    <Upload className="size-4 mr-2" strokeWidth={1.5} />
-                    {mode === "donors"
-                      ? `Import ${parsedRows.filter((r) => r.display_name).length} Donors`
-                      : `Import ${parsedRows.filter((r) => r.amount && r.date).length} Donations`}
-                  </>
-                )}
-              </Button>
+              {run.status === "stopped" ? (
+                <Button ref={retryButton} onClick={() => void send()}>
+                  <RotateCcw className="size-4 mr-2" strokeWidth={1.5} />
+                  Try again
+                </Button>
+              ) : (
+                <Button
+                  onClick={start}
+                  disabled={running || read.rows.length === 0 || tooManyOf !== null}
+                >
+                  {running ? (
+                    <>
+                      <Spinner className="mr-2 size-4" />
+                      Bringing in…
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="size-4 mr-2" strokeWidth={1.5} />
+                      {startLabel(mode, read.counts)}
+                    </>
+                  )}
+                </Button>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -736,116 +834,85 @@ export function CSVImportWizard() {
 // ---------------------------------------------------------------------------
 
 function ImportResults({
-  result,
+  mode,
+  outcome,
+  onDownload,
   onReset,
 }: {
-  result: ImportResult | DonationImportResult
+  mode: ImportMode
+  outcome: Outcome
+  onDownload: () => void
   onReset: () => void
 }) {
-  // Donations-history results have a different shape — render a compact variant
-  if (!("donorsCreated" in result)) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <CheckCircle2 className="size-5 text-success-500" strokeWidth={1.5} />
-            Import Complete
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <StatCard label="Donations Created" value={result.donationsCreated} />
-            <StatCard label="Rows Skipped" value={result.rowsSkipped} />
-          </div>
+  const heading = React.useRef<HTMLDivElement>(null)
+  // The screen changed under the person: put them at the top of what happened.
+  React.useEffect(() => {
+    heading.current?.focus()
+  }, [])
 
-          {result.errors.length > 0 && (
-            <Alert variant="destructive">
-              <AlertCircle className="size-4" strokeWidth={1.5} />
-              <AlertDescription>
-                {result.errors.length} row(s) had errors:
-                <ul className="mt-1 list-disc list-inside text-xs">
-                  {result.errors.slice(0, 10).map((e, i) => (
-                    <li key={i}>
-                      Row {e.row}: {e.message}
-                    </li>
-                  ))}
-                  {result.errors.length > 10 && (
-                    <li>...and {result.errors.length - 10} more</li>
-                  )}
-                </ul>
-              </AlertDescription>
-            </Alert>
-          )}
-
-          <div className="flex gap-3">
-            <Button variant="outline" onClick={onReset}>
-              <X className="size-4 mr-2" strokeWidth={1.5} />
-              Import Another File
-            </Button>
-            <Button asChild>
-              <a href="/dashboard/donations">View Donations</a>
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-    )
-  }
+  const labelsNote = newLabelsLine(outcome.labelsAdded, "after")
+  // Gifts that were already here are in the file but need no list on screen.
+  const shown = outcome.problems.filter((p) => p.kind !== "already")
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
+        <CardTitle ref={heading} tabIndex={-1} className="flex items-center gap-2 outline-none">
           <CheckCircle2 className="size-5 text-success-500" strokeWidth={1.5} />
-          Import Complete
+          Import finished
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid grid-cols-3 gap-4">
-          <StatCard label="Donors Created" value={result.donorsCreated} />
-          <StatCard label="Donors Updated" value={result.donorsUpdated} />
-          <StatCard label="Donations Created" value={result.donationsCreated} />
-        </div>
+        <ul className="space-y-1 text-base" data-testid="import-result">
+          {outcome.lines.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
 
-        {result.capReached && result.donorsSkipped > 0 && (
+        {labelsNote && <p className="text-sm text-muted-foreground">{labelsNote}</p>}
+
+        {outcome.limit && (
           <Alert>
             <AlertCircle className="size-4" strokeWidth={1.5} />
             <AlertDescription>
-              <strong>{result.donorsSkipped.toLocaleString()} donors skipped.</strong>{" "}
-              Your plan is capped at {result.planMaxDonors.toLocaleString()} donors.{" "}
-              <a href="/settings?tab=billing" className="underline">
-                Upgrade
-              </a>{" "}
-              to import the rest.
+              <p>{limitLine(outcome.limit.rows, outcome.limit.max)}</p>
+              <a href="/settings?tab=billing" className="underline underline-offset-4">
+                See plans
+              </a>
             </AlertDescription>
           </Alert>
         )}
 
-        {result.errors.length > 0 && (
-          <Alert variant="destructive">
+        {outcome.problems.length > 0 && (
+          <Alert>
             <AlertCircle className="size-4" strokeWidth={1.5} />
             <AlertDescription>
-              {result.errors.length} row(s) had errors:
-              <ul className="mt-1 list-disc list-inside text-xs">
-                {result.errors.slice(0, 10).map((e, i) => (
-                  <li key={i}>
-                    Row {e.row}: {e.message}
-                  </li>
-                ))}
-                {result.errors.length > 10 && (
-                  <li>...and {result.errors.length - 10} more</li>
-                )}
-              </ul>
+              {shown.length > 0 ? (
+                <>
+                  <p className="font-medium text-foreground">
+                    Fix these rows in your file, then bring it in again. Nothing will be added twice.
+                  </p>
+                  <ProblemList problems={shown} />
+                </>
+              ) : (
+                <p>Rows that were already in Vantage were left as they are.</p>
+              )}
+              <DownloadLink onClick={onDownload} />
             </AlertDescription>
           </Alert>
         )}
 
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <Button variant="outline" onClick={onReset}>
             <X className="size-4 mr-2" strokeWidth={1.5} />
             Import Another File
           </Button>
           <Button asChild>
-            <a href="/dashboard?view=crm">View Donors</a>
+            {mode === "donors" ? (
+              <a href={viewHref("donor-crm")}>View Donors</a>
+            ) : (
+              <a href={viewHref("donations")}>View Donations</a>
+            )}
           </Button>
         </div>
       </CardContent>
@@ -853,12 +920,29 @@ function ImportResults({
   )
 }
 
-function StatCard({ label, value }: { label: string; value: number }) {
+/** The first few rows that did not come in, each with its reason. The file has them all. */
+function ProblemList({ problems }: { problems: readonly RowProblem[] }) {
+  const sorted = [...problems].sort((a, b) => a.row - b.row)
   return (
-    <div className="rounded-lg border bg-card p-4 text-center">
-      <p className="text-2xl font-semibold">{value.toLocaleString()}</p>
-      <p className="text-xs text-muted-foreground mt-1">{label}</p>
-    </div>
+    <ul className="mt-1 list-disc list-inside text-xs">
+      {sorted.slice(0, SHOWN_PROBLEMS).map((p, i) => (
+        <li key={i}>
+          Row {p.row}: {p.message}
+        </li>
+      ))}
+      {sorted.length > SHOWN_PROBLEMS && (
+        <li>...and {(sorted.length - SHOWN_PROBLEMS).toLocaleString("en-US")} more, all in the file below</li>
+      )}
+    </ul>
+  )
+}
+
+function DownloadLink({ onClick }: { onClick: () => void }) {
+  return (
+    <Button variant="outline" size="sm" className="mt-3" onClick={onClick}>
+      <Download className="size-4 mr-2" strokeWidth={1.5} />
+      Download these rows
+    </Button>
   )
 }
 
@@ -895,32 +979,4 @@ function ChevronSep() {
   return (
     <ArrowRight className="size-3 text-muted-foreground/50" strokeWidth={1.5} />
   )
-}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
-/** Normalize various date formats to YYYY-MM-DD. */
-function normalizeDate(value: string): string | null {
-  const trimmed = value.trim()
-  if (!trimmed) return null
-
-  // Try ISO format first (YYYY-MM-DD)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
-
-  // Try MM/DD/YYYY or M/D/YYYY
-  const mdyMatch = trimmed.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/)
-  if (mdyMatch) {
-    const [, m, d, y] = mdyMatch
-    return `${y}-${m.padStart(2, "0")}-${d.padStart(2, "0")}`
-  }
-
-  // Fallback: let Date parse it
-  const parsed = new Date(trimmed)
-  if (!isNaN(parsed.getTime())) {
-    return parsed.toISOString().split("T")[0]
-  }
-
-  return null
 }

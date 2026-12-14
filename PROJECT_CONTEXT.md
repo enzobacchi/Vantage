@@ -110,7 +110,7 @@ Open items from `docs/AUDIT-2026-07.md` (rationale stays in the audit doc):
 - [ ] Drop the donation-options backup table once stable
 - [ ] Verify and drop the unused-index advisories
 - [ ] Adopt a shared `parseJson(schema)` helper on the remaining mutation routes
-- [ ] Add a total-row cap to import
+- [x] Add a total-row cap to import (2026-12-11: the server refuses more than 500 rows in one request and the screen sends a file in batches; see `CLAUDE.md` → Spreadsheet import)
 - [ ] Remove `dangerouslySetInnerHTML` from the year-end-receipts settings component (v1 only since Settings release 3c: v2 organisations use Mailings → Year-end statements, which draws its preview in a sandboxed frame; goes away with v1)
 
 User-action items from `AUDIT_REPORT.md` (superseded in scope by the July audit; these remain):
@@ -136,7 +136,7 @@ Following up with new signups (Enzo, 2026-12-08: Riverside Farm Institute signed
 
 - [ ] Slice 1 (built 2026-12-08 on branch `feat/signup-follow-up`, PR open, not merged): a personal welcome note from Enzo replaces the automatic welcome at signup, Enzo gets a heads-up per signup, optional phone on the signup form. Off until `FOUNDER_EMAIL_FROM` is set in Vercel (the heads-up goes out as soon as it merges, to `FEEDBACK_EMAIL_TO`)
 - [ ] Trial stages (built 2026-12-08 on branch `feat/trial-stages`, PR open, not merged; built on slice 1): notes from Enzo at about a week left, two days left and the day after the trial ends, a thank-you after the first payment (`lib/trial-emails/`; migration `20261219000000_trial_stage_emails`, to apply to production by hand after merge, before the next cron run), a new organisation's first page in v2 at once, and no v1 setup wizard on v2. Approved in the plan of 2026-12-08 after the new-user journey audit (https://claude.ai/artifact/1fDW53k9Qc7HLvPHwD7951)
-- [ ] Slice 2: a daily check (riding on the trial-reminders cron) that tells Enzo about trials that haven't got going, e.g. no donors after 3 days
+- [ ] Slice 2 (built 2026-12-13 on branch `feat/stalled-trial-alert`, PR open, not merged): the daily trial-reminders run tells Enzo (`FEEDBACK_EMAIL_TO`) once per organisation about a free trial 3 or more days in, still running, with no donors (`lib/trial-emails/run.ts`; migration `20261223000000_stalled_trial_alert`, to apply to production by hand before merge)
 - [ ] The pay-first signup (`/api/auth/link-stripe-checkout`) makes an organisation without either email
 - [ ] Signing up after "Sign in with QuickBooks" (built 2026-12-08 on branch `feat/qb-signup-welcome`, PR #77): claiming the QuickBooks organisation renames it to the typed name, starts the trial at the picked size and sends the welcome once (`lib/pending-qb-org.ts`); `/auth/callback` claims it before the dashboard, so email confirmation no longer leaves the login in two organisations; a signed-in login with no organisation that connects QuickBooks gets its first one through `claimFirstOrganization`. The real QuickBooks sign-in is tried once on production after merge
 - [ ] A list of trials and how far each got; making import itself easier

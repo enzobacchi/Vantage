@@ -10,7 +10,8 @@ export const maxDuration = 120
  * Daily cron — the notes a free trial gets from Enzo after the welcome: about a week left, two
  * days left, and the day after it ends (lib/trial-emails). Each is stamped on the subscription
  * row before it is sent, so it goes once, and un-stamped if the send fails, so the next run
- * tries again.
+ * tries again. The same run tells Enzo, once per organisation, about free trials 3 or more days
+ * in with no donors yet (stalled_alert_sent_at).
  *
  * Fires from Vercel Cron (see vercel.json). Auth via CRON_SECRET header.
  */

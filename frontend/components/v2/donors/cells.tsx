@@ -233,9 +233,9 @@ export function BodyCell({ part, row, env, className }: BodyCellProps) {
             <Dash why={LIST_WORDS.noTags} />
           ) : (
             <span title={names.join(", ")} className="flex min-w-0 items-center gap-1.5">
-              {chips.shown.map((name) => (
+              {chips.shown.map((name, i) => (
                 <span
-                  key={name}
+                  key={`${i}:${name}`}
                   className="inline-block h-7 max-w-[76px] min-w-0 truncate rounded-full border border-border-strong px-2.5 text-sm/[26px] font-semibold text-ink"
                 >
                   {name}

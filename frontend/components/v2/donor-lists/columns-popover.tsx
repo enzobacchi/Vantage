@@ -79,7 +79,7 @@ export function ColumnsPopover(props: {
           )
         })}
         {full && (
-          <p id={limitId} data-testid="columns-limit" className="m-0 px-3 pt-2 text-sm/5 text-ink-2">
+          <p id={limitId} role="status" data-testid="columns-limit" className="m-0 px-3 pt-2 text-sm/5 text-ink-2">
             {LIST_WORDS.columnsLimit}
           </p>
         )}

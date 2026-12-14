@@ -1,15 +1,27 @@
-import { expect, test, type Page, type Request } from "@playwright/test"
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type Request } from "@playwright/test"
+import { createServerClient } from "@supabase/ssr"
 
 import { DEFAULT_COLUMNS, MAX_COLUMNS, partOf, type PartId } from "@/lib/catalogue/parts"
-import { countLine, droppedLine, LIST_WORDS, madeLine, pickerLine } from "@/lib/donor-lists/words"
+import {
+  copyName,
+  countLine,
+  deletedToast,
+  droppedLine,
+  leftToast,
+  LIST_WORDS,
+  madeLine,
+  pickerLine,
+  savedToast,
+} from "@/lib/donor-lists/words"
 import { peopleCount } from "@/lib/donors-list/format"
 import { DEFAULT_LIST_STATE, LIST_STATE_KEY, serialiseListState } from "@/lib/donors-list/list-state"
 import { localDate } from "@/lib/home/week"
 import { toListItem } from "@/lib/reports-v2/access"
-import { buildFilterCriteria, compile } from "@/lib/reports-v2/criteria"
+import { buildFilterCriteria, classifyStored, compile } from "@/lib/reports-v2/criteria"
 import { loadStoredReport, loadTeam, runCriteria, runMembers } from "@/lib/reports-v2/service"
 import { DEFAULT_EXPORT_COLUMNS, type Criteria, type Visibility } from "@/lib/reports-v2/types"
 
+import { BASE_URL } from "./env"
 import { admin, assertLocalStack, ensureReviewDir, reviewShot, sampleOrgId, setFeature } from "./v2-helpers"
 
 /**
@@ -396,7 +408,13 @@ test.beforeAll(async () => {
     })
     if (error || !data.user) throw new Error(`auth user: ${error?.message}`)
     teammateId = data.user.id
-    const member = await admin.from("organization_members").insert({ user_id: teammateId, organization_id: orgId, role: "member" })
+    const member = await admin.from("organization_members").insert({
+      user_id: teammateId,
+      organization_id: orgId,
+      role: "member",
+      // Otherwise the terms window covers the page when the teammate signs in.
+      tos_accepted_at: new Date().toISOString(),
+    })
     if (member.error) throw new Error(`organization_members: ${member.error.message}`)
   }
 
@@ -1149,4 +1167,651 @@ test("a column's figures are only ever this organisation's: another organisation
   const theirs = await loadPageValues(admin, otherOrg.id, [idOf("ada"), otherOrg.donorId], ["lifetime", "tags"], TODAY)
   expect(Object.keys(theirs.lifetime ?? {})).toEqual([otherOrg.donorId])
   expect(theirs.tags?.[otherOrg.donorId]).toEqual([OTHER.tag])
+})
+
+/* ───────── 18-29. Making, changing and saving a list ───────── */
+
+const REPORTS_URL = "/dashboard?view=saved-reports"
+const barLine = (page: Page) => page.getByTestId("list-bar-line")
+const saveButton = (page: Page) => page.getByTestId("list-save")
+const undoButton = (page: Page) => page.getByTestId("list-undo")
+const moreButton = (page: Page) => page.getByTestId("list-more")
+const menuItem = (page: Page, name: string) => page.getByRole("menuitem", { name, exact: true })
+const conditionsWindow = (page: Page) => page.getByTestId("conditions-dialog")
+const conditionRow = (dialog: Locator, kind: string) => dialog.locator(`li[data-testid="condition-row"][data-kind="${kind}"]`)
+const nameWindow = (page: Page) => page.getByTestId("name-list-dialog")
+const nameInput = (page: Page) => page.getByTestId("name-list-input")
+const USUAL: PartId[] = DEFAULT_COLUMNS.filter((id) => id !== "meter")
+
+/** Lists the later tests make through the screen. */
+const made = { saved: "", team: "", keyboard: "" }
+const MADE = { saved: `${PREFIX} Saved from Donors`, renamed: `${PREFIX} Renamed here`, team: `${PREFIX} Team list`, keyboard: `${PREFIX} Keyboard list` }
+
+/** A saved list as the database holds it now; null when it is gone. */
+async function storedList(id: string) {
+  const stored = await loadStoredReport(admin, orgId, id)
+  if (!stored) return null
+  const kind = classifyStored(stored)
+  return {
+    title: stored.title,
+    createdBy: stored.createdBy,
+    visibility: stored.visibility,
+    listColumns: stored.listColumns,
+    exportColumns: stored.selectedColumns,
+    criteria: kind.kind === "live" ? kind.criteria : null,
+  }
+}
+
+async function ownListsTitled(title: string): Promise<string[]> {
+  return selectIds(
+    admin.from("saved_reports").select("id").eq("organization_id", orgId).eq("created_by_user_id", ownerId).eq("title", title),
+    "saved_reports"
+  )
+}
+
+async function sharesOf(id: string): Promise<string[]> {
+  const { data, error } = await admin.from("report_shares").select("user_id").eq("report_id", id)
+  if (error) throw new Error(`report_shares: ${error.message}`)
+  return (data ?? []).map((r) => (r as { user_id: string }).user_id)
+}
+
+/** Chooses a saved list by its id (for lists made during the run). */
+async function chooseId(page: Page, id: string, title: string) {
+  await openPicker(page)
+  await page.locator(`[data-testid="list-option"][data-list-id="${id}"]`).click()
+  await expect(picker(page)).toBeHidden()
+  await expect(bar(page)).toBeVisible()
+  await expect(listsButton(page)).toContainText(title.slice(0, 20))
+}
+
+/** Switches the Board tag on the plain Donors screen, as a person would. */
+async function switchOnBoardTag(page: Page) {
+  await showMe(page).fill("Board")
+  await page.getByTestId("filter-suggestion").filter({ hasText: `Tagged ${TAGS.board}` }).click()
+  await expectZz(page, ["ada", "bo", "cy"])
+}
+
+async function newList(page: Page): Promise<Locator> {
+  await openPicker(page)
+  await page.getByTestId("lists-new").click()
+  const dialog = conditionsWindow(page)
+  await expect(dialog).toBeVisible()
+  await expect(dialog.getByRole("heading", { name: LIST_WORDS.whoTitle })).toBeVisible()
+  await expect(dialog).toContainText(LIST_WORDS.whoDescription)
+  return dialog
+}
+
+async function openMore(page: Page) {
+  await moreButton(page).click()
+  await expect(page.getByRole("menu")).toBeVisible()
+  await settled(page)
+}
+
+/** Waits for every fade that ends (windows, menus) to end, so a picture is not taken half-way through one. */
+async function settled(page: Page) {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
+        .map((a) => a.finished.catch(() => null))
+    )
+  )
+}
+
+/** Escape, and wait until the menu has gone and handed focus back (a click before that can be undone by it). */
+async function closeMore(page: Page) {
+  await page.keyboard.press("Escape")
+  await expect(page.getByRole("menu")).toHaveCount(0)
+  await expect(moreButton(page)).toBeFocused()
+}
+
+async function changeWho(page: Page): Promise<Locator> {
+  await openMore(page)
+  await menuItem(page, LIST_WORDS.changeWho).click()
+  const dialog = conditionsWindow(page)
+  await expect(dialog).toBeVisible()
+  return dialog
+}
+
+async function tickColumn(page: Page, id: PartId) {
+  await openColumns(page)
+  await columnTick(page, id).click()
+  await page.keyboard.press("Escape")
+  await expect(columnsWindow(page)).toBeHidden()
+}
+
+/** A browser signed in as the teammate, with a one-time link (as `e2e/global-setup.ts` does for the owner). */
+async function teammateContext(browser: Browser): Promise<BrowserContext> {
+  assertLocalStack()
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!anonKey) throw new Error("Set NEXT_PUBLIC_SUPABASE_ANON_KEY (the local stack's) to sign the teammate in")
+  const { data: link, error: linkError } = await admin.auth.admin.generateLink({ type: "magiclink", email: TEAMMATE.email })
+  const tokenHash = link?.properties?.hashed_token
+  if (linkError || !tokenHash) throw new Error(`Could not make a one-time link: ${linkError?.message ?? "no token"}`)
+
+  const jar = new Map<string, string>()
+  const client = createServerClient(supabaseUrl, anonKey, {
+    cookies: {
+      getAll: () => [...jar].map(([name, value]) => ({ name, value })),
+      setAll: (list) => {
+        for (const { name, value } of list) {
+          if (value) jar.set(name, value)
+          else jar.delete(name)
+        }
+      },
+    },
+  })
+  const { error } = await client.auth.verifyOtp({ type: "email", token_hash: tokenHash })
+  if (error) throw new Error(`One-time sign-in failed: ${error.message}`)
+  if (jar.size === 0) throw new Error("One-time sign-in set no cookies")
+
+  const expires = Math.floor(Date.now() / 1000) + 60 * 60
+  return browser.newContext({
+    baseURL: BASE_URL,
+    storageState: {
+      cookies: [...jar].map(([name, value]) => ({
+        name,
+        value,
+        domain: new URL(BASE_URL).hostname,
+        path: "/",
+        expires,
+        httpOnly: false,
+        secure: false,
+        sameSite: "Lax" as const,
+      })),
+      origins: [],
+    },
+  })
+}
+
+test("New list with nothing added shows everyone as “Not saved yet”; Save as a list proposes “Everyone”", async ({ page }) => {
+  await openDonors(page)
+  const dialog = await newList(page)
+  await expect(dialog.locator('li[data-testid="condition-row"]')).toHaveCount(0)
+  await dialog.getByTestId("conditions-submit").click()
+  await expect(dialog).toBeHidden()
+
+  await expect(bar(page)).toBeVisible()
+  await expect(bar(page)).toHaveAttribute("aria-label", `List: ${LIST_WORDS.newListName}`)
+  await expect(barLine(page)).toHaveText("Not saved yet")
+  await expect(listsButton(page)).toContainText(LIST_WORDS.newListName)
+  await expect(count(page)).toHaveText(countLine(await orgDonorCount()))
+  await expect(suggestions(page)).toHaveCount(0)
+  await expect(saveButton(page)).toHaveText(LIST_WORDS.saveAs)
+  await expect(undoButton(page)).toHaveCount(0)
+
+  // An unsaved list offers only Change who is on it.
+  await openMore(page)
+  await expect(page.getByRole("menuitem")).toHaveText([LIST_WORDS.changeWho])
+  await closeMore(page)
+
+  await saveButton(page).click()
+  await expect(nameWindow(page).getByRole("heading", { name: LIST_WORDS.nameTitle })).toBeVisible()
+  await expect(nameInput(page)).toHaveValue("Everyone")
+  await settled(page)
+  await reviewShot(page, "lists-t8-name-1440")
+  await nameWindow(page).getByRole("button", { name: LIST_WORDS.cancel, exact: true }).click()
+  await expect(nameWindow(page)).toBeHidden()
+  await expect(barLine(page)).toHaveText("Not saved yet")
+})
+
+test("New list while “Tagged Zz24 Board” is on starts with that condition", async ({ page }) => {
+  await openDonors(page)
+  await switchOnBoardTag(page)
+  const dialog = await newList(page)
+  const row = conditionRow(dialog, "tagged")
+  await expect(row).toHaveCount(1)
+  await expect(row.getByRole("checkbox", { name: TAGS.board, exact: true })).toBeChecked()
+  await expect(dialog.locator('li[data-testid="condition-row"]')).toHaveCount(1)
+  await settled(page)
+  await reviewShot(page, "lists-t8-who-1440")
+  await dialog.getByTestId("conditions-submit").click()
+  await expect(dialog).toBeHidden()
+
+  await expectZz(page, ["ada", "bo", "cy"])
+  await expect(count(page)).toHaveText(countLine(3))
+  await expect(barLine(page)).toHaveText("Not saved yet")
+  // The tag is now the list's condition, not a second way of narrowing.
+  await expect(page.getByTestId("filter-suggestion")).toHaveCount(0)
+  await reviewShot(page, "lists-t8-unsaved-1440")
+  await saveButton(page).click()
+  await expect(nameInput(page)).toHaveValue(`Tagged ${TAGS.board}`)
+})
+
+test("Save as a list: named, private, in the picker, and in Reports under the same name", async ({ page }) => {
+  await openDonors(page)
+  await switchOnBoardTag(page)
+  const dialog = await newList(page)
+  await dialog.getByTestId("conditions-submit").click()
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  await saveButton(page).click()
+  // An empty name is refused in the window.
+  await nameInput(page).fill("   ")
+  await nameWindow(page).getByRole("button", { name: LIST_WORDS.save, exact: true }).click()
+  await expect(nameWindow(page).getByRole("alert")).toHaveText("Enter a name of 1 to 120 characters.")
+  expect(await ownListsTitled(MADE.saved)).toEqual([])
+
+  await nameInput(page).fill(MADE.saved)
+  await nameInput(page).press("Enter")
+  await expect(nameWindow(page)).toBeHidden()
+  await expect(toastText(page, savedToast(MADE.saved))).toBeVisible()
+  await expect(toastText(page, `Saved “${MADE.saved}”. Only you can see it until you share it.`)).toBeVisible()
+
+  // The same people stay on screen, now as the saved list.
+  await expect(barLine(page)).toHaveText("Made by you · Only me")
+  await expect(listsButton(page)).toContainText(MADE.saved.slice(0, 20))
+  await expect(saveButton(page)).toHaveCount(0)
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  const ids = await ownListsTitled(MADE.saved)
+  expect(ids).toHaveLength(1)
+  made.saved = ids[0]
+  reportIds.add(made.saved)
+  const stored = await storedList(made.saved)
+  expect(stored?.visibility).toBe("private")
+  expect(stored?.createdBy).toBe(ownerId)
+  expect(stored?.listColumns).toEqual(USUAL)
+  expect(stored?.criteria).toEqual({ conditions: [{ kind: "tagged", tagIds: [tagIds.board] }] })
+
+  // In the picker, under Your lists, and chosen.
+  await openPicker(page)
+  const mine = picker(page).getByRole("group", { name: LIST_WORDS.yourLists })
+  const row = mine.locator(`[data-testid="list-option"][data-list-id="${made.saved}"]`)
+  await expect(row).toHaveAttribute("aria-current", "true")
+  await expect(row).toContainText("Only me")
+  await page.keyboard.press("Escape")
+
+  // And it is a report in Reports, under the same name.
+  await page.goto(REPORTS_URL)
+  await expect(page.getByTestId("saved-list").getByTestId("report-list-row").filter({ hasText: MADE.saved })).toHaveCount(1)
+})
+
+test("the maker changes columns and people and saves; the teammate's next load shows both", async ({ page, browser }) => {
+  made.team = await insertList({
+    title: MADE.team,
+    createdBy: ownerId,
+    visibility: "shared",
+    criteria: { conditions: [{ kind: "tagged", tagIds: [tagIds.board ?? ""] }] },
+    columns: ["last_gift"],
+    minutesAgo: 1,
+  })
+  await openDonors(page)
+  await chooseId(page, made.team, MADE.team)
+  await expectZz(page, ["ada", "bo", "cy"])
+  await expect(barLine(page)).toHaveText("Made by you · Everyone on the team")
+
+  await tickColumn(page, "email")
+  const dialog = await changeWho(page)
+  await expect(conditionRow(dialog, "tagged")).toHaveCount(1)
+  await dialog.getByTestId("add-condition").click()
+  await menuItem(page, "Looked after by").click()
+  await expect(conditionRow(dialog, "owner")).toHaveCount(1)
+  await dialog.getByTestId("conditions-submit").click()
+  await expect(dialog).toBeHidden()
+
+  // Board members you look after: Ada.
+  await expectZz(page, ["ada"])
+  await expect(count(page)).toHaveText(countLine(1))
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+  await expect(saveButton(page)).toHaveText(LIST_WORDS.saveChanges)
+  await expect(undoButton(page)).toHaveText(LIST_WORDS.undo)
+  await reviewShot(page, "lists-t8-changed-1440")
+  // Nothing is stored until Save changes.
+  expect((await storedList(made.team))?.listColumns).toEqual(["last_gift"])
+
+  await saveButton(page).click()
+  await expect(toastText(page, LIST_WORDS.savedShared)).toBeVisible()
+  await expect(barLine(page)).toHaveText("Made by you · Everyone on the team")
+  await expect(saveButton(page)).toHaveCount(0)
+  await expect(undoButton(page)).toHaveCount(0)
+  await expectZz(page, ["ada"])
+  expect(await columnLabels(page)).toEqual(labelsOf(["last_gift", "email"]))
+
+  const stored = await storedList(made.team)
+  expect(stored?.listColumns).toEqual(["last_gift", "email"])
+  expect(stored?.criteria).toEqual({
+    conditions: [
+      { kind: "tagged", tagIds: [tagIds.board] },
+      { kind: "owner", who: ownerId },
+    ],
+  })
+  expect(stored?.visibility).toBe("shared")
+  expect(stored?.title).toBe(MADE.team)
+
+  // The teammate, the next time they load it.
+  const context = await teammateContext(browser)
+  try {
+    const theirs = await context.newPage()
+    await openDonors(theirs)
+    await chooseId(theirs, made.team, MADE.team)
+    await expectZz(theirs, ["ada"])
+    expect(await columnLabels(theirs)).toEqual(labelsOf(["last_gift", "email"]))
+    await expect(barLine(theirs)).toContainText("· Shared with you")
+    await expect(saveButton(theirs)).toHaveCount(0)
+  } finally {
+    await context.close()
+  }
+})
+
+test("Undo changes puts the stored columns and people back", async ({ page }) => {
+  const before = await storedList(made.team)
+  await openDonors(page)
+  await chooseId(page, made.team, MADE.team)
+  await expectZz(page, ["ada"])
+
+  await tickColumn(page, "phone")
+  const dialog = await changeWho(page)
+  await conditionRow(dialog, "owner").getByRole("button", { name: /^Remove/ }).click()
+  await expect(conditionRow(dialog, "owner")).toHaveCount(0)
+  await dialog.getByTestId("conditions-submit").click()
+  await expect(dialog).toBeHidden()
+  await expectZz(page, ["ada", "bo", "cy"])
+  expect(await columnLabels(page)).toEqual(labelsOf(["last_gift", "email", "phone"]))
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+
+  await undoButton(page).click()
+  await expectZz(page, ["ada"])
+  expect(await columnLabels(page)).toEqual(labelsOf(["last_gift", "email"]))
+  await expect(barLine(page)).toHaveText("Made by you · Everyone on the team")
+  await expect(saveButton(page)).toHaveCount(0)
+  await expect(undoButton(page)).toHaveCount(0)
+  expect(await storedList(made.team)).toEqual(before)
+})
+
+test("a teammate's shared list offers Save a copy, not Save changes; the original is untouched", async ({ page }) => {
+  const before = await storedList(listOf("teammateShared"))
+  const copyTitle = copyName(TITLES.teammateShared)
+  await openDonors(page)
+  await choose(page, "teammateShared")
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  // Not the maker: no Rename, Share or Delete.
+  await openMore(page)
+  await expect(page.getByRole("menuitem")).toHaveText([LIST_WORDS.changeWho, LIST_WORDS.saveCopy])
+  await closeMore(page)
+
+  await tickColumn(page, "email")
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+  await expect(saveButton(page)).toHaveText(LIST_WORDS.saveCopy)
+  await expect(undoButton(page)).toBeVisible()
+  await saveButton(page).click()
+  await expect(nameInput(page)).toHaveValue(copyTitle)
+  await nameWindow(page).getByRole("button", { name: LIST_WORDS.save, exact: true }).click()
+  await expect(nameWindow(page)).toBeHidden()
+  await expect(toastText(page, savedToast(copyTitle))).toBeVisible()
+
+  // The copy is yours and private, with the columns and people on screen.
+  await expect(barLine(page)).toHaveText("Made by you · Only me")
+  await expect(listsButton(page)).toContainText(copyTitle.slice(0, 20))
+  const ids = await ownListsTitled(copyTitle)
+  expect(ids).toHaveLength(1)
+  reportIds.add(ids[0])
+  const copy = await storedList(ids[0])
+  expect(copy?.visibility).toBe("private")
+  expect(copy?.listColumns).toEqual(["last_gift", "email"])
+  expect(copy?.criteria).toEqual(before?.criteria)
+  expect(await sharesOf(ids[0])).toEqual([])
+
+  expect(await storedList(listOf("teammateShared"))).toEqual(before)
+})
+
+test("in Reports, Save changes on a list keeps its columns", async ({ page }) => {
+  const before = await storedList(made.team)
+  expect(before?.listColumns).toEqual(["last_gift", "email"])
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${REPORTS_URL}&reportId=${made.team}`)
+  const answer = page.getByTestId("answer-live")
+  await expect(answer).toBeVisible()
+  await answer.getByTestId("change-conditions").click()
+  const dialog = conditionsWindow(page)
+  // Reports keeps its own words for the same window.
+  await expect(dialog.getByRole("heading", { name: "Who is in this report" })).toBeVisible()
+  await conditionRow(dialog, "owner").getByRole("button", { name: /^Remove/ }).click()
+  await dialog.getByTestId("conditions-submit").click()
+  await expect(dialog).toBeHidden()
+  await answer.getByTestId("save-changes").click()
+
+  await expect
+    .poll(async () => (await storedList(made.team))?.criteria)
+    .toEqual({ conditions: [{ kind: "tagged", tagIds: [tagIds.board] }] })
+  const after = await storedList(made.team)
+  expect(after?.listColumns).toEqual(["last_gift", "email"])
+  expect(after?.visibility).toBe("shared")
+})
+
+test("in Reports, choosing export columns on a list keeps its columns", async ({ page }) => {
+  const before = await storedList(made.team)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${REPORTS_URL}&reportId=${made.team}`)
+  const answer = page.getByTestId("answer-live")
+  await expect(answer).toBeVisible()
+  await answer.getByTestId("export-report").click()
+  const dialog = page.getByTestId("export-report-dialog")
+  await expect(dialog).toBeVisible()
+  // One column fewer than what is stored.
+  await dialog.getByRole("checkbox", { checked: true }).first().uncheck()
+  const download = page.waitForEvent("download")
+  await dialog.getByRole("button", { name: "Export", exact: true }).click()
+  await download
+  await expect(dialog).toBeHidden()
+
+  await expect.poll(async () => (await storedList(made.team))?.exportColumns).not.toEqual(before?.exportColumns)
+  const after = await storedList(made.team)
+  expect(after?.listColumns).toEqual(["last_gift", "email"])
+  expect(after?.criteria).toEqual(before?.criteria)
+})
+
+test("Rename, Share (three ways) and Delete from More, worded for a list; Delete lands on Everyone", async ({ page }) => {
+  await openDonors(page)
+  await chooseId(page, made.saved, MADE.saved)
+  await expectZz(page, ["ada", "bo", "cy"])
+  await openMore(page)
+  await expect(page.getByRole("menuitem")).toHaveText([
+    LIST_WORDS.changeWho,
+    LIST_WORDS.rename,
+    LIST_WORDS.share,
+    LIST_WORDS.saveCopy,
+    LIST_WORDS.delete,
+  ])
+  await expect(moreButton(page)).toHaveAttribute("aria-label", LIST_WORDS.moreLabel)
+  await reviewShot(page, "lists-t8-more-1440")
+
+  // Rename.
+  await menuItem(page, LIST_WORDS.rename).click()
+  const rename = page.getByTestId("rename-report-dialog")
+  await expect(rename.getByRole("heading", { name: "Rename this list" })).toBeVisible()
+  await rename.getByLabel("Name").fill(MADE.renamed)
+  await rename.getByRole("button", { name: "Save", exact: true }).click()
+  await expect(rename).toBeHidden()
+  await expect(listsButton(page)).toContainText(MADE.renamed.slice(0, 20))
+  await expect(bar(page)).toHaveAttribute("aria-label", `List: ${MADE.renamed}`)
+  expect((await storedList(made.saved))?.title).toBe(MADE.renamed)
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  // Share: everyone, then one person, then only me.
+  const share = page.getByTestId("share-report-dialog")
+  async function shareAs(label: string, pick?: string) {
+    await openMore(page)
+    await menuItem(page, LIST_WORDS.share).click()
+    await expect(share.getByRole("heading", { name: "Share this list" })).toBeVisible()
+    await expect(share.getByRole("group", { name: "Who can see this list" })).toBeVisible()
+    await share.getByRole("radio", { name: label, exact: true }).check()
+    if (pick) await share.getByRole("checkbox", { name: pick, exact: true }).check()
+    await share.getByRole("button", { name: "Save", exact: true }).click()
+    await expect(share).toBeHidden()
+  }
+  await shareAs("Everyone on the team")
+  await expect(barLine(page)).toHaveText("Made by you · Everyone on the team")
+  expect((await storedList(made.saved))?.visibility).toBe("shared")
+  await shareAs("Specific people", TEAMMATE.fullName)
+  await expect(barLine(page)).toHaveText("Made by you · Shared with 1")
+  expect((await storedList(made.saved))?.visibility).toBe("specific")
+  expect(await sharesOf(made.saved)).toEqual([teammateId])
+  await shareAs("Only me")
+  await expect(barLine(page)).toHaveText("Made by you · Only me")
+  expect((await storedList(made.saved))?.visibility).toBe("private")
+  // Sharing changed nothing else.
+  expect((await storedList(made.saved))?.listColumns).toEqual(USUAL)
+
+  // Delete.
+  await openMore(page)
+  await menuItem(page, LIST_WORDS.delete).click()
+  const del = page.getByTestId("delete-report-dialog")
+  await expect(del.getByRole("heading", { name: `Delete “${MADE.renamed}”?` })).toBeVisible()
+  await del.getByRole("button", { name: "Delete", exact: true }).click()
+  await expect(del).toBeHidden()
+  await expect(toastText(page, deletedToast(MADE.renamed))).toBeVisible()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(listsButton(page)).toHaveText(LIST_WORDS.button)
+  await expect(count(page)).toHaveText(peopleCount(await orgDonorCount()))
+  await expect(page.getByText(/^Left “/)).toHaveCount(0)
+  expect(await storedList(made.saved)).toBeNull()
+  await openPicker(page)
+  await expect(page.locator(`[data-testid="list-option"][data-list-id="${made.saved}"]`)).toHaveCount(0)
+})
+
+test("leaving an unsaved list, or unsaved changes, says so once; Go back restores it", async ({ page }) => {
+  await openDonors(page)
+  // A saved list left as it is: nothing is said.
+  await choose(page, "tagged")
+  await page.getByTestId("list-show-everyone").click()
+  await expect(bar(page)).toHaveCount(0)
+  await expect(page.getByText(/^Left “/)).toHaveCount(0)
+
+  // A list never saved.
+  await switchOnBoardTag(page)
+  const dialog = await newList(page)
+  await dialog.getByTestId("conditions-submit").click()
+  await expectZz(page, ["ada", "bo", "cy"])
+  await showMe(page).fill("Boardtwo")
+  await expectZz(page, ["bo"])
+  await page.getByTestId("list-show-everyone").click()
+  await expect(bar(page)).toHaveCount(0)
+  const left = toastText(page, leftToast(LIST_WORDS.newListName))
+  await expect(left).toBeVisible()
+  await expect(left).toHaveCount(1)
+  await page.getByRole("button", { name: LIST_WORDS.goBack, exact: true }).click()
+  await expect(bar(page)).toBeVisible()
+  await expect(barLine(page)).toHaveText("Not saved yet")
+  await expect(showMe(page)).toHaveValue("Boardtwo")
+  await expectZz(page, ["bo"])
+  await showMe(page).fill("")
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  // Unsaved changes to a saved list, left by choosing another.
+  await choose(page, "tagged")
+  // Go back took the first message away; leaving the unsaved list again says it once more.
+  await expect(toastText(page, leftToast(LIST_WORDS.newListName))).toHaveCount(1)
+  await tickColumn(page, "email")
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+  await choose(page, "owner")
+  await expect(toastText(page, leftToast(TITLES.tagged))).toBeVisible()
+  await page
+    .locator("[data-sonner-toast]")
+    .filter({ hasText: leftToast(TITLES.tagged) })
+    .getByRole("button", { name: LIST_WORDS.goBack, exact: true })
+    .click()
+  await expect(listsButton(page)).toContainText(TITLES.tagged.slice(0, 20))
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+  expect(await columnLabels(page)).toEqual(labelsOf([...COLUMNS.tagged, "email"]))
+})
+
+test("a save that carries 9 columns, or a column that does not exist, is refused by the server", async ({ page }) => {
+  const before = await storedList(listOf("tagged"))
+  let carry: string[] = []
+  let altered = 0
+  // The screen cannot ask for this, so the request is rewritten on its way out.
+  await page.route("**/dashboard**", async (route) => {
+    const request = route.request()
+    const body = request.postData() ?? ""
+    if (request.method() === "POST" && request.headers()["next-action"] && /"listColumns":\[[^\]]*\]/.test(body)) {
+      altered += 1
+      await route.continue({ postData: body.replace(/"listColumns":\[[^\]]*\]/, `"listColumns":${JSON.stringify(carry)}`) })
+      return
+    }
+    await route.continue()
+  })
+
+  await openDonors(page)
+  await choose(page, "tagged")
+  await tickColumn(page, "email")
+  await expect(saveButton(page)).toHaveText(LIST_WORDS.saveChanges)
+
+  carry = ["given_this_year", "last_gift", "lifetime", "first_gift", "stand", "owner", "tags", "email", "phone"]
+  expect(carry.length).toBe(MAX_COLUMNS + 1)
+  await saveButton(page).click()
+  await expect(toastText(page, LIST_WORDS.saveError)).toBeVisible()
+  expect(altered).toBe(1)
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+  expect(await storedList(listOf("tagged"))).toEqual(before)
+
+  carry = ["last_gift", "birthday"]
+  await saveButton(page).click()
+  await expect.poll(() => altered).toBe(2)
+  await expect(toastText(page, LIST_WORDS.saveError).first()).toBeVisible()
+  await expect(barLine(page)).toHaveText("Changed, not saved")
+  expect(await storedList(listOf("tagged"))).toEqual(before)
+
+  // And a new list: Save as a list with the same nine stays in its window with the reason.
+  carry = ["given_this_year", "last_gift", "lifetime", "first_gift", "stand", "owner", "tags", "email", "phone"]
+  const title = `${PREFIX} Never saved`
+  await openMore(page)
+  await menuItem(page, LIST_WORDS.saveCopy).click()
+  await nameInput(page).fill(title)
+  await nameWindow(page).getByRole("button", { name: LIST_WORDS.save, exact: true }).click()
+  await expect(nameWindow(page).getByRole("alert")).toHaveText(LIST_WORDS.saveError)
+  await expect(nameWindow(page)).toBeVisible()
+  expect(altered).toBe(3)
+  expect(await ownListsTitled(title)).toEqual([])
+})
+
+test("keyboard only: open the picker, choose, open Columns, tick, save", async ({ page }) => {
+  made.keyboard = await insertList({
+    title: MADE.keyboard,
+    createdBy: ownerId,
+    visibility: "private",
+    criteria: { conditions: [{ kind: "tagged", tagIds: [tagIds.board ?? ""] }] },
+    columns: ["last_gift"],
+    minutesAgo: 0,
+  })
+  await openDonors(page)
+
+  const focused = (attr: string) => page.evaluate((a) => document.activeElement?.getAttribute(a) ?? null, attr)
+  async function pressUntil(key: string, attr: string, value: string, most = 40) {
+    for (let i = 0; i < most; i++) {
+      if ((await focused(attr)) === value) return
+      await page.keyboard.press(key)
+    }
+    expect(await focused(attr), `${key} never reached ${attr}=${value}`).toBe(value)
+  }
+
+  await pressUntil("Tab", "data-testid", "lists-button")
+  await page.keyboard.press("Enter")
+  await expect(picker(page)).toBeVisible()
+  await expect(picker(page).locator('[aria-busy="true"]')).toHaveCount(0)
+  await pressUntil("ArrowDown", "data-list-id", made.keyboard)
+  await page.keyboard.press("Enter")
+  await expect(picker(page)).toBeHidden()
+  await expect(bar(page)).toBeVisible()
+  await expectZz(page, ["ada", "bo", "cy"])
+
+  await pressUntil("Tab", "data-testid", "list-columns")
+  await page.keyboard.press("Enter")
+  await expect(columnsWindow(page)).toBeVisible()
+  await pressUntil("Tab", "data-testid", "column-email")
+  await page.keyboard.press("Space")
+  await expect(columnTick(page, "email")).toBeChecked()
+  await page.keyboard.press("Escape")
+  await expect(columnsWindow(page)).toBeHidden()
+  await expect(columnsButton(page)).toBeFocused()
+
+  await page.keyboard.press("Tab")
+  expect(await focused("data-testid")).toBe("list-save")
+  await page.keyboard.press("Enter")
+  await expect(toastText(page, LIST_WORDS.saved)).toBeVisible()
+  await expect(barLine(page)).toHaveText("Made by you · Only me")
+  expect((await storedList(made.keyboard))?.listColumns).toEqual(["last_gift", "email"])
 })

@@ -11,7 +11,7 @@ import type { ListMeta } from "@/lib/donor-lists/view"
 import { localDate, safeTimeZone } from "@/lib/home/week"
 import type { ResolvedFeatures } from "@/lib/org-features"
 import { canSee, splitLists, toListItem } from "@/lib/reports-v2/access"
-import { classifyStored } from "@/lib/reports-v2/criteria"
+import { classifyStored, parseCriteria } from "@/lib/reports-v2/criteria"
 import {
   listStoredReports,
   loadFiscalStart,
@@ -29,7 +29,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
  * Lists on the Experience v2 Donors screen. A list is a saved v2 report that can be re-run
  * (Reports' "live" kind), with the columns it stores under `listColumns`. The organisation and
  * the user always come from the session. The browser chooses only its time zone (validated, else
- * UTC), a list id (a UUID, always looked up together with the organisation and checked against
+ * UTC), conditions that are not saved yet (checked like stored ones), a list id (a UUID, always looked up together with the organisation and checked against
  * who may see it), and for a column's figures up to fifty donor ids (UUIDs; ids that are not this
  * organisation's get no value) and column ids from the catalogue. Every action refuses unless `experience_v2` is on, never throws to the browser,
  * reads only, and logs fixed messages with the error's message: never a name or a condition value.
@@ -180,6 +180,34 @@ export async function openListV2(input: {
     return { ok: true, state: "ready", list, donorIds: members.donorIds, mayBeIncomplete: members.mayBeIncomplete }
   } catch (e) {
     console.error(`${LOG} open failed`, errorMessage(e))
+    return { ok: false, reason: "error" }
+  }
+}
+
+/**
+ * The people a list would hold, for conditions that are not saved (a new list, or a saved one
+ * being changed). The conditions are checked like a stored list's: `invalid` when they are not
+ * conditions at all, `needs_attention` when one names a tag or a teammate that is not this
+ * organisation's. No condition at all is everyone.
+ */
+export async function previewListV2(input: {
+  criteria: unknown
+  timeZone?: string
+}): Promise<
+  | { ok: true; state: "ready"; donorIds: string[]; mayBeIncomplete: boolean }
+  | { ok: true; state: "needs_attention" }
+  | { ok: false; reason: Refusal | "invalid" | "error" }
+> {
+  try {
+    const ctx = await v2Context()
+    if (!ctx.ok) return ctx
+    const criteria = parseCriteria(input?.criteria)
+    if (!criteria) return { ok: false, reason: "invalid" }
+    if (!(await namesOnlyOwnOrg(ctx.admin, ctx.orgId, criteria))) return { ok: true, state: "needs_attention" }
+    const members = await runMembers(ctx.admin, ctx.orgId, { criteria, clock: await clockFor(ctx, input?.timeZone) })
+    return { ok: true, state: "ready", donorIds: members.donorIds, mayBeIncomplete: members.mayBeIncomplete }
+  } catch (e) {
+    console.error(`${LOG} preview failed`, errorMessage(e))
     return { ok: false, reason: "error" }
   }
 }

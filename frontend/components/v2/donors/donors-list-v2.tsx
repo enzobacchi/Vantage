@@ -17,6 +17,7 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { useQuickLog } from "@/components/touchpoints/quick-log"
 import { ColumnsPopover } from "@/components/v2/donor-lists/columns-popover"
 import { ListBar } from "@/components/v2/donor-lists/list-bar"
+import { useListManager } from "@/components/v2/donor-lists/list-manager"
 import { ListsPicker, useLists } from "@/components/v2/donor-lists/lists-picker"
 import { useColumnValues } from "@/components/v2/donor-lists/use-column-values"
 import { useList } from "@/components/v2/donor-lists/use-list"
@@ -32,8 +33,8 @@ import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import type { PageValues } from "@/lib/catalogue/cells"
 import { pageParts, sameColumns } from "@/lib/catalogue/columns"
 import type { PartId } from "@/lib/catalogue/parts"
-import { barState, listCount, shownColumns } from "@/lib/donor-lists/view"
-import { askMakerLine, countLine, droppedLine, incompleteLine, LIST_WORDS } from "@/lib/donor-lists/words"
+import { barState, isChanged, listCount, shownColumns, type ListMeta } from "@/lib/donor-lists/view"
+import { askMakerLine, countLine, droppedLine, incompleteLine, leftToast, LIST_WORDS } from "@/lib/donor-lists/words"
 import { FIELDS_PARAM, SETUP_WORDS } from "@/lib/donor-setup/rules"
 import { CHIP_LABEL, visibleChips } from "@/lib/donors-list/chips"
 import { isDonorId, peopleCount, showingLine } from "@/lib/donors-list/format"
@@ -42,7 +43,7 @@ import { runQuery } from "@/lib/donors-list/query"
 import { suggestFilters } from "@/lib/donors-list/show-me"
 import { defaultSortFor } from "@/lib/donors-list/sort"
 import { STAND_LABEL, standOf, toStandContext } from "@/lib/donors-list/stand"
-import type { ReportListItem } from "@/lib/reports-v2/types"
+import type { Criteria, ReportListItem } from "@/lib/reports-v2/types"
 import {
   NO_OWNER,
   type ChipKey,
@@ -292,7 +293,7 @@ export function DonorsListV2() {
   const meterOn = data?.features.meter ?? false
   // The chosen list, read with every reload of the people. Nothing is asked for with no list chosen.
   const choice = state.list
-  const listView = useList({
+  const listHook = useList({
     choice,
     listVersion,
     enabled: data !== null,
@@ -305,6 +306,7 @@ export function DonorsListV2() {
       toast.error(LIST_WORDS.loadError)
     },
   })
+  const listView = listHook.view
   const listMeta = listView.status === "ready" || listView.status === "attention" ? listView.meta : null
   const listMembers = listView.status === "ready" ? listView.members : null
   // The usual columns with no list chosen, else the list's (lib/catalogue), with the figures
@@ -466,26 +468,72 @@ export function DonorsListV2() {
     else change({ owner: owner === s.owner ? null : s.owner, ...(owner === s.owner ? {} : { q: "" }) })
   }
 
-  function pickList(item: ReportListItem) {
-    setPickedName({ id: item.id, title: item.title })
-    if (choice?.id === item.id && choice.criteria === null && choice.columns === null) return
-    // A list replaces the suggestion and the tag, and starts whole: no words, no owner, and no
-    // person picked earlier left showing beside it.
-    setSelectedId(null)
-    change({
-      list: { id: item.id, criteria: null, columns: null },
-      chip: "everyone",
-      tagId: null,
-      owner: null,
-      q: "",
-      sort: defaultSortFor("everyone"),
+  /**
+   * Leaving a list that was never saved, or changes that were not: nothing is asked. A message
+   * says so for ten seconds, and Go back puts the list, its words, sort and page where they were.
+   */
+  function sayLeft() {
+    if (choice === null || !isChanged(choice, listMeta)) return
+    const was = state
+    const name = listMeta?.item.title ?? LIST_WORDS.newListName
+    toast(leftToast(name), {
+      duration: 10_000,
+      action: {
+        label: LIST_WORDS.goBack,
+        onClick: () => {
+          setTicked(EMPTY_TICKS)
+          setState(was)
+        },
+      },
     })
   }
 
+  /** A list replaces the suggestion and the tag, and starts whole: no words, no owner, and no person picked earlier left showing beside it. */
+  function openList(list: ListChoice) {
+    setSelectedId(null)
+    change({ list, chip: "everyone", tagId: null, owner: null, q: "", sort: defaultSortFor("everyone") })
+  }
+
+  function pickList(item: ReportListItem) {
+    setPickedName({ id: item.id, title: item.title })
+    if (choice?.id === item.id && choice.criteria === null && choice.columns === null) return
+    if (choice?.id !== item.id) sayLeft()
+    openList({ id: item.id, criteria: null, columns: null })
+  }
+
   function showEveryone() {
+    sayLeft()
     setSelectedId(null)
     change({ list: null, q: "", owner: null })
   }
+
+  const manager = useListManager({
+    choice,
+    meta: listMeta,
+    ready: listView.status === "ready",
+    columns,
+    lists,
+    seed: { tagId: choice === null ? tagId : null, owner: choice === null ? owner : null },
+    onStart: (criteria: Criteria) => {
+      sayLeft()
+      openList({ id: null, criteria, columns: null })
+    },
+    onPeople: (next: ListChoice) => change({ list: next }),
+    onSaved: (next: ListChoice, meta: ListMeta) => {
+      listHook.adopt(next, meta)
+      setPickedName(next.id === null ? null : { id: next.id, title: meta.item.title })
+      setState((s) => ({ ...s, list: next }))
+    },
+    onRenamed: (meta: ListMeta) => {
+      if (choice !== null) listHook.adopt(choice, meta)
+      setPickedName({ id: meta.item.id, title: meta.item.title })
+    },
+    onShared: listHook.refresh,
+    onDeleted: () => {
+      setSelectedId(null)
+      change({ list: null, q: "", owner: null })
+    },
+  })
 
   /** The table changes at once; the page and the ticks stay. Back on the stored columns is no change. */
   function setColumns(next: PartId[]) {
@@ -586,6 +634,7 @@ export function DonorsListV2() {
         onShowEveryone={showEveryone}
       >
         {listReady && <ColumnsPopover columns={columns} meter={meterOn} onChange={setColumns} />}
+        {manager.controls}
       </ListBar>
     )
 
@@ -632,11 +681,18 @@ export function DonorsListV2() {
         <p className="m-0 text-lg font-semibold">{LIST_WORDS.attentionTitle}</p>
         <p className="m-0 max-w-[44ch] text-ink-2">
           {LIST_WORDS.attentionBody}
-          {listView.meta.item.canManage ? "" : ` ${askMakerLine(listView.meta.item)}`}
+          {listView.meta === null || listView.meta.item.canManage ? "" : ` ${askMakerLine(listView.meta.item)}`}
         </p>
-        <button type="button" onClick={showEveryone} className={BTN_SECONDARY}>
-          {LIST_WORDS.showEveryone}
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {manager.changeWho !== null && (
+            <button type="button" data-testid="list-change-who" onClick={manager.changeWho} className={BTN_SECONDARY}>
+              {LIST_WORDS.changeWho}
+            </button>
+          )}
+          <button type="button" onClick={showEveryone} className={manager.changeWho !== null ? BTN_TEXT : BTN_SECONDARY}>
+            {LIST_WORDS.showEveryone}
+          </button>
+        </div>
       </div>
     )
   } else if (choice !== null && listPeople === 0) {
@@ -651,9 +707,16 @@ export function DonorsListV2() {
             <p className="m-0 max-w-[44ch] text-ink-2">{LIST_WORDS.emptyBody}</p>
           </>
         )}
-        <button type="button" onClick={showEveryone} className={BTN_SECONDARY}>
-          {LIST_WORDS.showEveryone}
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          {manager.changeWho !== null && (choice.id === null || listMeta?.item.canManage) && (
+            <button type="button" data-testid="list-change-who" onClick={manager.changeWho} className={BTN_SECONDARY}>
+              {LIST_WORDS.changeWho}
+            </button>
+          )}
+          <button type="button" onClick={showEveryone} className={BTN_TEXT}>
+            {LIST_WORDS.showEveryone}
+          </button>
+        </div>
       </div>
     )
   } else if (choice !== null && result.total === 0) {
@@ -803,6 +866,7 @@ export function DonorsListV2() {
               onRetry={lists.refresh}
               onEveryone={showEveryone}
               onPick={pickList}
+              onNew={manager.newList}
             />
           }
           bar={listBar}
@@ -856,6 +920,8 @@ export function DonorsListV2() {
           </SheetContent>
         </Sheet>
       )}
+
+      {manager.dialogs}
 
       <FieldsTagsSheet
         open={setup && onScreen}

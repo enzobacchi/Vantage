@@ -9,6 +9,27 @@ import type { PartId } from "@/lib/catalogue/parts"
 const key = (part: PartId, id: string): string => `${part}:${id}`
 
 /**
+ * What a cell holds for a person the answer left out (no longer in the organisation): nothing on
+ * record, so the cell shows its dash instead of a bar that never ends.
+ */
+function withBlanks(read: PageValues, parts: readonly PartId[], ids: readonly string[]): PageValues {
+  const out: PageValues = { ...read }
+  const fill = <T,>(record: Record<string, T> | undefined, blank: T): Record<string, T> => {
+    const next = { ...(record ?? {}) }
+    for (const id of ids) if (!Object.hasOwn(next, id)) next[id] = blank
+    return next
+  }
+  for (const part of parts) {
+    if (part === "lifetime") out.lifetime = fill(read.lifetime, null)
+    else if (part === "first_gift") out.first_gift = fill(read.first_gift, null)
+    else if (part === "tags") out.tags = fill(read.tags, [] as string[])
+    else if (part === "email") out.email = fill(read.email, null)
+    else if (part === "phone") out.phone = fill(read.phone, null)
+  }
+  return out
+}
+
+/**
  * The figures of the columns that are fetched for the rows on screen (Lifetime giving, First
  * gift, Tags, Email, Phone), read for the rows shown, fifty at a time. Nothing is asked for when
  * `parts` is empty. `version` changes with every reload of the people: figures are then read
@@ -67,7 +88,7 @@ export function useColumnValues(args: {
         for (const k of asked) failed.current.add(k)
         return
       }
-      const read = got
+      const read = withBlanks(got, askParts, askIds)
       for (const k of asked) fresh.current.add(k)
       setValues((prev) => mergeValues(prev, read))
     })()

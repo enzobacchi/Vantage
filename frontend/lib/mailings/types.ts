@@ -266,7 +266,7 @@ export interface AudienceOptions {
   tags: PickOption[]
   /** Team members; `id` is the user id. */
   owners: PickOption[]
-  /** Saved reports whose filters can be run again. */
+  /** Saved reports the Reports screen can run again (never a fixed copy). */
   reports: PickOption[]
 }
 

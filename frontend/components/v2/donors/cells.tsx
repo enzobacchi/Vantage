@@ -3,9 +3,10 @@
 import { ArrowDown, ArrowUp } from "lucide-react"
 
 import { LINK_FOCUS } from "@/components/v2/home/home-utils"
-import type { PageValues } from "@/lib/catalogue/cells"
+import { cellText, tagChips, type PageValues } from "@/lib/catalogue/cells"
 import type { Part } from "@/lib/catalogue/parts"
 import { givenCell, lastGiftCell, meterPercent, meterText, ownerLabel } from "@/lib/donors-list/format"
+import { LIST_WORDS } from "@/lib/donor-lists/words"
 import { STAND_LABEL, standOf } from "@/lib/donors-list/stand"
 import { NO_METER } from "@/lib/meter-toggle/rules"
 import type { IndexRow, MeterReading, OwnerOption, SortKey, StandContext } from "@/lib/donors-list/types"
@@ -77,6 +78,21 @@ function LastGift({ row, today }: { row: IndexRow; today: string }) {
       <span className="text-sm text-ink-2">{text.slice(at)}</span>
     </>
   )
+}
+
+/** A fetched figure that has not arrived yet. */
+function Bar({ right = false }: { right?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`block h-4 w-14 animate-pulse rounded bg-surface-2 motion-reduce:animate-none ${right ? "ml-auto" : ""}`}
+    />
+  )
+}
+
+/** True once the column's figure for this person is in (a missing id is still loading). */
+function arrived(record: Record<string, unknown> | undefined, id: string): boolean {
+  return record !== undefined && Object.hasOwn(record, id)
 }
 
 export function HeadCell({ part, sort, onSort }: { part: Part; sort: SortKey; onSort: (sort: SortKey) => void }) {
@@ -178,8 +194,84 @@ export function BodyCell({ part, row, env, className }: BodyCellProps) {
         </td>
       )
     }
-    // Lifetime giving, First gift, Tags, Email and Phone get their cells with the Columns
-    // window (slice 1a, pull request B); no screen can choose them before then.
+    case "lifetime": {
+      const text = cellText("lifetime", row.id, env.values, env.today)
+      return (
+        <td data-testid="row-lifetime" className={`${className} text-right font-semibold tabular-nums`}>
+          {!arrived(env.values.lifetime, row.id) ? <Bar right /> : text === "" ? <Dash why={LIST_WORDS.noGift} /> : text}
+        </td>
+      )
+    }
+    case "first_gift": {
+      const text = cellText("first_gift", row.id, env.values, env.today)
+      const at = text.indexOf(" · ")
+      return (
+        <td data-testid="row-first-gift" className={`${className} tabular-nums`}>
+          {!arrived(env.values.first_gift, row.id) ? (
+            <Bar />
+          ) : text === "" ? (
+            <Dash why={LIST_WORDS.noGift} />
+          ) : at < 0 ? (
+            text
+          ) : (
+            <>
+              <span className="font-semibold">{text.slice(0, at)}</span>
+              <span className="text-sm text-ink-2">{text.slice(at)}</span>
+            </>
+          )}
+        </td>
+      )
+    }
+    case "tags": {
+      const names = env.values.tags?.[row.id] ?? []
+      const chips = tagChips(names)
+      return (
+        <td data-testid="row-tags" className={className}>
+          {!arrived(env.values.tags, row.id) ? (
+            <Bar />
+          ) : names.length === 0 ? (
+            <Dash why={LIST_WORDS.noTags} />
+          ) : (
+            <span title={names.join(", ")} className="flex min-w-0 items-center gap-1.5">
+              {chips.shown.map((name, i) => (
+                <span
+                  key={`${i}:${name}`}
+                  className="inline-block h-7 max-w-[76px] min-w-0 truncate rounded-full border border-border-strong px-2.5 text-sm/[26px] font-semibold text-ink"
+                >
+                  {name}
+                </span>
+              ))}
+              {chips.more > 0 && (
+                <span className="shrink-0 text-sm font-semibold text-ink-2 tabular-nums">
+                  +{chips.more}
+                  <span className="sr-only">: {names.slice(chips.shown.length).join(", ")}</span>
+                </span>
+              )}
+            </span>
+          )}
+        </td>
+      )
+    }
+    case "email":
+    case "phone": {
+      const text = cellText(part.id, row.id, env.values, env.today)
+      const record = part.id === "email" ? env.values.email : env.values.phone
+      return (
+        <td
+          data-testid={part.id === "email" ? "row-email" : "row-phone"}
+          title={text === "" ? undefined : text}
+          className={`${className} truncate text-[15px] text-ink-2 ${part.id === "phone" ? "tabular-nums" : ""}`}
+        >
+          {!arrived(record, row.id) ? (
+            <Bar />
+          ) : text === "" ? (
+            <Dash why={part.id === "email" ? "No email on record" : "No phone on record"} />
+          ) : (
+            text
+          )}
+        </td>
+      )
+    }
     default:
       return <td className={className} />
   }

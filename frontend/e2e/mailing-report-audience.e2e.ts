@@ -78,7 +78,7 @@ async function person(name: string, assignedTo: string | null, gift: { amount: n
 }
 
 /** A report as the Reports screen saves it: conditions under `v2`, engine rows frozen as of `savedOn`. */
-async function saveReport(title: string, criteria: Criteria, savedOn = TODAY): Promise<string> {
+async function saveReport(title: string, criteria: Criteria, savedOn = TODAY, listColumns?: string[]): Promise<string> {
   const filterCriteria = buildFilterCriteria({
     criteria,
     compiled: compile(criteria, { ...CLOCK, today: savedOn }),
@@ -86,6 +86,7 @@ async function saveReport(title: string, criteria: Criteria, savedOn = TODAY): P
     summary: "",
     visibility: "shared",
     exportColumns: [...DEFAULT_EXPORT_COLUMNS],
+    listColumns,
   })
   const row = (await must(
     "saved_reports",
@@ -216,6 +217,22 @@ test.describe("group email to a saved report reaches exactly the people the repo
     expect(offered.map((r) => r.id)).toContain(live)
     expect(offered.map((r) => r.id)).not.toContain(row.id)
     expect(await mailingReaches(row.id)).toBe("not_found")
+  })
+
+  test("a list from Donors is a group when it has conditions, and is not offered when it is everyone", async () => {
+    const criteria: Criteria = { conditions: [{ kind: "gave", period: { preset: "last_year" } }] }
+    const narrowed = await saveReport("List: gave last year", criteria, TODAY, ["email", "phone"])
+    const everyone = await saveReport("List: everyone, with phone", { conditions: [] }, TODAY, ["email", "phone"])
+
+    // Donors and Reports read the everyone list as everyone.
+    expect(await reportShows({ conditions: [] })).toEqual(["Ana", "Ben", "Cara", "Dev"])
+
+    const offered = (await listRunnableReports(admin, orgId, sarahId)).map((r) => r.id)
+    expect(offered).toContain(narrowed)
+    expect(offered).not.toContain(everyone)
+    expect(await mailingReaches(narrowed)).toEqual(["Ana", "Ben", "Cara"])
+    // A list's name never stands for the whole organisation: Mailings has its own "everyone" group.
+    expect(await mailingReaches(everyone)).toBe("not_found")
   })
 
   test("another organisation's report is refused, and its people never join the group", async () => {

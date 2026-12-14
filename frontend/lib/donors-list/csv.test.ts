@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { buildDonorCsv, csvFileName } from "./csv"
+import { buildDonorCsv, csvFileName, listFileName } from "./csv"
 import type { ExportRow } from "./types"
 
 function row(over: Partial<ExportRow> = {}): ExportRow {
@@ -120,4 +120,46 @@ describe("formula guard", () => {
 
 describe("csvFileName", () => {
   it("is named by day", () => expect(csvFileName("2026-12-03")).toBe("vantage-donors-2026-12-03.csv"))
+})
+
+describe("a list's extra columns", () => {
+  const defs = [{ key: "church", label: "Church" }]
+  const rows = [row({ customFields: { church: "First" } }), row({ id: "d2", name: "Sam Lee" })]
+
+  it("changes nothing when there are none", () => {
+    expect(buildDonorCsv(rows, defs, undefined)).toBe(buildDonorCsv(rows, defs))
+    expect(buildDonorCsv(rows, defs, { headers: [], cells: () => [] })).toBe(buildDonorCsv(rows, defs))
+  })
+  it("adds them after today's columns and the custom fields", () => {
+    const out = buildDonorCsv(rows, defs, { headers: ["Tags", "Phone"], cells: (id) => [`t-${id}`, "555 0100"] })
+    const lines = out.split("\n")
+    expect(lines[0]).toBe(`${HEADER},Church,Tags,Phone`)
+    expect(lines[1].endsWith(",First,t-d1,555 0100")).toBe(true)
+    expect(lines[2].endsWith(",,t-d2,555 0100")).toBe(true)
+  })
+  it("guards the new cells against formulas, and quotes them", () => {
+    const out = buildDonorCsv(rows, defs, { headers: ["Tags", "Phone"], cells: () => ["=cmd|x", "+1 555 0100"] })
+    expect(out.split("\n")[0].endsWith(",Tags,Phone")).toBe(true)
+    expect(out.split("\n")[1].endsWith(",'=cmd|x,'+1 555 0100")).toBe(true)
+    const quoted = buildDonorCsv([row()], [], { headers: ["Tags"], cells: () => ["Alumni, Board"] })
+    expect(quoted.split("\n")[1].endsWith(',"Alumni, Board"')).toBe(true)
+  })
+  it("fills a short row of cells with blanks, so every line has every column", () => {
+    const out = buildDonorCsv([row()], [], { headers: ["Tags", "Phone"], cells: () => ["x"] })
+    expect(out.split("\n")[1].endsWith(",x,")).toBe(true)
+  })
+})
+
+describe("listFileName", () => {
+  it("is named by the list and the day", () => {
+    expect(listFileName("Board members!", "2026-12-11")).toBe("vantage-board-members-2026-12-11.csv")
+  })
+  it("falls back to list when the name has nothing a file name can hold", () => {
+    expect(listFileName("???", "2026-12-11")).toBe("vantage-list-2026-12-11.csv")
+    expect(listFileName("", "2026-12-11")).toBe("vantage-list-2026-12-11.csv")
+  })
+  it("keeps digits, drops accents and holds the name to a sensible length", () => {
+    expect(listFileName("Été 2026 — donors", "2026-12-11")).toBe("vantage-ete-2026-donors-2026-12-11.csv")
+    expect(listFileName("a".repeat(200), "2026-12-11")).toBe(`vantage-${"a".repeat(60)}-2026-12-11.csv`)
+  })
 })

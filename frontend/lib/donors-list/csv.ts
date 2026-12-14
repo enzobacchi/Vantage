@@ -38,11 +38,26 @@ function text(val: string): string {
   return escape(guard(val))
 }
 
+/** More columns after today's (a list's own): their headers, and each person's cells in the same order. */
+export interface ExtraColumns {
+  headers: readonly string[]
+  cells(donorId: string): readonly string[]
+}
+
+/** Without `extra` (or with none of its headers) the file is today's, byte for byte. */
 export function buildDonorCsv(
   rows: readonly ExportRow[],
-  customDefs: ReadonlyArray<{ key: string; label: string }>
+  customDefs: ReadonlyArray<{ key: string; label: string }>,
+  extra?: ExtraColumns
 ): string {
-  const headers = [...HEADERS.map(escape), ...customDefs.map((c) => text(c.label))]
+  const more = extra?.headers ?? []
+  const headers = [...HEADERS.map(escape), ...customDefs.map((c) => text(c.label)), ...more.map(text)]
+  // Every line gets every column, also when a person's cells come back short.
+  const extraCells = (donorId: string): string[] => {
+    if (!extra || more.length === 0) return []
+    const cells = extra.cells(donorId)
+    return more.map((_, i) => text(cells[i] ?? ""))
+  }
   const lines = rows.map((d) => [
     text(d.id),
     text(d.externalId ?? ""),
@@ -55,10 +70,27 @@ export function buildDonorCsv(
     escape(String(d.lastDonationAmount ?? "")),
     text(d.notes ?? ""),
     ...customDefs.map((c) => text(cell(d.customFields[c.key]))),
+    ...extraCells(d.id),
   ])
   return [headers.join(","), ...lines.map((r) => r.join(","))].join("\n")
 }
 
 export function csvFileName(today: string): string {
   return `vantage-donors-${today}.csv`
+}
+
+/** How much of a list's name a file name keeps. */
+const FILE_NAME_MAX = 60
+
+/** A list's file: its name in lower case with dashes, then the day. "list" when the name has nothing a file name can hold. */
+export function listFileName(title: string, today: string): string {
+  const slug = title
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, FILE_NAME_MAX)
+    .replace(/-+$/, "")
+  return `vantage-${slug || "list"}-${today}.csv`
 }

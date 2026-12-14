@@ -5,13 +5,13 @@ import { UNNAMED_DONOR } from "@/lib/home/derive"
 import { fiscalYearWindow, isOpenStatus } from "@/lib/major-gifts/asks"
 import { loadAsks, loadFiscalStartMonth, loadPeople, loadRules } from "@/lib/major-gifts/service"
 import { loadTouchpointKinds } from "@/lib/meter/log-touchpoint"
-import { classifyStored } from "@/lib/reports-v2/criteria"
 import { listStoredReports, loadStoredReport, runCriteria } from "@/lib/reports-v2/service"
 import type { Criteria, StoredReport } from "@/lib/reports-v2/types"
 import type { createAdminClient } from "@/lib/supabase/admin"
 import type { SubscriptionPlan } from "@/types/database"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 
+import { reportGroupCriteria } from "./audience"
 import type { MailingLimits } from "./caps"
 import { isToken } from "./links"
 import { slugify } from "./sender"
@@ -568,17 +568,6 @@ function visibleTo(report: StoredReport, viewerId: string, shared: Set<string>):
   return report.visibility === "shared" || report.createdBy === viewerId || report.createdBy === null || shared.has(report.id)
 }
 
-/**
- * The conditions the Reports screen runs for this report, or null when Reports
- * shows it as a fixed copy (a list, or filters it cannot read). The one reader
- * is Reports' own `classifyStored`, so the two screens cannot disagree about
- * what a report means; a fixed copy is never offered as a group.
- */
-function reportCriteria(report: StoredReport): Criteria | null {
-  const kind = classifyStored(report)
-  return kind.kind === "live" ? kind.criteria : null
-}
-
 const reportName = (report: StoredReport) => report.title?.trim() || "Untitled report"
 
 /** The report by id AND organisation AND the viewer's visibility; null otherwise. */
@@ -592,10 +581,10 @@ export async function loadVisibleReport(
   if (!report) return null
   const shared = new Set(await reportIdsSharedWith(admin, viewerId))
   if (!visibleTo(report, viewerId, shared)) return null
-  return { id: report.id, name: reportName(report), criteria: reportCriteria(report) }
+  return { id: report.id, name: reportName(report), criteria: reportGroupCriteria(report) }
 }
 
-/** Visible saved reports that Reports can run again, newest first, at most 200. */
+/** Visible saved reports that can be a group (`reportGroupCriteria`: run again by Reports, with at least one condition), newest first, at most 200. */
 export async function listRunnableReports(admin: Admin, orgId: string, viewerId: string): Promise<PickOption[]> {
   const [reports, sharedIds] = await Promise.all([listStoredReports(admin, orgId), reportIdsSharedWith(admin, viewerId)])
   const shared = new Set(sharedIds)
@@ -603,7 +592,7 @@ export async function listRunnableReports(admin: Admin, orgId: string, viewerId:
   for (const r of reports) {
     if (out.length >= 200) break
     if (!visibleTo(r, viewerId, shared)) continue
-    if (!reportCriteria(r)) continue
+    if (!reportGroupCriteria(r)) continue
     out.push({ id: r.id, name: reportName(r) })
   }
   return out

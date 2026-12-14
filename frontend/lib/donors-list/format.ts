@@ -14,8 +14,16 @@ export function peopleCount(n: number): string {
   return `${count(n)} people and organisations`
 }
 
-export function showingLine(a: { from: number; to: number; total: number; orgTotal: number }): string {
+export function showingLine(a: {
+  from: number
+  to: number
+  total: number
+  orgTotal: number
+  /** The list may have more people than were read: no totals are stated. */
+  incomplete?: boolean
+}): string {
   if (a.total === 0) return ""
+  if (a.incomplete) return `Showing ${count(a.from)}–${count(a.to)}`
   const line = `Showing ${count(a.from)}–${count(a.to)} of ${count(a.total)}`
   return a.total !== a.orgTotal ? `${line} (${count(a.orgTotal)} in all)` : line
 }

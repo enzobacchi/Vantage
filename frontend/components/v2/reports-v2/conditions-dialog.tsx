@@ -37,10 +37,17 @@ export type ConditionsDialogProps = {
   onOpenChange(open: boolean): void
   /** What to start from; `{conditions: []}` for "Build one by hand". */
   initial: Criteria
-  home: ReportsHome
-  /** Called with valid criteria (at least one condition). The parent runs them and closes the window. */
+  home: ConditionsHome
+  /** Called with valid criteria (at least one condition, unless `allowEmpty`). The parent runs them and closes the window. */
   onSubmit(criteria: Criteria): void
+  /** The window's own words where it is not Reports' (a list on Donors). */
+  words?: { title: string; description: string; submit: string; atMost?: (max: number) => string }
+  /** A list may hold no condition at all: everyone. Reports asks for at least one. */
+  allowEmpty?: boolean
 }
+
+/** What the window needs to know about the organisation: Reports' page data, or the lists' part of it. */
+export type ConditionsHome = Pick<ReportsHome, "viewerId" | "today" | "team" | "teamSize" | "tags" | "fiscalYearStartMonth">
 
 // ── Shared look ──────────────────────────────────────────────────────────
 
@@ -392,7 +399,7 @@ function ConditionControls({
 }: {
   c: Condition
   onChange: (c: Condition) => void
-  home: ReportsHome
+  home: ConditionsHome
 }) {
   const fy = home.fiscalYearStartMonth
   const today = home.today
@@ -561,8 +568,10 @@ export function ConditionsDialog(props: ConditionsDialogProps) {
         className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-2xl"
       >
         <DialogHeader>
-          <DialogTitle className="text-xl leading-7 font-bold">Who is in this report</DialogTitle>
-          <DialogDescription className="text-base text-ink-2">Everyone who matches all of these.</DialogDescription>
+          <DialogTitle className="text-xl leading-7 font-bold">{props.words?.title ?? "Who is in this report"}</DialogTitle>
+          <DialogDescription className="text-base text-ink-2">
+            {props.words?.description ?? "Everyone who matches all of these."}
+          </DialogDescription>
         </DialogHeader>
         {props.open && <ConditionsForm {...props} />}
       </DialogContent>
@@ -570,7 +579,7 @@ export function ConditionsDialog(props: ConditionsDialogProps) {
   )
 }
 
-function ConditionsForm({ onOpenChange, initial, home, onSubmit }: ConditionsDialogProps) {
+function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmpty = false }: ConditionsDialogProps) {
   const nextId = React.useRef(initial.conditions.length)
   const [rows, setRows] = React.useState<Row[]>(() => initial.conditions.map((condition, id) => ({ id, condition })))
   const [showErrors, setShowErrors] = React.useState(false)
@@ -622,6 +631,10 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit }: ConditionsDia
   }
 
   function submit() {
+    if (rows.length === 0 && allowEmpty) {
+      onSubmit({ conditions: [] })
+      return
+    }
     if (rows.length === 0) {
       setShowErrors(true)
       focusNext.current = "add"
@@ -727,7 +740,11 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit }: ConditionsDia
             </DropdownMenu>
           </div>
         )}
-        {atMax && <p className="m-0 pt-3 text-sm/5 text-ink-2">That is the most a report can hold ({MAX_CONDITIONS}).</p>}
+        {atMax && (
+          <p className="m-0 pt-3 text-sm/5 text-ink-2">
+            {words?.atMost?.(MAX_CONDITIONS) ?? `That is the most a report can hold (${MAX_CONDITIONS}).`}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-wrap justify-end gap-2 pt-2">
@@ -735,7 +752,7 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit }: ConditionsDia
           Cancel
         </button>
         <button type="button" data-testid="conditions-submit" className={BTN_PRIMARY} onClick={submit}>
-          Show these people
+          {words?.submit ?? "Show these people"}
         </button>
       </div>
     </>

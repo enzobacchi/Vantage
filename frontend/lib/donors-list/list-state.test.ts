@@ -15,13 +15,14 @@ describe("defaults", () => {
       owner: null,
       sort: "last_gift_desc",
       page: 0,
+      list: null,
     })
   })
 })
 
 describe("parseListState", () => {
   it("round trips", () => {
-    const s: ListState = { q: "dana", chip: "slipping", tagId: "t1", owner: "none", sort: "name_desc", page: 3 }
+    const s: ListState = { q: "dana", chip: "slipping", tagId: "t1", owner: "none", sort: "name_desc", page: 3, list: null }
     expect(parseListState(serialiseListState(s), ALL)).toEqual(s)
   })
   it("gives the default for missing, bad or non-object JSON", () => {
@@ -58,5 +59,67 @@ describe("parseListState", () => {
     })
     expect(parseListState(JSON.stringify({ tagId: "x".repeat(64) }), ALL).tagId).toBe("x".repeat(64))
     expect(parseListState('{"tagId":"","owner":""}', ALL)).toMatchObject({ tagId: null, owner: null })
+  })
+})
+
+describe("parseListState: list", () => {
+  const UUID = "3f2b8c1e-5a4d-4e6f-8b7a-1c2d3e4f5a6b"
+  const read = (list: unknown) => parseListState(JSON.stringify({ list }), ALL).list
+
+  it("reads a saved list as stored", () => {
+    expect(read({ id: UUID, criteria: null, columns: null })).toEqual({ id: UUID, criteria: null, columns: null })
+    expect(read({ id: UUID })).toEqual({ id: UUID, criteria: null, columns: null })
+  })
+  it("drops a bad id", () => {
+    expect(read({ id: "not-an-id" })).toBeNull()
+    expect(read({ id: 5 })).toBeNull()
+  })
+  it("drops criteria that do not parse", () => {
+    expect(read({ id: null, criteria: { conditions: [{ kind: "nope" }] }, columns: [] })).toBeNull()
+    expect(read({ id: UUID, criteria: { conditions: [{ kind: "nope" }] }, columns: null })).toBeNull()
+  })
+  it("keeps parsed criteria and checked columns", () => {
+    expect(read({ id: null, criteria: { conditions: [] }, columns: ["email"] })).toEqual({
+      id: null,
+      criteria: { conditions: [] },
+      columns: ["email"],
+    })
+    expect(read({ id: UUID, criteria: { conditions: [] }, columns: null })).toEqual({
+      id: UUID,
+      criteria: { conditions: [] },
+      columns: null,
+    })
+  })
+  it("drops columns that fail the check", () => {
+    expect(read({ id: UUID, criteria: null, columns: ["nope"] })).toBeNull()
+    expect(read({ id: UUID, criteria: null, columns: "email" })).toBeNull()
+  })
+  it("a new list needs its people rule; its columns may be the usual ones", () => {
+    expect(read({ id: null, criteria: null, columns: [] })).toBeNull()
+    expect(read({})).toBeNull()
+    // What "New list" makes before any column is changed: it must survive Open profile and Back.
+    expect(read({ id: null, criteria: { conditions: [] }, columns: null })).toEqual({
+      id: null,
+      criteria: { conditions: [] },
+      columns: null,
+    })
+    expect(read({ id: null, criteria: { conditions: [] } })).toEqual({ id: null, criteria: { conditions: [] }, columns: null })
+    expect(read({ id: null, criteria: { conditions: [] }, columns: ["email"] })).toEqual({
+      id: null,
+      criteria: { conditions: [] },
+      columns: ["email"],
+    })
+  })
+  it("drops a list that is not an object", () => {
+    expect(read(null)).toBeNull()
+    expect(read([])).toBeNull()
+    expect(read("x")).toBeNull()
+  })
+  it("still reads old stored state", () => {
+    expect(parseListState(JSON.stringify({ q: "ann" }), ALL).list).toBeNull()
+  })
+  it("round trips a list", () => {
+    const s: ListState = { ...DEFAULT_LIST_STATE, list: { id: UUID, criteria: null, columns: ["email"] } }
+    expect(parseListState(serialiseListState(s), ALL)).toEqual(s)
   })
 })

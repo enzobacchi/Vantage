@@ -8,6 +8,8 @@
 import type { NoteView } from "@/lib/donor-profile/types"
 import type { GiftRecord, MeterReading } from "@/lib/home/types"
 import type { TouchpointKind } from "@/lib/meter/rules"
+import type { PartId } from "@/lib/catalogue/parts"
+import type { Criteria } from "@/lib/reports-v2/types"
 
 export type { MeterReading }
 
@@ -83,6 +85,13 @@ export type FilterSuggestion =
   | { kind: "tag"; tagId: string; label: string }
   | { kind: "owner"; owner: string; label: string }
 
+/**
+ * The list chosen on Donors. `id` with both nulls: a saved list as stored. `id` with a value in
+ * either field: that field has unsaved changes (null still means "as stored"). `id` null: a new
+ * list that was never saved; then both fields hold values.
+ */
+export type ListChoice = { id: string | null; criteria: Criteria | null; columns: PartId[] | null }
+
 /** Everything that decides which rows show; also what is remembered for the tab. */
 export interface ListState {
   q: string
@@ -93,6 +102,8 @@ export interface ListState {
   sort: SortKey
   /** Zero-based. */
   page: number
+  /** The saved list chosen, if any. */
+  list: ListChoice | null
 }
 
 export interface QueryResult {

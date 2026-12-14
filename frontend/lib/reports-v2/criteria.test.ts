@@ -11,10 +11,12 @@ import {
   criteriaSchema,
   defaultCondition,
   fromEngineFilters,
+  listColumnsToWrite,
   parseCriteria,
   periodChoices,
   resolvePeriod,
   sameCriteria,
+  storedListColumns,
 } from "./criteria"
 import {
   MAX_CONDITIONS,
@@ -731,6 +733,7 @@ describe("classifyStored", () => {
     filters: null,
     v2: null,
     selectedColumns: null,
+    listColumns: null,
   }
   const rows = [{ field: "zip", operator: "contains", value: "328" }]
   const v2 = { conditions: [{ kind: "zip", text: "328" }] }
@@ -791,6 +794,22 @@ describe("classifyStored", () => {
   it("a null type is not a list", () => {
     expect(classify({ type: null })).toEqual({ kind: "copy" })
   })
+
+  it("no conditions is live only when the report carries a list's columns (an everyone list)", () => {
+    const everyone = { conditions: [] }
+    expect(classify({ source: "v2", v2: everyone, listColumns: ["email"] })).toEqual({ kind: "live", criteria: everyone })
+    expect(classify({ source: "v2", v2: everyone, listColumns: [] })).toEqual({ kind: "live", criteria: everyone })
+    expect(classify({ source: "v2", v2: everyone, listColumns: null })).toEqual({ kind: "copy" })
+    expect(classify({ source: "v2", v2: everyone, listColumns: "email" })).toEqual({ kind: "copy" })
+  })
+
+  it("a list's columns do not make an unreadable report live", () => {
+    expect(classify({ source: "v2", v2: { conditions: [{ kind: "nope" }] }, listColumns: ["email"] })).toEqual({
+      kind: "copy",
+    })
+    expect(classify({ source: null, v2: null, listColumns: ["email"] })).toEqual({ kind: "copy" })
+    expect(classify({ type: "crm", v2: { conditions: [] }, listColumns: [] })).toEqual({ kind: "list" })
+  })
 })
 
 describe("buildFilterCriteria", () => {
@@ -844,8 +863,115 @@ describe("buildFilterCriteria", () => {
         filters: out.filters,
         v2: out.v2,
         selectedColumns: out.selectedColumns,
+        listColumns: out.listColumns,
       })
     ).toEqual({ kind: "live", criteria })
+  })
+
+  const base = () => {
+    const criteria: Criteria = { conditions: [{ kind: "zip", text: "328" }] }
+    return {
+      criteria,
+      compiled: compile(criteria, clock()),
+      rowCount: 3,
+      summary: "s",
+      visibility: "private" as const,
+      exportColumns: ["first_name"],
+    }
+  }
+
+  it("carries a list's columns only when given them", () => {
+    expect("listColumns" in buildFilterCriteria(base())).toBe(false)
+    expect("listColumns" in buildFilterCriteria({ ...base(), listColumns: undefined })).toBe(false)
+    expect(buildFilterCriteria({ ...base(), listColumns: ["email"] }).listColumns).toEqual(["email"])
+    expect(buildFilterCriteria({ ...base(), listColumns: [] }).listColumns).toEqual([])
+    // The export columns are a different key, untouched.
+    expect(buildFilterCriteria({ ...base(), listColumns: ["email"] }).selectedColumns).toEqual(["first_name"])
+  })
+
+  it("an everyone list is written with no engine rows and read back as live", () => {
+    const criteria: Criteria = { conditions: [] }
+    const out = buildFilterCriteria({ ...base(), criteria, compiled: compile(criteria, clock()), listColumns: ["email"] })
+    expect(out.filters).toEqual([])
+    expect(
+      classifyStored({
+        id: "x",
+        title: "t",
+        type: "CSV",
+        createdAt: "",
+        createdBy: null,
+        visibility: "private",
+        folderId: null,
+        source: out.reportSource as string,
+        filters: out.filters,
+        v2: out.v2,
+        selectedColumns: out.selectedColumns,
+        listColumns: out.listColumns,
+      })
+    ).toEqual({ kind: "live", criteria })
+  })
+})
+
+describe("storedListColumns", () => {
+  it("keeps the strings as stored, unknown ids included", () => {
+    expect(storedListColumns(["email", "future_part"])).toEqual(["email", "future_part"])
+    expect(storedListColumns([])).toEqual([])
+    expect(storedListColumns(["a", 1, "b", null, { id: "c" }])).toEqual(["a", "b"])
+  })
+
+  it("is undefined for anything that is not a list", () => {
+    expect(storedListColumns("x")).toBeUndefined()
+    expect(storedListColumns(null)).toBeUndefined()
+    expect(storedListColumns(undefined)).toBeUndefined()
+    expect(storedListColumns({ 0: "email" })).toBeUndefined()
+  })
+
+  it("keeps at most 8", () => {
+    const ten = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
+    expect(storedListColumns(ten)).toEqual(ten.slice(0, 8))
+  })
+})
+
+describe("listColumnsToWrite", () => {
+  // Reports rewrites `filter_criteria` whole on "Save changes" and on an export column
+  // choice, and neither sends list columns: what was stored must be written back.
+  const base = () => {
+    const criteria: Criteria = { conditions: [{ kind: "zip", text: "328" }] }
+    return {
+      criteria,
+      compiled: compile(criteria, clock()),
+      rowCount: 3,
+      summary: "s",
+      visibility: "private" as const,
+      exportColumns: ["first_name"],
+    }
+  }
+  const rewrite = (stored: unknown, chosen?: string[]) =>
+    buildFilterCriteria({ ...base(), listColumns: listColumnsToWrite(chosen, stored) })
+
+  it("writes the stored columns back when a save chooses none", () => {
+    const first = buildFilterCriteria({ ...base(), listColumns: ["email", "phone"] })
+    const second = rewrite(first.listColumns)
+    expect(second.listColumns).toEqual(["email", "phone"])
+    // And again: a list stays a list however often Reports saves it.
+    expect(rewrite(second.listColumns).listColumns).toEqual(["email", "phone"])
+  })
+
+  it("keeps an empty list and ids this version does not know", () => {
+    expect(rewrite([]).listColumns).toEqual([])
+    expect(rewrite(["email", "future_part"]).listColumns).toEqual(["email", "future_part"])
+  })
+
+  it("the columns just chosen win over the stored ones", () => {
+    expect(rewrite(["email"], ["phone", "city"]).listColumns).toEqual(["phone", "city"])
+    expect(rewrite(["email"], []).listColumns).toEqual([])
+    expect(rewrite(null, ["phone"]).listColumns).toEqual(["phone"])
+  })
+
+  it("a report that is not a list never gains the key", () => {
+    expect("listColumns" in rewrite(null)).toBe(false)
+    expect("listColumns" in rewrite(undefined)).toBe(false)
+    expect("listColumns" in rewrite("email")).toBe(false)
   })
 })
 

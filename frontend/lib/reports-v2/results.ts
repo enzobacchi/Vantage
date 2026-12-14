@@ -8,6 +8,7 @@
 import type { IndexRow } from "@/lib/donors-list/types"
 import { longDate, money, monthNameOf, shortDate } from "@/lib/donor-profile/format"
 
+import { ownerIs, passesLate, type LateFacts } from "./members"
 import {
   NO_OWNER,
   type Answer,
@@ -46,23 +47,17 @@ export function buildRows(args: {
   }
   const matched = new Set(matchedIds)
   const rows: ReportRow[] = []
+  const owners = new Map<string, string | null>()
+  for (const row of index) owners.set(row.id, row.assignedTo)
+  const facts: LateFacts = {
+    windowSums,
+    ownerMatches: (id) => compiled.owner !== null && ownerIs(compiled.owner, owners.get(id) ?? null),
+    monthlyMissedIds,
+  }
 
   for (const row of index) {
     if (!matched.has(row.id)) continue
-
-    let passes = true
-    compiled.windows.forEach((w, i) => {
-      if (!w.total) return
-      const sum = cents(windowSums[i]?.get(row.id) ?? 0)
-      const need = cents(w.total.amount)
-      if (!(w.total.op === "gte" ? sum >= need : sum > need)) passes = false
-    })
-    if (!passes) continue
-
-    if (compiled.owner !== null) {
-      if (compiled.owner === NO_OWNER ? row.assignedTo !== null : row.assignedTo !== compiled.owner) continue
-    }
-    if (compiled.monthlyMissed && !(monthlyMissedIds as Set<string>).has(row.id)) continue
+    if (!passesLate(row.id, compiled, facts)) continue
 
     rows.push({
       id: row.id,

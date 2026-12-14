@@ -48,7 +48,10 @@ function useHeld<T>(value: T | null): { held: T | null; epoch: number } {
   return { held: state.held, epoch: state.epoch }
 }
 
-function Shell({
+/** "report" in Reports, "list" on Donors: the same windows, worded for where they open. */
+export type Noun = "report" | "list"
+
+export function Shell({
   open,
   onClose,
   title,
@@ -90,7 +93,7 @@ function Shell({
   )
 }
 
-function DialogForm({
+export function DialogForm({
   onSubmit,
   onCancel,
   busy,
@@ -147,9 +150,9 @@ function DialogForm({
 }
 
 /** What a failed report request says, from its status. */
-function failText(status: number, fallback: string): string {
-  if (status === 403) return "Only the person who made this report can do that."
-  if (status === 404) return "That report is no longer here."
+function failText(status: number, fallback: string, noun: Noun = "report"): string {
+  if (status === 403) return `Only the person who made this ${noun} can do that.`
+  if (status === 404) return `That ${noun} is no longer here.`
   return fallback
 }
 
@@ -159,21 +162,25 @@ export function RenameReportDialog(props: {
   report: ReportListItem | null
   onClose(): void
   onDone(title: string): void
+  noun?: Noun
 }) {
   const { held, epoch } = useHeld(props.report)
+  const noun = props.noun ?? "report"
   return (
-    <Shell open={props.report !== null} onClose={props.onClose} title="Rename this report" testId="rename-report-dialog">
-      {held && <RenameForm key={epoch} report={held} onClose={props.onClose} onDone={props.onDone} />}
+    <Shell open={props.report !== null} onClose={props.onClose} title={`Rename this ${noun}`} testId="rename-report-dialog">
+      {held && <RenameForm key={epoch} report={held} noun={noun} onClose={props.onClose} onDone={props.onDone} />}
     </Shell>
   )
 }
 
 function RenameForm({
   report,
+  noun,
   onClose,
   onDone,
 }: {
   report: ReportListItem
+  noun: Noun
   onClose: () => void
   onDone: (title: string) => void
 }) {
@@ -200,7 +207,7 @@ function RenameForm({
         body: JSON.stringify({ title }),
       })
       if (!res.ok) {
-        setError(failText(res.status, "Couldn't rename that. Try again."))
+        setError(failText(res.status, "Couldn't rename that. Try again.", noun))
         return
       }
       toast.success("Renamed.")
@@ -239,8 +246,14 @@ function RenameForm({
 
 // ── Delete ───────────────────────────────────────────────────────────────
 
-export function DeleteReportDialog(props: { report: ReportListItem | null; onClose(): void; onDone(): void }) {
+export function DeleteReportDialog(props: {
+  report: ReportListItem | null
+  onClose(): void
+  onDone(): void
+  noun?: Noun
+}) {
   const { held, epoch } = useHeld(props.report)
+  const noun = props.noun ?? "report"
   return (
     <Shell
       open={props.report !== null}
@@ -249,12 +262,22 @@ export function DeleteReportDialog(props: { report: ReportListItem | null; onClo
       description="This can't be undone."
       testId="delete-report-dialog"
     >
-      {held && <DeleteForm key={epoch} report={held} onClose={props.onClose} onDone={props.onDone} />}
+      {held && <DeleteForm key={epoch} report={held} noun={noun} onClose={props.onClose} onDone={props.onDone} />}
     </Shell>
   )
 }
 
-function DeleteForm({ report, onClose, onDone }: { report: ReportListItem; onClose: () => void; onDone: () => void }) {
+function DeleteForm({
+  report,
+  noun,
+  onClose,
+  onDone,
+}: {
+  report: ReportListItem
+  noun: Noun
+  onClose: () => void
+  onDone: () => void
+}) {
   const [error, setError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState(false)
 
@@ -265,10 +288,11 @@ function DeleteForm({ report, onClose, onDone }: { report: ReportListItem; onClo
       const res = await fetch(`/api/reports/${encodeURIComponent(report.id)}`, { method: "DELETE" })
       // Already gone is what the person wanted.
       if (!res.ok && res.status !== 404) {
-        setError(failText(res.status, "Couldn't delete that. Try again."))
+        setError(failText(res.status, "Couldn't delete that. Try again.", noun))
         return
       }
-      toast.success("Deleted.")
+      // A list says which one: the page it was on is back on Everyone.
+      toast.success(noun === "list" ? `Deleted “${report.title}”.` : "Deleted.")
       onDone()
     } catch {
       setError("Couldn't delete that. Try again.")
@@ -299,18 +323,28 @@ export function ShareReportDialog(props: {
   viewerId: string
   onClose(): void
   onDone(): void
+  noun?: Noun
 }) {
   const { held, epoch } = useHeld(props.report)
+  const noun = props.noun ?? "report"
   return (
     <Shell
       open={props.report !== null}
       onClose={props.onClose}
-      title="Share this report"
+      title={`Share this ${noun}`}
       description={held ? `Who can see “${held.title}”.` : undefined}
       testId="share-report-dialog"
     >
       {held && (
-        <ShareForm key={epoch} report={held} team={props.team} viewerId={props.viewerId} onClose={props.onClose} onDone={props.onDone} />
+        <ShareForm
+          key={epoch}
+          report={held}
+          team={props.team}
+          viewerId={props.viewerId}
+          noun={noun}
+          onClose={props.onClose}
+          onDone={props.onDone}
+        />
       )}
     </Shell>
   )
@@ -320,12 +354,14 @@ function ShareForm({
   report,
   team,
   viewerId,
+  noun,
   onClose,
   onDone,
 }: {
   report: ReportListItem
   team: Teammate[]
   viewerId: string
+  noun: Noun
   onClose: () => void
   onDone: () => void
 }) {
@@ -363,7 +399,7 @@ function ShareForm({
         }),
       })
       if (!res.ok) {
-        setError(failText(res.status, "Couldn't update sharing. Try again."))
+        setError(failText(res.status, "Couldn't update sharing. Try again.", noun))
         return
       }
       toast.success("Sharing updated.")
@@ -378,7 +414,7 @@ function ShareForm({
   return (
     <DialogForm onSubmit={submit} onCancel={onClose} busy={busy} submitLabel="Save" busyLabel="Saving…" error={error}>
       <RadioList
-        legend="Who can see this report"
+        legend={`Who can see this ${noun}`}
         name="share-report-mode"
         value={mode}
         onChange={(v) => {
@@ -590,7 +626,7 @@ function RemoveFolderForm({
 // ── Export ───────────────────────────────────────────────────────────────
 
 export type ExportTarget =
-  | { kind: "live"; title: string; criteria: Criteria; columns: ExportColumns; today: IsoDate }
+  | { kind: "live"; title: string; criteria: Criteria; columns: ExportColumns; today: IsoDate; reportId?: string }
   | { kind: "table"; title: string; table: FixedCopy; today: IsoDate }
 
 const COLUMN_GROUPS: ReadonlyArray<{ name: string; ids: readonly string[] }> = [
@@ -677,6 +713,7 @@ function ExportForm({
           criteria: target.criteria,
           columns: ordered,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          reportId: target.reportId,
         })
         if (!res.ok) {
           setError("Couldn't export just now.")

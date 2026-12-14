@@ -166,6 +166,12 @@ export type StoredReport = {
   v2: unknown
   /** `filter_criteria->'selectedColumns'`, as stored. */
   selectedColumns: unknown
+  /**
+   * `filter_criteria->'listColumns'`, as stored: the columns a list shows on
+   * Donors (lib/catalogue). Not the export columns above, which v1 and the
+   * phone app read.
+   */
+  listColumns: unknown
 }
 
 /**
@@ -351,22 +357,32 @@ export type ReportsV2Actions = {
   runReportV2(input: { criteria: unknown; timeZone: string }): Promise<Result<Answer, "invalid">>
   openReportV2(input: { reportId: string; timeZone: string }): Promise<Result<OpenedReport, "not_found">>
   askReportV2(input: { question: string; timeZone: string }): Promise<Result<AskResult, AskRefusal>>
+  /** `reportId`: the saved report being exported, if any. Only a saved list may have no conditions. */
   exportReportV2(input: {
     criteria: unknown
     columns: string[]
     timeZone: string
+    reportId?: string
   }): Promise<Result<ExportTable, "invalid">>
-  /** A new report, private to its maker. */
+  /**
+   * A new report, private to its maker. With `listColumns` it is a list for
+   * Donors, and may then have no conditions (everyone).
+   */
   saveReportV2(input: {
     criteria: unknown
     title: string
     timeZone: string
+    listColumns?: unknown
   }): Promise<Result<ReportListItem, "invalid">>
-  /** Maker only. Also how a saved report remembers its export columns. */
+  /**
+   * Maker only. Also how a saved report remembers its export columns. Without
+   * `listColumns` the stored ones are written back as they are.
+   */
   updateReportCriteriaV2(input: {
     reportId: string
     criteria: unknown
     exportColumns?: string[]
     timeZone: string
+    listColumns?: unknown
   }): Promise<Result<ReportListItem, "invalid" | "not_found" | "forbidden">>
 }

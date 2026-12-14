@@ -19,7 +19,6 @@ import { loadIndex, loadMonthlyStopped } from "@/lib/donors-list/service"
 import { loadFiscalStartMonth } from "@/lib/major-gifts/service"
 import { listMeterFills } from "@/lib/meter/service"
 import {
-  MAX_ROWS,
   REPORT_COLUMN_CONFIG,
   csvCell,
   mapRowToOutputColumns,
@@ -29,18 +28,20 @@ import type { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 import type { Json } from "@/types/database"
 
-import { compile } from "./criteria"
+import { belongsToOrg, compile } from "./criteria"
+import { mayBeIncomplete, passesLate, type LateFacts } from "./members"
 import { buildRows, defaultSort, sortRows, storedCell, totalOf } from "./results"
-import type {
-  Answer,
-  Clock,
-  Criteria,
-  ExportTable,
-  FolderOption,
-  StoredReport,
-  TagOption,
-  Teammate,
-  Visibility,
+import {
+  NO_OWNER,
+  type Answer,
+  type Clock,
+  type Criteria,
+  type ExportTable,
+  type FolderOption,
+  type StoredReport,
+  type TagOption,
+  type Teammate,
+  type Visibility,
 } from "./types"
 
 type Admin = ReturnType<typeof createAdminClient>
@@ -181,6 +182,20 @@ export async function loadFolders(admin: Admin, orgId: string): Promise<FolderOp
   return rows.map((r) => ({ id: r.id, name: r.name }))
 }
 
+/**
+ * Whether the conditions name only this organisation's tags and members.
+ * Reads only what they name: nothing when there is no tag and no owner.
+ */
+export async function namesOnlyOwnOrg(admin: Admin, orgId: string, criteria: Criteria): Promise<boolean> {
+  const needsTags = criteria.conditions.some((c) => c.kind === "tagged")
+  const needsMembers = criteria.conditions.some((c) => c.kind === "owner" && c.who !== NO_OWNER)
+  const [tags, members] = await Promise.all([
+    needsTags ? loadTags(admin, orgId) : Promise.resolve<TagOption[]>([]),
+    needsMembers ? loadMemberIds(admin, orgId) : Promise.resolve(new Set<string>()),
+  ])
+  return belongsToOrg(criteria, new Set(tags.map((t) => t.id)), members)
+}
+
 /** 1 to 12; 1 when not set. Reads the organisation's own row. */
 export async function loadFiscalStart(admin: Admin, orgId: string): Promise<number> {
   return loadFiscalStartMonth(admin, orgId)
@@ -190,12 +205,13 @@ export async function loadFiscalStart(admin: Admin, orgId: string): Promise<numb
 
 /**
  * Never `content` or the whole `filter_criteria`: older rows keep a
- * multi-megabyte table inside. Three paths of it only.
+ * multi-megabyte table inside. Named paths of it only.
  */
 const STORED_COLUMNS =
   "id, title, type, created_at, created_by_user_id, visibility, folder_id, " +
   "source:filter_criteria->>reportSource, filters:filter_criteria->filters, " +
-  "v2:filter_criteria->v2, selectedColumns:filter_criteria->selectedColumns"
+  "v2:filter_criteria->v2, selectedColumns:filter_criteria->selectedColumns, " +
+  "listColumns:filter_criteria->listColumns"
 
 type StoredDbRow = {
   id: string
@@ -209,6 +225,7 @@ type StoredDbRow = {
   filters: unknown
   v2: unknown
   selectedColumns: unknown
+  listColumns: unknown
 }
 
 /**
@@ -233,6 +250,7 @@ function toStored(r: StoredDbRow): StoredReport {
     filters: r.filters ?? null,
     v2: r.v2 ?? null,
     selectedColumns: r.selectedColumns ?? null,
+    listColumns: r.listColumns ?? null,
   }
 }
 
@@ -400,8 +418,12 @@ async function run(
     window: first ? { from: first.from, to: first.to } : null,
     total: totalOf(rows),
     // Without engine filters nothing is cut: every donor in the index is read.
-    mayBeIncomplete:
-      engineNeeded && index.length > MAX_ROWS && (compiled.narrowsLate || matchedIds.length >= MAX_ROWS),
+    mayBeIncomplete: mayBeIncomplete({
+      engineNeeded,
+      orgCount: index.length,
+      narrowsLate: compiled.narrowsLate,
+      matched: matchedIds.length,
+    }),
     today: clock.today,
   }
 
@@ -415,6 +437,87 @@ async function run(
     }
   }
   return { answer, columnRows }
+}
+
+// ── Who is on a list (ids only) ─────────────────────────────────────────────
+
+/** The organisation's donor ids, optionally only those one person (or no one) looks after. */
+async function loadDonorIds(admin: Admin, orgId: string, owner: string | null): Promise<string[]> {
+  type Row = { id: string }
+  const rows = await fetchAllRows<Row>((start, end) => {
+    let query = admin.from("donors").select("id").eq("org_id", orgId)
+    if (owner !== null) query = owner === NO_OWNER ? query.is("assigned_to", null) : query.eq("assigned_to", owner)
+    return query.order("id").range(start, end) as unknown as PageResult<Row>
+  })
+  return rows.map((r) => r.id)
+}
+
+async function countDonors(admin: Admin, orgId: string): Promise<number> {
+  const { count, error } = await admin.from("donors").select("id", { count: "exact", head: true }).eq("org_id", orgId)
+  if (error || count === null) throw new Error(error?.message ?? "The donor count could not be read.")
+  return count
+}
+
+/**
+ * The people a list holds, as ids: the same rule as `run()` (the engine's cut, then
+ * `passesLate`), reading only what the conditions need and never building rows. The Donors
+ * screen joins the ids to the people it already has.
+ */
+export async function runMembers(
+  admin: Admin,
+  orgId: string,
+  a: { criteria: Criteria; clock: Clock }
+): Promise<{ donorIds: string[]; mayBeIncomplete: boolean }> {
+  const compiled = compile(a.criteria, a.clock)
+  const engineNeeded = compiled.filters.length > 0
+  const owner = compiled.owner
+
+  // Identical windows are read once.
+  const byKey = new Map<string, Promise<Map<string, number>>>()
+  const sums = compiled.windows.map((w) => {
+    const key = `${w.from}|${w.to}`
+    let p = byKey.get(key)
+    if (!p) {
+      p = loadWindowSums(admin, orgId, w.from, w.to)
+      byKey.set(key, p)
+    }
+    return p
+  })
+
+  const [engine, orgCount, ownerIds, index, windowSums] = await Promise.all([
+    engineNeeded
+      ? runFilterQuery({ orgId, filters: compiled.filters, selectedColumns: [], allowEmpty: true })
+      : Promise.resolve(null),
+    // Only the "may be incomplete" flag needs the size of the organisation, and only after an engine cut.
+    engineNeeded ? countDonors(admin, orgId) : Promise.resolve(0),
+    owner !== null ? loadDonorIds(admin, orgId, owner) : Promise.resolve(null),
+    compiled.monthlyMissed ? loadIndex(admin, orgId) : Promise.resolve(null),
+    Promise.all(sums),
+  ])
+  const monthly = index === null ? null : new Set(await loadMonthlyStopped(admin, orgId, index, a.clock.today))
+
+  let candidates: string[]
+  if (engine !== null) {
+    candidates = engine.rows.map((r) => r.id).filter((id): id is string => typeof id === "string")
+  } else if (ownerIds !== null) {
+    candidates = ownerIds
+  } else if (index !== null) {
+    candidates = index.map((r) => r.id)
+  } else {
+    candidates = await loadDonorIds(admin, orgId, null)
+  }
+  const matched = candidates.length
+
+  const owned = ownerIds === null ? null : new Set(ownerIds)
+  const facts: LateFacts = {
+    windowSums,
+    ownerMatches: (id) => owned !== null && owned.has(id),
+    monthlyMissedIds: monthly,
+  }
+  return {
+    donorIds: candidates.filter((id) => passesLate(id, compiled, facts)),
+    mayBeIncomplete: mayBeIncomplete({ engineNeeded, orgCount, narrowsLate: compiled.narrowsLate, matched }),
+  }
 }
 
 /** The export columns' database fields for these donors, filtered by the organisation. */

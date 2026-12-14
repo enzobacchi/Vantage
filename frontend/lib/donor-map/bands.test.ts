@@ -108,4 +108,34 @@ describe("look", () => {
       expect(fill.map((c) => c.toUpperCase())).not.toContain("#F5A20B")
     }
   })
+
+  it("steps one way in lightness per theme, so the bands still read apart without colour vision", () => {
+    const channel = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => channel(parseInt(hex.slice(i, i + 2), 16) / 255))
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const light = BAND_COLOURS.light.fill.map(luminance)
+    const dark = BAND_COLOURS.dark.fill.map(luminance)
+    for (let i = 1; i < 4; i++) {
+      expect(light[i]).toBeLessThan(light[i - 1])
+      expect(dark[i]).toBeGreaterThan(dark[i - 1])
+    }
+  })
+
+  it("gives each band a colour of its own, not four shades of one", () => {
+    const hue = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      const max = Math.max(r, g, b)
+      const d = max - Math.min(r, g, b)
+      if (d === 0) return 0
+      const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+      return (h * 60 + 360) % 360
+    }
+    const apart = (a: number, b: number) => Math.min(Math.abs(a - b), 360 - Math.abs(a - b))
+    for (const theme of ["light", "dark"] as const) {
+      const hues = BAND_COLOURS[theme].fill.map(hue)
+      for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) expect(apart(hues[i], hues[j])).toBeGreaterThan(40)
+    }
+  })
 })

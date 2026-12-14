@@ -14,9 +14,12 @@ function row(id: string, name: string, last: string | null = null): IndexRow {
     state: null,
     lastGiftDate: last,
     lastGiftAmount: null,
+    lifetime: null,
     assignedTo: null,
   }
 }
+
+const gave = (id: string, name: string, lifetime: number | null): IndexRow => ({ ...row(id, name), lifetime })
 
 function ctx(meters: Record<string, MeterReading> | null = null) {
   return toStandContext("2026-12-03", { firstGifts: {}, monthlyStopped: [], meters })
@@ -29,6 +32,9 @@ describe("defaultSortFor", () => {
     expect(defaultSortFor("ready_or_close")).toBe("meter_desc")
     expect(defaultSortFor("everyone")).toBe("last_gift_desc")
     expect(defaultSortFor("slipping")).toBe("last_gift_desc")
+  })
+  it("is biggest lifetime giving first for biggest_givers", () => {
+    expect(defaultSortFor("biggest_givers")).toBe("lifetime_desc")
   })
 })
 
@@ -114,5 +120,30 @@ describe("pageOf", () => {
   it("honours a custom size and exact multiples", () => {
     const p = pageOf([1, 2, 3, 4], 5, 2)
     expect([p.page, p.from, p.to, p.rows]).toEqual([1, 3, 4, [3, 4]])
+  })
+})
+
+describe("sorting by money", () => {
+  const people = [gave("a", "Zed", 500), gave("b", "Amy", null), gave("c", "Bob", 9000), gave("d", "Cat", 500), gave("e", "Dee", 0)]
+
+  it("lifetime, biggest first: no amount on record last, ties by name", () => {
+    expect(ids(sortRows(people, "lifetime_desc", ctx()))).toEqual(["c", "d", "a", "e", "b"])
+  })
+  it("lifetime, smallest first: no amount on record still last", () => {
+    expect(ids(sortRows(people, "lifetime_asc", ctx()))).toEqual(["e", "d", "a", "c", "b"])
+  })
+  it("given this year uses the totals handed in, and nothing given counts as 0", () => {
+    const given = { a: 50, c: 20, d: 50 }
+    expect(ids(sortRows(people, "given_desc", ctx(), given))).toEqual(["d", "a", "c", "b", "e"])
+    expect(ids(sortRows(people, "given_asc", ctx(), given))).toEqual(["b", "e", "c", "d", "a"])
+  })
+  it("given this year before the totals arrive is A to Z, so nothing jumps about at random", () => {
+    expect(ids(sortRows(people, "given_desc", ctx(), null))).toEqual(["b", "c", "d", "e", "a"])
+    expect(ids(sortRows(people, "given_desc", ctx()))).toEqual(["b", "c", "d", "e", "a"])
+  })
+  it("does not change the rows it was given", () => {
+    const before = ids(people)
+    sortRows(people, "lifetime_desc", ctx())
+    expect(ids(people)).toEqual(before)
   })
 })

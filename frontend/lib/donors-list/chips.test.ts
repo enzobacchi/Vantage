@@ -15,6 +15,7 @@ function row(over: Partial<IndexRow> = {}): IndexRow {
     state: null,
     lastGiftDate: null,
     lastGiftAmount: null,
+    lifetime: null,
     assignedTo: null,
     ...over,
   }
@@ -25,18 +26,20 @@ function ctx(over: Partial<Standing> = {}, today = TODAY) {
 }
 
 describe("labels and visibility", () => {
-  it("has the five labels", () => {
+  it("has the six labels", () => {
     expect(CHIP_LABEL).toEqual({
       everyone: "Everyone",
+      biggest_givers: "Biggest givers",
       lapsed_this_year: "Gave last year, not yet this year",
       first_this_month: "First gift this month",
       ready_or_close: "Ready or close to an ask",
       slipping: "Slipping away",
     })
   })
-  it("lists all five with the meter on", () => {
+  it("lists all six with the meter on, Biggest givers right after Everyone", () => {
     expect(visibleChips({ meter: true })).toEqual([
       "everyone",
+      "biggest_givers",
       "lapsed_this_year",
       "first_this_month",
       "ready_or_close",
@@ -44,13 +47,25 @@ describe("labels and visibility", () => {
     ])
   })
   it("leaves out ready_or_close with the meter off", () => {
-    expect(visibleChips({ meter: false })).toEqual(["everyone", "lapsed_this_year", "first_this_month", "slipping"])
+    expect(visibleChips({ meter: false })).toEqual([
+      "everyone",
+      "biggest_givers",
+      "lapsed_this_year",
+      "first_this_month",
+      "slipping",
+    ])
   })
 })
 
 describe("chipMatches", () => {
   it("everyone matches everyone", () => {
     expect(chipMatches("everyone", row(), ctx())).toBe(true)
+  })
+
+  it("biggest_givers keeps only people who have given", () => {
+    expect(chipMatches("biggest_givers", row({ lifetime: 25 }), ctx())).toBe(true)
+    expect(chipMatches("biggest_givers", row({ lifetime: 0 }), ctx())).toBe(false)
+    expect(chipMatches("biggest_givers", row({ lifetime: null }), ctx())).toBe(false)
   })
 
   it("lapsed_this_year covers the whole previous calendar year", () => {

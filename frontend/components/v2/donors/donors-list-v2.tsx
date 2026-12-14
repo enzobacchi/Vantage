@@ -8,6 +8,7 @@ import { toast } from "sonner"
 import {
   getDonorsListV2,
   getDonorsPageV2,
+  getGivenTotalsV2,
   getTagMembersV2,
   type DonorsListV2Data,
 } from "@/app/actions/donors-list"
@@ -34,7 +35,7 @@ import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import type { PageValues } from "@/lib/catalogue/cells"
 import { pageParts, sameColumns } from "@/lib/catalogue/columns"
 import type { PartId } from "@/lib/catalogue/parts"
-import { barState, isChanged, listCount, peopleKey, shownColumns, sortFor, type ListMeta } from "@/lib/donor-lists/view"
+import { barState, isChanged, listCount, peopleKey, shownColumns, sortFor, tableColumns, type ListMeta } from "@/lib/donor-lists/view"
 import {
   askMakerLine,
   countLine,
@@ -127,6 +128,8 @@ export function DonorsListV2() {
   const [listVersion, setListVersion] = React.useState(0)
   const [tagMembers, setTagMembers] = React.useState<{ tagId: string; ids: Set<string> } | null>(null)
   const [given, setGiven] = React.useState<Record<string, number>>({})
+  /** Everyone's Given this year, read only when the list is sorted by it; null until then. */
+  const [givenAll, setGivenAll] = React.useState<Record<string, number> | null>(null)
   const [ticked, setTicked] = React.useState<ReadonlySet<string>>(EMPTY_TICKS)
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [adding, setAdding] = React.useState(false)
@@ -179,6 +182,7 @@ export function DonorsListV2() {
       givenInflight.current.clear()
       givenFailed.current.clear()
       givenFresh.current.clear()
+      setGivenAll(null)
       setSelectedId((prev) => (prev !== null && next.rows.some((r) => r.id === prev) ? prev : null))
       setData(next)
       setFailed(false)
@@ -340,12 +344,14 @@ export function DonorsListV2() {
   const listMembers = listView.status === "ready" ? listView.members : null
   // The usual columns with no list chosen, else the list's (lib/catalogue), with the figures
   // fetched for the rows on screen.
+  // Biggest givers also shows the figure it ranks by.
   const columns = React.useMemo(
-    () => shownColumns(choice, listMeta, { meter: meterOn }),
-    [choice, listMeta, meterOn]
+    () => tableColumns(shownColumns(choice, listMeta, { meter: meterOn }), state.chip, choice !== null),
+    [choice, listMeta, meterOn, state.chip]
   )
-  // A sort needs its column: a list without it is listed A to Z. With no list chosen nothing changes.
-  const sort: SortKey = choice === null ? state.sort : sortFor(state.sort, columns)
+  // A sort needs its column on screen: without it the list is A to Z.
+  const sort: SortKey = sortFor(state.sort, columns)
+  const sortsByGiven = sort === "given_desc" || sort === "given_asc"
   const showsGiven = columns.includes("given_this_year")
   // The other fetched columns (only a list can choose them, so nothing is asked for without one).
   const extraParts = React.useMemo(() => pageParts(columns).filter((id) => id !== "given_this_year"), [columns])
@@ -372,9 +378,9 @@ export function DonorsListV2() {
   const result = React.useMemo(
     () =>
       data && ctx
-        ? runQuery(data.rows, { ...state, sort, chip, tagId, owner, q: deferredQ }, ctx, members, listMembers)
+        ? runQuery(data.rows, { ...state, sort, chip, tagId, owner, q: deferredQ }, ctx, members, listMembers, givenAll)
         : null,
-    [data, ctx, state, sort, chip, tagId, owner, deferredQ, members, listMembers]
+    [data, ctx, state, sort, chip, tagId, owner, deferredQ, members, listMembers, givenAll]
   )
 
   // The list's count is the people of it that are on this page's index. When the list holds
@@ -475,6 +481,33 @@ export function DonorsListV2() {
       setGiven((prev) => ({ ...prev, ...got }))
     })()
   }, [pageRows, showsGiven])
+
+  // Sorting by Given this year needs everyone's total, not only this page's: read once, when first asked for.
+  const dataLoaded = data !== null
+  React.useEffect(() => {
+    if (!sortsByGiven || givenAll !== null || !dataLoaded) return
+    let stale = false
+    void (async () => {
+      let totals: Record<string, number> | null = null
+      try {
+        const res = await getGivenTotalsV2({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone })
+        if (res.ok) totals = res.givenThisYear
+      } catch {
+        totals = null
+      }
+      if (stale) return
+      if (totals === null) {
+        toast.error("Couldn't sort by Given this year. Try again.")
+        setState((s) => (s.sort === "given_desc" || s.sort === "given_asc" ? { ...s, sort: "last_gift_desc", page: 0 } : s))
+        return
+      }
+      setGivenAll(totals)
+    })()
+    return () => {
+      stale = true
+    }
+    // `listVersion` changes when the list reloads: a read in flight is dropped and a fresh one starts.
+  }, [sortsByGiven, givenAll, dataLoaded, listVersion])
 
   // ── Changes ───────────────────────────────────────────────────────────────
 
@@ -592,7 +625,8 @@ export function DonorsListV2() {
       { ...state, sort, chip: "everyone", tagId: null, owner: null, q: "", page: 0 },
       ctx,
       null,
-      listMembers
+      listMembers,
+      givenAll
     ).matching
     void exportPeople(
       everyone.map((row) => row.id),
@@ -866,6 +900,7 @@ export function DonorsListV2() {
           today={data.today}
           sort={sort}
           onSort={sortBy}
+          sortBusy={sortsByGiven && givenAll === null}
           selectedId={effectiveId}
           onSelect={setSelectedId}
           ticked={ticked}

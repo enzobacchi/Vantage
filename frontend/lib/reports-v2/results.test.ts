@@ -79,6 +79,7 @@ function ix(id: string, over: Partial<IndexRow> = {}): IndexRow {
     state: null,
     lastGiftDate: null,
     lastGiftAmount: null,
+    lifetime: null,
     assignedTo: null,
     ...over,
   }

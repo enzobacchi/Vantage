@@ -18,8 +18,18 @@ export const DEFAULT_LIST_STATE: ListState = {
   list: null,
 }
 
-const CHIPS: readonly ChipKey[] = ["everyone", "lapsed_this_year", "first_this_month", "ready_or_close", "slipping"]
-const SORTS: readonly SortKey[] = ["last_gift_desc", "last_gift_asc", "name_asc", "name_desc", "meter_desc"]
+const CHIPS: readonly ChipKey[] = ["everyone", "biggest_givers", "lapsed_this_year", "first_this_month", "ready_or_close", "slipping"]
+const SORTS: readonly SortKey[] = [
+  "last_gift_desc",
+  "last_gift_asc",
+  "name_asc",
+  "name_desc",
+  "meter_desc",
+  "lifetime_desc",
+  "lifetime_asc",
+  "given_desc",
+  "given_asc",
+]
 const MAX_Q = 100
 const MAX_ID = 64
 

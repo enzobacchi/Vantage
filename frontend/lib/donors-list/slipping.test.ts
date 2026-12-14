@@ -16,6 +16,7 @@ function row(id: string, last: string | null): IndexRow {
     state: null,
     lastGiftDate: last,
     lastGiftAmount: null,
+    lifetime: null,
     assignedTo: null,
   }
 }

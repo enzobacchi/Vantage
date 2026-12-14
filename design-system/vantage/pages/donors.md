@@ -13,7 +13,7 @@ Show me a kind of person. The page finds people by plain words and a few suggest
 A **Lists** button beside Show me opens saved lists of people, each with its own columns: see `pages/donor-lists.md`. With no list chosen, everything below is unchanged.
 
 1. **Header** — "Donors", then the count: "3,012 people and organisations" ("1 person or organisation"). The List / Map switch (the map is `pages/donor-map.md`; it is also on the "Couldn't load this" state, so the map is never out of reach). Button: Add a person (secondary).
-2. **Show me** — a box labelled "Show me" with the placeholder "a name, or a kind of person", and a row of suggestions: Everyone · Gave last year, not yet this year · First gift this month · Ready or close to an ask · Slipping away. One suggestion is on at a time; typed words narrow within it.
+2. **Show me** — a box labelled "Show me" with the placeholder "a name, or a kind of person", and a row of suggestions: Everyone · Biggest givers · Gave last year, not yet this year · First gift this month · Ready or close to an ask · Slipping away. One suggestion is on at a time; typed words narrow within it.
 3. **List** — a ruled table inside one hairline box: tick-box · Person (initials, name, town) · Given this year · Last gift · Meter · Where they stand · Owner. Fifty at a time, with "Showing 1–50 of 180" and Previous / Next under it. When narrowed, the line adds the whole: "Showing 1–50 of 180 (3,012 in all)".
 4. **Action bar** — only while someone is ticked, above the list: "3 selected", Add tag, Remove tag, Assign, Export, Send email (when email is on), Merge (exactly two ticked), Delete, Clear. Export has the same columns and order as v1's, except that text cells a spreadsheet would run as a formula (starting with `=`, `+`, `-`, `@`, tab or carriage return) get a leading single quote.
 5. **Preview** — the selected person: initials, name, "town · label"; one Scout line; the meter; Things to remember (the first three the profile shows: the donor record's own note, then the newest saved notes); Last touchpoints (the three newest: what · when · who). Buttons: **Open profile** (the page's one filled button), Log a touchpoint (needs `quick_log`), Write (the email window, or a mail link when email is off; shown when there is an address, and the mail link only when that address is a plain one with nothing a mail program would read as extra recipients or fields). Log a touchpoint and Write sit side by side where both fit on one line, and one above the other otherwise.
@@ -40,6 +40,7 @@ One label per person, the first that applies:
 | Suggestion | Shows |
 |---|---|
 | Everyone | All donors |
+| Biggest givers | Everyone who has given, biggest lifetime giving first, with the Lifetime giving column shown first while it is pressed (owner's decision, 2026-12-14, for a customer who missed v1's "Highest lifetime" sort) |
 | Gave last year, not yet this year | The last gift falls in the previous calendar year |
 | First gift this month | The first gift on record is on or after the 1st of this month |
 | Ready or close to an ask | The meter is at two thirds of full or more, fullest first. Only with `touchpoint_meter` |
@@ -71,7 +72,7 @@ Labels the system fills in ("Tagged Board", "Showing 1–50 of 180") are interfa
 - Given this year: the calendar year's total; "$0" for someone who has given before; "—" for No gifts yet.
 - Last gift: "$15,000 · Jun 12" in the current year, "$50,000 · Dec 18, 2025" otherwise; "—" when there is none.
 - Owner: the team member's first name, "You" for the viewer, "No one yet" in `--ink-3` when unassigned.
-- Sorting: Person (A to Z, then Z to A) and Last gift (newest, then oldest), from the column headers, announced with `aria-sort`. The page opens on Last gift, newest first; people with no gift come last. "Ready or close" orders fullest first until a header is pressed.
+- Sorting: Person (A to Z, then Z to A), Last gift (newest, then oldest), and the two money columns, Lifetime giving and Given this year (biggest, then smallest), from the column headers, announced with `aria-sort`. The page opens on Last gift, newest first; people with no gift come last. "Ready or close" orders fullest first and "Biggest givers" biggest lifetime giving first, until a header is pressed. Lifetime giving sorts on the stored total the column shows, which is in the index. Given this year needs everyone's total, so it is read once, the first time that header is pressed (the header pulses until it arrives; if it cannot be read a toast says so and the list goes back to Last gift). A sort whose column is not on screen falls back to A to Z.
 - Clicking a row, or pressing its name (a button), selects that person and shows the preview; the selected row is `--indigo-soft`. The name is not a link: Open profile is the way through. The first row is selected on arrival only when the preview is beside the list.
 - The preview sits beside the list from 1600px wide, where the whole table still fits next to it. Below that the table takes the full width and the preview opens as a sheet from the right (full width on a phone) when a person is selected. The page is at most 1440px wide. (Owner's decision, 2026-12-03: on a laptop the table is whole rather than cut off by the preview.)
 - Tick-boxes are their own 44px targets and do not select the row. The header tick-box ticks the rows on screen. Ticks clear when the page, the words or the suggestion change. Fifty at most, which is what the bulk actions can take.
@@ -96,7 +97,7 @@ Nothing is on screen that is not real. These wait for the feature behind them:
 - Sentences understood by AI in "Show me", menu badges, drafted thank-yous.
 - "Select all 180 that match": the bulk actions cannot take long lists.
 
-Not carried over from the v1 list: the health score column, the tags and address columns, the date-range filter and "Save as report" (both belong to Reports), the lifetime sort, and the side sheet's AI briefing (it is on the profile as "Ask Scout for a briefing").
+Not carried over from the v1 list: the health score column, the tags and address columns, the date-range filter and "Save as report" (both belong to Reports), the Sort by menu (the lifetime sort came back on 2026-12-14 as a clickable heading and the Biggest givers suggestion; sorting by last gift amount did not), and the side sheet's AI briefing (it is on the profile as "Ask Scout for a briefing").
 
 ## Where this departs from the ui-ux-pro-max recommendation
 

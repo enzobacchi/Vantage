@@ -261,7 +261,14 @@ async function insertDonorWithGifts(name: string, gifts: Gift[], row: Record<str
   const id = await insertDonor({
     display_name: name,
     ...row,
-    ...(last ? { last_donation_date: last.date, last_donation_amount: last.amount } : {}),
+    ...(last
+      ? {
+          last_donation_date: last.date,
+          last_donation_amount: last.amount,
+          // The stored lifetime total, which the app keeps in step itself (lib/recalc-donor-totals.ts).
+          total_lifetime_value: gifts.reduce((sum, g) => sum + g.amount, 0),
+        }
+      : {}),
   })
   if (gifts.length > 0) {
     const { error } = await admin
@@ -669,6 +676,61 @@ test("sorting: Last gift newest first on arrival, then oldest; Person A to Z, th
   await page.getByTestId("sort-name").click()
   await expect(nameHeader).toHaveAttribute("aria-sort", "descending")
   await expect(firstName).toHaveText(byName[byName.length - 1])
+})
+
+test("Biggest givers: only people who have given, biggest lifetime first, with the Lifetime giving column", async ({
+  page,
+}) => {
+  await openList(page)
+  await narrow(page, PREFIX)
+  const lifetimeOf = (f: Fixture) => f.gifts.reduce((sum, g) => sum + g.amount, 0)
+  const givers = FIXTURES.filter((f) => lifetimeOf(f) > 0).sort((a, b) => lifetimeOf(b) - lifetimeOf(a))
+  const nonGivers = FIXTURES.filter((f) => lifetimeOf(f) === 0)
+  const names = rows(page).getByTestId("row-name")
+
+  // With no suggestion pressed the usual table has no Lifetime giving column.
+  await expect(page.getByTestId("sort-lifetime")).toHaveCount(0)
+
+  await chip(page, "biggest_givers").click()
+  await expect(chip(page, "biggest_givers")).toHaveAttribute("aria-pressed", "true")
+  await expect(headerOf(page.getByTestId("sort-lifetime"))).toHaveAttribute("aria-sort", "descending")
+  await expect(names).toHaveText(givers.map((f) => f.name))
+  for (const f of nonGivers) await expect(rowOf(page, f.name)).toHaveCount(0)
+  await expect(rowOf(page, givers[0].name).getByTestId("row-lifetime")).toHaveText(`$${n(lifetimeOf(givers[0]))}`)
+
+  // The heading turns it round: smallest first.
+  await page.getByTestId("sort-lifetime").click()
+  await expect(headerOf(page.getByTestId("sort-lifetime"))).toHaveAttribute("aria-sort", "ascending")
+  await expect(names).toHaveText([...givers].reverse().map((f) => f.name))
+
+  // Pressed again, the suggestion is off: everyone is back, newest gift first, and the column is gone.
+  await chip(page, "biggest_givers").click()
+  await expect(chip(page, "everyone")).toHaveAttribute("aria-pressed", "true")
+  await expect(page.getByTestId("sort-lifetime")).toHaveCount(0)
+  await expect(headerOf(page.getByTestId("sort-last-gift"))).toHaveAttribute("aria-sort", "descending")
+  await expect(rowOf(page, nonGivers[0].name)).toHaveCount(1)
+})
+
+test("sorting by Given this year: the whole list by this year's total, most first, then least", async ({ page }) => {
+  await openList(page)
+  await narrow(page, PREFIX)
+  const header = headerOf(page.getByTestId("sort-given"))
+  const names = rows(page).getByTestId("row-name")
+  const byName = (a: Fixture, b: Fixture) => a.name.localeCompare(b.name, "en", { sensitivity: "base" })
+  // Biggest total first; people with the same total (most gave nothing this year) A to Z.
+  const most = [...FIXTURES].sort((a, b) => givenThisYear(b.gifts) - givenThisYear(a.gifts) || byName(a, b))
+  const least = [...FIXTURES].sort((a, b) => givenThisYear(a.gifts) - givenThisYear(b.gifts) || byName(a, b))
+  expect(givenThisYear(most[0].gifts)).toBeGreaterThan(0)
+
+  await expect(header).toHaveAttribute("aria-sort", "none")
+  await page.getByTestId("sort-given").click()
+  await expect(header).toHaveAttribute("aria-sort", "descending")
+  await expect(header).not.toHaveAttribute("aria-busy", "true")
+  await expect(names).toHaveText(most.map((f) => f.name))
+
+  await page.getByTestId("sort-given").click()
+  await expect(header).toHaveAttribute("aria-sort", "ascending")
+  await expect(names).toHaveText(least.map((f) => f.name))
 })
 
 test("paging: fifty at a time, Next and Previous, and the whole when narrowed", async ({ page }) => {

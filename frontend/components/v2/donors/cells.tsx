@@ -95,19 +95,42 @@ function arrived(record: Record<string, unknown> | undefined, id: string): boole
   return record !== undefined && Object.hasOwn(record, id)
 }
 
-export function HeadCell({ part, sort, onSort }: { part: Part; sort: SortKey; onSort: (sort: SortKey) => void }) {
-  if (part.id === "last_gift") {
-    const giftSort = ariaSort(sort, "last_gift_asc", "last_gift_desc")
+/** The columns whose heading sorts the list. The first press is newest or biggest first. */
+const SORTABLE: Partial<Record<Part["id"], { asc: SortKey; desc: SortKey; testId: string }>> = {
+  last_gift: { asc: "last_gift_asc", desc: "last_gift_desc", testId: "sort-last-gift" },
+  lifetime: { asc: "lifetime_asc", desc: "lifetime_desc", testId: "sort-lifetime" },
+  given_this_year: { asc: "given_asc", desc: "given_desc", testId: "sort-given" },
+}
+
+export function HeadCell({
+  part,
+  sort,
+  onSort,
+  busy = false,
+}: {
+  part: Part
+  sort: SortKey
+  onSort: (sort: SortKey) => void
+  /** True while the figures this column sorts by are still being read. */
+  busy?: boolean
+}) {
+  const by = SORTABLE[part.id]
+  if (by) {
+    const chosen = ariaSort(sort, by.asc, by.desc)
+    // While the figures are being read the rows are not in this order yet, so nothing is announced or drawn.
+    const waiting = busy && chosen !== "none"
+    const dir = waiting ? "none" : chosen
+    const right = part.align === "right"
     return (
-      <th scope="col" aria-sort={giftSort} className={HEAD}>
+      <th scope="col" aria-sort={dir} aria-busy={waiting || undefined} className={right ? `${HEAD_BASE} text-right` : HEAD}>
         <button
           type="button"
-          data-testid="sort-last-gift"
-          onClick={() => onSort(sort === "last_gift_desc" ? "last_gift_asc" : "last_gift_desc")}
-          className={SORT_BTN}
+          data-testid={by.testId}
+          onClick={() => onSort(sort === by.desc ? by.asc : by.desc)}
+          className={`${SORT_BTN} ${waiting ? "animate-pulse motion-reduce:animate-none" : ""}`}
         >
           {part.label}
-          <SortArrow dir={giftSort} />
+          <SortArrow dir={dir} />
         </button>
       </th>
     )

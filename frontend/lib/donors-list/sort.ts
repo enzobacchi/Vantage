@@ -2,12 +2,12 @@
 
 import { UNNAMED_DONOR } from "@/lib/home/derive"
 
-import type { ChipKey, IndexRow, MeterReading, SortKey, StandContext } from "./types"
+import type { ChipKey, GivenTotals, IndexRow, MeterReading, SortKey, StandContext } from "./types"
 
 export const PAGE_SIZE = 50
 
 export function defaultSortFor(chip: ChipKey): SortKey {
-  return chip === "ready_or_close" ? "meter_desc" : "last_gift_desc"
+  return chip === "ready_or_close" ? "meter_desc" : chip === "biggest_givers" ? "lifetime_desc" : "last_gift_desc"
 }
 
 const byText = (a: string, b: string): number => a.localeCompare(b, "en", { sensitivity: "base" })
@@ -53,8 +53,46 @@ function meter(ctx: StandContext) {
   }
 }
 
-export function sortRows(rows: readonly IndexRow[], sort: SortKey, ctx: StandContext): IndexRow[] {
+/** By the stored lifetime total; no amount on record last either way. */
+function lifetime(dir: 1 | -1) {
+  return (a: IndexRow, b: IndexRow): number => {
+    const x = a.lifetime
+    const y = b.lifetime
+    if (x === null && y === null) return byNameThenId(a, b)
+    if (x === null) return 1
+    if (y === null) return -1
+    return (x - y) * dir || byNameThenId(a, b)
+  }
+}
+
+/** By this calendar year's total; nothing given is 0. Until the totals arrive the order is A to Z. */
+function givenThisYear(dir: 1 | -1, totals: GivenTotals | null) {
+  if (totals === null) return byNameThenId
+  const of = (id: string): number => (Object.hasOwn(totals, id) ? totals[id] : 0)
+  return (a: IndexRow, b: IndexRow): number => (of(a.id) - of(b.id)) * dir || byNameThenId(a, b)
+}
+
+export function sortRows(
+  rows: readonly IndexRow[],
+  sort: SortKey,
+  ctx: StandContext,
+  given: GivenTotals | null = null
+): IndexRow[] {
   const compare =
+    sort === "lifetime_desc"
+      ? lifetime(-1)
+      : sort === "lifetime_asc"
+        ? lifetime(1)
+        : sort === "given_desc"
+          ? givenThisYear(-1, given)
+          : sort === "given_asc"
+            ? givenThisYear(1, given)
+            : compareOther(sort, ctx)
+  return [...rows].sort(compare)
+}
+
+function compareOther(sort: SortKey, ctx: StandContext) {
+  return (
     sort === "last_gift_desc"
       ? lastGift(-1)
       : sort === "last_gift_asc"
@@ -64,7 +102,7 @@ export function sortRows(rows: readonly IndexRow[], sort: SortKey, ctx: StandCon
           : sort === "name_desc"
             ? name(-1)
             : meter(ctx)
-  return [...rows].sort(compare)
+  )
 }
 
 export function pageOf<T>(

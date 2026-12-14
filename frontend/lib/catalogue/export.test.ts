@@ -18,6 +18,11 @@ describe("exportParts", () => {
   it("names the headers", () => {
     expect(exportHeaders(["owner", "stand", "meter", "first_gift"])).toEqual(["First Gift", "Meter", "Where They Stand", "Owner"])
   })
+  it("leaves field columns out: the file already has the custom fields", () => {
+    expect(exportParts(["field:a1", "tags"])).toEqual(["tags"])
+    expect(exportHeaders(["field:a1", "tags"])).toEqual(["Tags"])
+    expect(fetchedExportParts(["field:a1", "tags"])).toEqual(["tags"])
+  })
   it("asks the server only for the fetched ones", () => {
     expect(fetchedExportParts(["owner", "stand", "meter", "first_gift", "tags", "email"])).toEqual(["first_gift", "tags"])
   })

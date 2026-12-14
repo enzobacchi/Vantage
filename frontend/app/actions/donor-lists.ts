@@ -7,7 +7,7 @@ import type { PageValues } from "@/lib/catalogue/cells"
 import { checkColumns, readColumns } from "@/lib/catalogue/columns"
 import { fetchedExportParts } from "@/lib/catalogue/export"
 import { loadCustomFieldLabels, loadPageValues } from "@/lib/catalogue/loaders"
-import { partOf, type PartId } from "@/lib/catalogue/parts"
+import { columnOf, type ColumnId } from "@/lib/catalogue/parts"
 import type { ListMeta } from "@/lib/donor-lists/view"
 import { canManageSetup } from "@/lib/donor-setup/rules"
 import { loadExportRows } from "@/lib/donors-list/service"
@@ -113,11 +113,12 @@ async function visibleList(ctx: Ctx, listId: string): Promise<{ stored: StoredRe
 function metaOf(
   ctx: Ctx,
   found: { stored: StoredReport; sharedWith: string[] },
-  team: Teammate[]
+  team: Teammate[],
+  fields: readonly FieldDef[]
 ): ListMeta | null {
   const kind = classifyStored(found.stored)
   if (kind.kind !== "live") return null
-  const read = readColumns(found.stored.listColumns, { meter: ctx.features.touchpoint_meter })
+  const read = readColumns(found.stored.listColumns, { meter: ctx.features.touchpoint_meter }, fields)
   return {
     item: toListItem(found.stored, { viewerId: ctx.userId, team, sharedWith: found.sharedWith }),
     criteria: kind.criteria,
@@ -215,7 +216,7 @@ export async function openListV2(input: {
       loadTeam(ctx.admin, ctx.orgId, { onUnknownName: "placeholder" }),
       loadFieldDefs(ctx.admin, ctx.orgId),
     ])
-    const list = metaOf(ctx, found, team)
+    const list = metaOf(ctx, found, team, fields)
     if (!list) return { ok: false, reason: "not_found" }
 
     if (!(await namesOnlyOwnOrg(ctx.admin, ctx.orgId, list.criteria))) {
@@ -269,12 +270,20 @@ export async function previewListV2(input: {
 
 // ── A column's figures ──────────────────────────────────────────────────────
 
-/** Catalogue columns that are fetched for the page: at least one, no repeats; else null. */
-function pagePartsOf(raw: unknown): PartId[] | null {
+/** Whether any entry is a field column, so the organisation's fields are read only then. */
+function asksForFields(raw: unknown): boolean {
+  return Array.isArray(raw) && raw.some((c) => typeof c === "string" && c.startsWith("field:"))
+}
+
+/**
+ * Columns that are fetched for the page: at least one, no repeats; else null. A field column is
+ * accepted only if it is one of the organisation's own fields (`fields`).
+ */
+function pagePartsOf(raw: unknown, fields: readonly FieldDef[]): ColumnId[] | null {
   if (!Array.isArray(raw) || raw.length === 0) return null
-  const parts: PartId[] = []
+  const parts: ColumnId[] = []
   for (const entry of raw) {
-    const part = typeof entry === "string" ? partOf(entry) : null
+    const part = typeof entry === "string" ? columnOf(entry, fields) : null
     if (!part || part.source !== "page" || parts.includes(part.id)) return null
     parts.push(part.id)
   }
@@ -291,7 +300,8 @@ export async function getColumnValuesV2(input: {
     const ctx = await v2Context()
     if (!ctx.ok) return ctx
     const ids = valueIdsSchema.safeParse(input?.ids)
-    const parts = pagePartsOf(input?.parts)
+    const fields = asksForFields(input?.parts) ? await loadFieldDefs(ctx.admin, ctx.orgId) : []
+    const parts = pagePartsOf(input?.parts, fields)
     if (!ids.success || !parts) return { ok: false, reason: "invalid" }
     const values = await loadPageValues(ctx.admin, ctx.orgId, ids.data, parts, todayIn(input?.timeZone))
     return { ok: true, values }
@@ -315,7 +325,8 @@ export async function getListExportV2(input: { ids: string[]; parts: string[]; t
     const ctx = await v2Context()
     if (!ctx.ok) return ctx
     const ids = exportIdsSchema.safeParse(input?.ids)
-    const columns = checkColumns(input?.parts)
+    const asked = asksForFields(input?.parts) ? await loadFieldDefs(ctx.admin, ctx.orgId) : []
+    const columns = checkColumns(input?.parts, asked)
     if (!ids.success || !columns) return { ok: false, reason: "invalid" }
 
     const [rows, values, fields] = await Promise.allSettled([

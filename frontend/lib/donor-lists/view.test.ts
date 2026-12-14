@@ -80,16 +80,23 @@ describe("shownColumns", () => {
   const on = { meter: true }
   const off = { meter: false }
   it("no list: the usual columns", () => {
-    expect(shownColumns(null, null, on)).toEqual([...DEFAULT_COLUMNS])
-    expect(shownColumns(null, null, off)).not.toContain("meter")
+    expect(shownColumns(null, null, on, [])).toEqual([...DEFAULT_COLUMNS])
+    expect(shownColumns(null, null, off, [])).not.toContain("meter")
   })
   it("own columns win, and drop meter when off", () => {
-    expect(shownColumns({ ...saved, columns: ["email"] }, mine, on)).toEqual(["email"])
-    expect(shownColumns({ ...saved, columns: ["meter", "email"] }, mine, off)).toEqual(["email"])
+    expect(shownColumns({ ...saved, columns: ["email"] }, mine, on, [])).toEqual(["email"])
+    expect(shownColumns({ ...saved, columns: ["meter", "email"] }, mine, off, [])).toEqual(["email"])
+  })
+  it("keeps a chosen field that exists and leaves out one that is gone", () => {
+    const fields = [{ id: "f1", key: "church", label: "Church", kind: "text" as const, choices: [] }]
+    expect(shownColumns({ ...saved, columns: ["email", "field:f1", "field:gone"] }, mine, on, fields)).toEqual([
+      "email",
+      "field:f1",
+    ])
   })
   it("else the stored ones, else the usual", () => {
-    expect(shownColumns(saved, mine, on)).toEqual(mine.columns)
-    expect(shownColumns(saved, null, on)).toEqual([...DEFAULT_COLUMNS])
+    expect(shownColumns(saved, mine, on, [])).toEqual(mine.columns)
+    expect(shownColumns(saved, null, on, [])).toEqual([...DEFAULT_COLUMNS])
   })
 })
 

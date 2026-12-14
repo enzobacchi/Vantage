@@ -205,7 +205,8 @@ export function fieldProblem(test: FieldTest): Problem | null {
 const num = (n: number): string => n.toLocaleString("en-US")
 
 /** "Mar 1, 2024". */
-const when = (date: IsoDate): string => fullDate(date).replace(/^([A-Za-z]{3})[A-Za-z]*/, "$1")
+export const shortDay = (date: IsoDate): string => fullDate(date).replace(/^([A-Za-z]{3})[A-Za-z]*/, "$1")
+const when = shortDay
 
 const orList = (items: string[]): string =>
   items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`

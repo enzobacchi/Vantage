@@ -2,6 +2,8 @@
 
 import { money, shortDate } from "@/lib/donor-profile/format"
 
+import { answerOf, readDate, readNumber, shortDay, type FieldDef } from "@/lib/reports-v2/fields"
+
 import type { PartId } from "./parts"
 
 export type FirstGiftValue = { date: string; amount: number | null } | null
@@ -14,6 +16,8 @@ export type PageValues = {
   tags?: Record<string, string[]>
   email?: Record<string, string | null>
   phone?: Record<string, string | null>
+  /** Donor id to that donor's `custom_fields`, read once if any field column is shown. */
+  fields?: Record<string, Record<string, unknown>>
 }
 
 function join<T>(a: Record<string, T> | undefined, b: Record<string, T> | undefined): Record<string, T> | undefined {
@@ -36,6 +40,8 @@ export function mergeValues(a: PageValues, b: PageValues): PageValues {
   if (email) out.email = email
   const phone = join(a.phone, b.phone)
   if (phone) out.phone = phone
+  const fields = join(a.fields, b.fields)
+  if (fields) out.fields = fields
   return out
 }
 
@@ -81,4 +87,23 @@ export function cellText(part: PartId, donorId: string, values: PageValues, toda
     default:
       return ""
   }
+}
+
+/**
+ * A field column's cell as text: a number with thousands commas, a date as "Mar 3, 2019", an
+ * answer that does not read as its kind as typed, nothing as "". The cell's "-" for no answer
+ * is the component's job.
+ */
+export function fieldCellText(def: FieldDef, answers: Record<string, unknown> | undefined): string {
+  const answer = answerOf(def, answers)
+  if (answer === null) return ""
+  if (def.kind === "number") {
+    const n = readNumber(answer)
+    return n === null ? answer : n.toLocaleString("en-US")
+  }
+  if (def.kind === "date") {
+    const day = readDate(answer)
+    return day === null ? answer : shortDay(day)
+  }
+  return answer
 }

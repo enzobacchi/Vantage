@@ -8,7 +8,7 @@
 import type { NoteView } from "@/lib/donor-profile/types"
 import type { GiftRecord, MeterReading } from "@/lib/home/types"
 import type { TouchpointKind } from "@/lib/meter/rules"
-import type { PartId } from "@/lib/catalogue/parts"
+import type { ColumnId } from "@/lib/catalogue/parts"
 import type { Criteria } from "@/lib/reports-v2/types"
 
 export type { MeterReading }
@@ -90,7 +90,7 @@ export type FilterSuggestion =
  * either field: that field has unsaved changes (null still means "as stored"). `id` null: a new
  * list that was never saved; then both fields hold values.
  */
-export type ListChoice = { id: string | null; criteria: Criteria | null; columns: PartId[] | null }
+export type ListChoice = { id: string | null; criteria: Criteria | null; columns: ColumnId[] | null }
 
 /** Everything that decides which rows show; also what is remembered for the tab. */
 export interface ListState {

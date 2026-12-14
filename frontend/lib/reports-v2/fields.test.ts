@@ -13,6 +13,7 @@ import {
   fieldShort,
   readDate,
   readNumber,
+  shortDay,
   testsFor,
   type FieldCondition,
   type FieldDef,
@@ -296,6 +297,12 @@ describe("fieldProblem", () => {
   it("null for a finished test", () => {
     expect(fieldProblem({ type: "number", op: "between", value: 100, value2: 500 })).toBeNull()
     expect(fieldProblem({ type: "any", op: "empty" })).toBeNull()
+  })
+})
+
+describe("shortDay", () => {
+  it("shortens the month", () => {
+    expect(shortDay("2019-03-03")).toBe("Mar 3, 2019")
   })
 })
 

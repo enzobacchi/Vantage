@@ -1,15 +1,16 @@
 /** What the list bar and the table show for a chosen list. Pure: no React, no I/O. */
 
 import { readColumns, sameColumns } from "@/lib/catalogue/columns"
-import type { PartId } from "@/lib/catalogue/parts"
+import type { ColumnId } from "@/lib/catalogue/parts"
 import type { IndexRow, ListChoice, SortKey } from "@/lib/donors-list/types"
 import { sameCriteria } from "@/lib/reports-v2/criteria"
+import type { FieldDef } from "@/lib/reports-v2/fields"
 import type { Criteria, ReportListItem } from "@/lib/reports-v2/types"
 
 import { madeLine } from "./words"
 
 /** A saved list as the server read it. */
-export type ListMeta = { item: ReportListItem; criteria: Criteria; columns: PartId[]; droppedColumns: number }
+export type ListMeta = { item: ReportListItem; criteria: Criteria; columns: ColumnId[]; droppedColumns: number }
 
 /** True when the choice differs from what is stored (a new list always does). */
 export function isChanged(choice: ListChoice, meta: ListMeta | null): boolean {
@@ -31,10 +32,15 @@ export function barState(
   return { line: madeLine(meta.item), save: null, canUndo: false }
 }
 
-export function shownColumns(choice: ListChoice | null, meta: ListMeta | null, features: { meter: boolean }): PartId[] {
-  if (choice === null) return readColumns(null, features).columns
-  if (choice.columns !== null) return readColumns(choice.columns, features).columns
-  return meta ? meta.columns : readColumns(null, features).columns
+export function shownColumns(
+  choice: ListChoice | null,
+  meta: ListMeta | null,
+  features: { meter: boolean },
+  fields: readonly FieldDef[]
+): ColumnId[] {
+  if (choice === null) return readColumns(null, features, fields).columns
+  if (choice.columns !== null) return readColumns(choice.columns, features, fields).columns
+  return meta ? meta.columns : readColumns(null, features, fields).columns
 }
 
 /** The people rule now in force: the unsaved one, else the stored one. */
@@ -56,14 +62,14 @@ export function peopleKey(choice: ListChoice | null): string | null {
   return `${choice.id ?? "new"}|${choice.criteria === null ? "" : JSON.stringify(choice.criteria)}`
 }
 
-const SORT_COLUMN: Partial<Record<SortKey, PartId>> = {
+const SORT_COLUMN: Partial<Record<SortKey, ColumnId>> = {
   last_gift_desc: "last_gift",
   last_gift_asc: "last_gift",
   meter_desc: "meter",
 }
 
 /** A sort needs its column on screen: a list without it is listed A to Z. */
-export function sortFor(sort: SortKey, columns: readonly PartId[]): SortKey {
+export function sortFor(sort: SortKey, columns: readonly ColumnId[]): SortKey {
   const needs = SORT_COLUMN[sort]
   return needs !== undefined && !columns.includes(needs) ? "name_asc" : sort
 }

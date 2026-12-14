@@ -525,9 +525,13 @@ async function buildStored(
  * the reader leaves it out without loss while meters are off, and refusing
  * it would make no data safer.
  */
-function chosenListColumns(raw: unknown): string[] | undefined | "invalid" {
+async function chosenListColumns(ctx: Ctx, raw: unknown): Promise<string[] | undefined | "invalid"> {
   if (raw === undefined) return undefined
-  return checkColumns(raw) ?? "invalid"
+  // The organisation's fields are read only when a field column is sent; the check against
+  // them is what keeps another organisation's field id out of a saved list.
+  const wantsFields = Array.isArray(raw) && raw.some((c) => typeof c === "string" && c.startsWith("field:"))
+  const fields = wantsFields ? await loadFieldDefs(ctx.admin, ctx.orgId) : []
+  return checkColumns(raw, fields) ?? "invalid"
 }
 
 export async function saveReportV2(input: {
@@ -541,7 +545,7 @@ export async function saveReportV2(input: {
     if (!ctx.ok) return ctx
     const title = titleSchema.safeParse(input?.title)
     if (!title.success) return { ok: false, reason: "invalid" }
-    const listColumns = chosenListColumns(input?.listColumns)
+    const listColumns = await chosenListColumns(ctx, input?.listColumns)
     if (listColumns === "invalid") return { ok: false, reason: "invalid" }
     const criteria = await checkedCriteria(ctx, input?.criteria, { allowEveryone: listColumns !== undefined })
     if (!criteria) return { ok: false, reason: "invalid" }
@@ -578,7 +582,7 @@ export async function updateReportCriteriaV2(input: {
     if (!ctx.ok) return ctx
     const reportId = reportIdSchema.safeParse(input?.reportId)
     if (!reportId.success) return { ok: false, reason: "not_found" }
-    const chosenList = chosenListColumns(input?.listColumns)
+    const chosenList = await chosenListColumns(ctx, input?.listColumns)
     if (chosenList === "invalid") return { ok: false, reason: "invalid" }
 
     let chosenColumns: string[] | null = null

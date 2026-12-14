@@ -56,6 +56,8 @@ Everything a report can ask for. The same list is what Scout may answer a questi
 | Looked after by | You · a teammate · No one. Teams of two or more only |
 | Monthly givers who missed a gift | (no choices) |
 
+The organisation's own fields are conditions too (slice 1b, `pages/donor-lists-fields.md`): one per field, after the rows above, with their own clauses.
+
 One each of: City, State, Zip code, Paid by, Tagged, Number of gifts, First gift, Lapsed/Lost/New/Active, Looked after by, Monthly givers. Gave and Did not give may repeat.
 
 **Periods** are named so a saved report keeps moving with the calendar: this year so far · last year · this month so far · last month · the last 12 months · last year-end (October to December) · this fiscal year so far · last fiscal year (the two fiscal choices only when the fiscal year does not start in January) · between two dates. Named periods are worked out on the day the report is opened, in the viewer's time zone.

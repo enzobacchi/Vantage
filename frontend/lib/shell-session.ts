@@ -13,6 +13,8 @@ export type ShellSession = {
   quickLog: { enabled: boolean }
   /** Capture may offer the microphone (the browser still checks it can record). */
   captureVoice: boolean
+  /** The signed-in person's role here (owner, admin or member), for what the frame shows them. */
+  role: string
 }
 
 export function shellSessionOf(ctx: SessionContext, testHeader: string | null): ShellSession {
@@ -20,5 +22,6 @@ export function shellSessionOf(ctx: SessionContext, testHeader: string | null): 
     org: { name: ctx.orgName, logo_url: ctx.orgLogoUrl },
     quickLog: { enabled: ctx.features.quick_log },
     captureVoice: captureVoiceOn(ctx.features, testHeader),
+    role: ctx.role,
   }
 }

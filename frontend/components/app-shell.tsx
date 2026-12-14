@@ -26,7 +26,13 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAuthUser, type AuthUserDisplay } from "@/hooks/use-auth-user"
-import { getInitials, LOGIN_PATH, NOTIFICATION_SETTINGS_PATH, type ShellUi } from "@/lib/app-shell"
+import {
+  getInitials,
+  LOGIN_PATH,
+  NOTIFICATION_SETTINGS_PATH,
+  PROFILE_SETTINGS_PATH,
+  type ShellUi,
+} from "@/lib/app-shell"
 import { createBrowserSupabaseClient } from "@/lib/supabase/client"
 
 /**
@@ -53,6 +59,8 @@ type AppShellContextValue = {
   org: ShellOrganization | null
   /** Capture may offer the microphone: decided on the server (`captureVoiceOn`), passed by the layout. */
   captureVoice: boolean
+  /** The signed-in person's role here, from the layout's session lookup; null where no layout passed it. */
+  role: string | null
   openProfile: () => void
   openFeedback: () => void
   openNotifications: () => void
@@ -76,12 +84,14 @@ export function AppShellProvider({
   ui = "v1",
   org = null,
   captureVoice = false,
+  role = null,
 }: {
   children: React.ReactNode
   ui?: ShellUi
   /** The organisation's name and logo, read by the layout in its one session lookup. */
   org?: ShellOrganization | null
   captureVoice?: boolean
+  role?: string | null
 }) {
   const router = useRouter()
   const { user: authUser, loading: userLoading } = useAuthUser()
@@ -89,7 +99,11 @@ export function AppShellProvider({
   const [profileOpen, setProfileOpen] = React.useState(false)
   const [feedbackOpen, setFeedbackOpen] = React.useState(false)
 
-  const openProfile = React.useCallback(() => setProfileOpen(true), [])
+  // v2: one place to change your name, Settings → Profile. v1 keeps its window.
+  const openProfile = React.useCallback(() => {
+    if (ui === "v2") router.push(PROFILE_SETTINGS_PATH)
+    else setProfileOpen(true)
+  }, [ui, router])
   const openFeedback = React.useCallback(() => setFeedbackOpen(true), [])
   const openNotifications = React.useCallback(() => router.push(NOTIFICATION_SETTINGS_PATH), [router])
   const logOut = React.useCallback(async () => {
@@ -107,18 +121,19 @@ export function AppShellProvider({
       initials: getInitials(user.name, user.email),
       org,
       captureVoice,
+      role,
       openProfile,
       openFeedback,
       openNotifications,
       logOut,
     }),
-    [ui, user, userLoading, org, captureVoice, openProfile, openFeedback, openNotifications, logOut]
+    [ui, user, userLoading, org, captureVoice, role, openProfile, openFeedback, openNotifications, logOut]
   )
 
   return (
     <AppShellContext.Provider value={value}>
       {children}
-      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} user={user} />
+      {ui !== "v2" && <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} user={user} role={role} />}
       <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
     </AppShellContext.Provider>
   )
@@ -174,14 +189,22 @@ export function AccountMenuContent({
   )
 }
 
+/** "Owner", "Admin" or "Member", as stored; the window used to say "Admin" to everyone. */
+function roleName(role: string | null): string {
+  if (!role) return ""
+  return role.charAt(0).toUpperCase() + role.slice(1)
+}
+
 function ProfileDialog({
   open,
   onOpenChange,
   user,
+  role,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   user: AuthUserDisplay
+  role: string | null
 }) {
   const [name, setName] = React.useState(user.name)
   const [saving, setSaving] = React.useState(false)
@@ -235,7 +258,7 @@ function ProfileDialog({
           </div>
           <div className="grid gap-2">
             <Label htmlFor="profile-role">Role</Label>
-            <Input id="profile-role" value="Admin" disabled className="bg-muted" />
+            <Input id="profile-role" value={roleName(role)} disabled className="bg-muted" />
             <p className="text-xs text-muted-foreground">
               Role cannot be changed. Contact your administrator.
             </p>

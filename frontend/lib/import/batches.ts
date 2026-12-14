@@ -27,7 +27,7 @@ export function splitIntoBatches<T>(rows: readonly T[], maxRows: number, maxByte
 
 /**
  * How long a request is given to finish on the server once the browser has lost touch with it.
- * The same as `maxDuration` in `app/settings/layout.tsx`: after this long it is over either way.
+ * The same as `maxDuration` in `app/(app)/settings/layout.tsx`: after this long it is over either way.
  */
 export const SETTLE_MS = 60_000
 

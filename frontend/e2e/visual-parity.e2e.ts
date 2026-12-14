@@ -200,6 +200,10 @@ for (const scheme of ["light", "dark"] as const) {
       ["settings-team", () => "/settings?tab=team"],
       ["settings-billing", () => "/settings?tab=billing"],
       ["settings-audit-log", () => "/settings?tab=audit-log"],
+      ["settings-profile", () => "/settings"],
+      ["settings-organization", () => "/settings?tab=organization"],
+      ["settings-notifications", () => "/settings?tab=notifications"],
+      ["settings-donation-options", () => "/settings?tab=donation-options"],
     ]
     for (const [name, path] of screens) {
       test(name, async ({ page }) => {

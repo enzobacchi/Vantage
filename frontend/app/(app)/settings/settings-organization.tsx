@@ -6,7 +6,7 @@ import { Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
 
 import { deleteOrganization, getOrganization, getOrganizationRole, updateOrganization } from "@/app/actions/settings"
-import { SettingsDataExport } from "@/app/settings/settings-data-export"
+import { SettingsDataExport } from "@/app/(app)/settings/settings-data-export"
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -87,7 +87,6 @@ export function SettingsOrganization() {
       setSaving(true)
       await updateOrganization({
         name: name.trim(),
-        website_url: "",
         logo_url: logoUrl.trim(),
         tax_id: taxId.trim(),
         legal_501c3_wording: legalWording.trim(),

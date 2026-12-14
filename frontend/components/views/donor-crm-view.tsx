@@ -7,7 +7,7 @@ import { Download, ExternalLink, GitMerge, Mail, MapPin, Phone, Search, Trash2, 
 
 import { getDonorProfile, type DonorProfileDonor, type DonorProfileDonation } from "@/app/donors/[id]/actions"
 import { listReceiptTemplates, type ReceiptTemplate } from "@/app/actions/receipt-templates"
-import { applyEmailTemplate } from "@/app/settings/settings-email-templates"
+import { applyEmailTemplate } from "@/app/(app)/settings/settings-email-templates"
 import { getDonorInteractions, logInteraction } from "@/app/actions/crm"
 import { DEFAULT_LIFECYCLE_CONFIG } from "@/lib/donor-lifecycle"
 import type { Interaction } from "@/types/database"

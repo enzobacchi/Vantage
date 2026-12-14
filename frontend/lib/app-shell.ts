@@ -18,6 +18,7 @@ export function isNavView(value: string | null): value is NavView {
 export const DASHBOARD_PATH = "/dashboard"
 export const SETTINGS_PATH = "/settings"
 export const NOTIFICATION_SETTINGS_PATH = "/settings?tab=notifications"
+export const PROFILE_SETTINGS_PATH = "/settings?tab=profile"
 export const LOGIN_PATH = "/login"
 
 /**

@@ -25,8 +25,10 @@ test.skip(!process.env.HYDRATION, "opt-in: set HYDRATION=1")
 const LOADS = Number(process.env.LOADS ?? 30)
 const HOLD_MS = 600
 const CHUNKS = /\/_next\/static\/chunks\//
-// The dev bundler names a layout's script file after its path, e.g. `…_app_dashboard_layout_tsx_….js`.
-const LAYOUT_CHUNK = /_app_(dashboard|settings)_layout_tsx_/
+// The dev bundler names a layout's script file after its path: the one frame is
+// `…_app_(app)_layout_tsx_….js` and Settings' heading `…_app_(app)_settings_layout_tsx_….js`
+// (the brackets may arrive URL-encoded).
+const LAYOUT_CHUNK = /_app_(\(app\)|%28app%29)_(settings_)?layout_tsx_/
 
 const addresses: [name: string, path: string, width: number][] = [
   ["home", "/dashboard", 1440],

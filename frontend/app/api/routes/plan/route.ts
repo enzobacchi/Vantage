@@ -5,7 +5,7 @@ import {
   getDonorsForRoute,
   sortRouteByDistance,
   type RouteDonorWithCoords,
-} from "@/app/dashboard/routes/actions"
+} from "@/app/(app)/dashboard/routes/actions"
 
 export const runtime = "nodejs"
 

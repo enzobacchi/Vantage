@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test"
 
-import { LOGIN_PATH, NOTIFICATION_SETTINGS_PATH } from "@/lib/app-shell"
+import { LOGIN_PATH, NOTIFICATION_SETTINGS_PATH, PROFILE_SETTINGS_PATH } from "@/lib/app-shell"
 import { barItems, menuHref, moreGroups } from "@/lib/phone/bar"
 import { smsHref, telHref } from "@/lib/phone/contact-links"
 
@@ -35,6 +35,9 @@ const ids = { paula: "", edgar: "", nora: "" }
 /* ───────── Fixtures ───────── */
 
 async function cleanup() {
+  // The to-do the toast test adds.
+  const todos = await admin.from("org_todos").delete().eq("org_id", orgId).ilike("title", `${PREFIX} %`)
+  if (todos.error) throw new Error(`org_todos: ${todos.error.message}`)
   const { data, error } = await admin.from("donors").select("id").eq("org_id", orgId).ilike("display_name", `${PREFIX} %`)
   if (error) throw new Error(`donors: ${error.message}`)
   const donorIds = (data ?? []).map((d) => d.id)
@@ -226,8 +229,6 @@ test("each item goes to its screen and is the only one lit", async ({ page }) =>
   await openProfile(page, ids.paula)
   await expectLit(page, "donors", "page")
 
-  await loaded(page, "/dashboard?view=settings")
-  await expectNoneLit(page)
 })
 
 test("More lists what the menu gives, and each row goes where the sidebar goes", async ({ page }) => {
@@ -259,11 +260,8 @@ test("the row for the screen you are on closes the sheet too", async ({ page }) 
   await expect(page).toHaveURL(atAddress("/dashboard/pipeline"))
 })
 
-test("account: profile and feedback windows hand the page back; Notifications goes to its page", async ({ page }) => {
-  for (const [row, name] of [
-    ["My profile", "Profile Settings"],
-    ["Help & feedback", "Help & Feedback"],
-  ] as const) {
+test("account: the feedback window hands the page back; My profile and Notifications go to their pages", async ({ page }) => {
+  for (const [row, name] of [["Help & feedback", "Help & Feedback"]] as const) {
     await loaded(page, "/dashboard?view=donor-crm")
     await openMore(page)
     await sheet(page).getByRole("button", { name: row }).click()
@@ -280,6 +278,14 @@ test("account: profile and feedback windows hand the page back; Notifications go
     await barItem(page, "home").click()
     await expect(page, row).toHaveURL(atAddress("/dashboard"))
   }
+
+  // In v2 My profile is a Settings page, not a window (Settings release 3a).
+  await loaded(page, "/dashboard")
+  await openMore(page)
+  await sheet(page).getByRole("button", { name: "My profile" }).click()
+  await expect(page).toHaveURL(atAddress(PROFILE_SETTINGS_PATH))
+  await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible()
+  await expect(phoneBar(page)).toBeVisible()
 
   await loaded(page, "/dashboard")
   await openMore(page)
@@ -493,15 +499,14 @@ test("windows you type in open near the top on a phone and stay centred from 768
 })
 
 test("a toast sits above the bar", async ({ page }) => {
-  // This saves the signed-in owner's existing name back unchanged: it is the one way to get a
-  // real success toast ("Profile updated") without adding a write of our own.
-  await loaded(page, "/dashboard")
-  await openMore(page)
-  await sheet(page).getByRole("button", { name: "My profile" }).click()
-  const dialog = page.getByRole("dialog", { name: "Profile Settings" })
-  await expect(dialog).toBeVisible()
-  await dialog.getByRole("button", { name: "Save Changes" }).click()
-  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Profile updated" })
+  // A real success toast: adding a to-do about no one ("Task added"). The to-do is named
+  // "Zz15 ..." and removed by cleanup.
+  await loaded(page, "/dashboard?view=tasks")
+  await page.getByTestId("tasks-add").click()
+  await page.getByTestId("add-task-who-none").click()
+  await page.getByTestId("add-task-text").fill(`${PREFIX} toast check`)
+  await page.getByTestId("add-task-save").click()
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Task added" })
   await expect(toast).toBeVisible()
   // The toast slides in; wait for it to settle before measuring.
   await expect

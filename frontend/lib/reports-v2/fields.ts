@@ -245,7 +245,9 @@ export function fieldClause(c: FieldCondition, def: FieldDef | undefined, count:
   const name = def?.label ?? FIELD_WORDS.goneInClause
   if (c.test.type === "any") {
     const who = count === 1 ? "who has" : "who have"
-    return c.test.op === "filled" ? `${who} ${name} filled in` : `${who} no ${name} filled in`
+    // A removed field has no name of its own, so it takes an article: "who has a removed field filled in".
+    const filled = def ? name : `a ${name}`
+    return c.test.op === "filled" ? `${who} ${filled} filled in` : `${who} no ${name} filled in`
   }
   return `whose ${name} ${predicate(c.test)}`
 }

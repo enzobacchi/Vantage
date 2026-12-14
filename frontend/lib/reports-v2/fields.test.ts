@@ -282,6 +282,11 @@ describe("clauses", () => {
     expect(fieldLabel(oneOf, undefined)).toBe("a field that was removed is Grace or Hope")
     expect(FIELD_WORDS.goneInClause).toBe("removed field")
     expect(fieldClause(oneOf, undefined, 2)).toBe("whose removed field is Grace or Hope")
+    const anyGone = (op: "filled" | "empty"): FieldCondition => ({ kind: "field", fieldId: oneOf.fieldId, test: { type: "any", op } })
+    expect(fieldClause(anyGone("filled"), undefined, 1)).toBe("who has a removed field filled in")
+    expect(fieldClause(anyGone("filled"), undefined, 2)).toBe("who have a removed field filled in")
+    expect(fieldClause(anyGone("empty"), undefined, 1)).toBe("who has no removed field filled in")
+    expect(fieldClause(anyGone("empty"), undefined, 2)).toBe("who have no removed field filled in")
   })
 })
 

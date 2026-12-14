@@ -656,16 +656,6 @@ async function columnLabels(page: Page): Promise<string[]> {
 }
 const builtIn = (id: PartId) => partOf(id)?.label ?? id
 
-/** Server actions the page calls from now on: each request's action id, in order. */
-function watchActions(page: Page): string[] {
-  const seen: string[] = []
-  page.on("request", (request: Request) => {
-    const action = request.headers()["next-action"]
-    if (request.method() === "POST" && action) seen.push(action)
-  })
-  return seen
-}
-
 /** The plain-object result of a server action response (React's line format: `<id>:<json>`). */
 function actionResult(text: string): Record<string, unknown> {
   for (const line of text.split("\n")) {
@@ -751,25 +741,93 @@ async function teammateContext(browser: Browser): Promise<BrowserContext> {
   return context
 }
 
-/** Loads Donors with no list chosen and returns the server actions it called, once it has settled. */
-async function plainLoad(page: Page): Promise<string[]> {
-  const actions = watchActions(page)
+type ActionCall = { action: string; body: string }
+
+/** Every server-action request the page sends from now on, in the order sent, with its body. */
+function logActions(page: Page): ActionCall[] {
+  const log: ActionCall[] = []
+  page.on("request", (request: Request) => {
+    const action = request.headers()["next-action"]
+    if (request.method() === "POST" && action) log.push({ action, body: request.postData() ?? "" })
+  })
+  return log
+}
+
+/** The one action id among `calls` whose body matches; fails unless exactly one request matches. */
+function onlyAction(calls: ActionCall[], what: string, match: (body: string) => boolean): string {
+  const hits = calls.filter((c) => match(c.body))
+  expect(hits.map((c) => c.body), `${what}: expected exactly one request`).toHaveLength(1)
+  return hits[0].action
+}
+
+/**
+ * Proves the plain Donors load (no list chosen) calls none of the list actions. Action ids are
+ * opaque, so each list action is first named by calling it on purpose in this same page and
+ * telling its request apart by its arguments:
+ *   getListsV2       opening the picker; its only argument is the time zone
+ *   openListV2       choosing a saved list; carries that list's id as `reportId`
+ *   getColumnValuesV2 ticking a fetched column; carries `parts`
+ *   previewListV2    "Show these people" on a new list; carries `criteria`
+ * Every request sent before the picker is pressed counts as the plain load, however late it came.
+ * Returns the plain load's action ids.
+ */
+async function plainLoadCallsNoListAction(page: Page): Promise<Set<string>> {
+  const log = logActions(page)
   await openDonors(page)
+  await expect(bar(page)).toHaveCount(0)
   await expect(rows(page).first()).toBeVisible()
   await expect(page.locator('[data-testid="row-given"] .animate-pulse')).toHaveCount(0)
-  await page.waitForLoadState("networkidle")
-  await page.waitForTimeout(1_000)
-  return [...actions]
+
+  // The lists read happens exactly when the picker opens, once, and not before.
+  const atPicker = log.length
+  await openPicker(page)
+  const plain = log.slice(0, atPicker)
+  const listsId = onlyAction(log.slice(atPicker), "getListsV2", (body) => /^\[\{"timeZone":"[^"]*"\}\]$/.test(body))
+  expect(plain.filter((c) => c.action === listsId), "getListsV2 before the picker was opened").toEqual([])
+  expect(log.slice(atPicker).filter((c) => c.action === listsId)).toHaveLength(1)
+
+  const atOpen = log.length
+  await page.locator(`[data-testid="list-option"][data-list-id="${listOf("six")}"]`).click()
+  await expect(bar(page)).toBeVisible()
+  await expectZz(page, PERSON_KEYS)
+  const openId = onlyAction(log.slice(atOpen), "openListV2", (body) => body.includes(`"reportId":"${listOf("six")}"`))
+
+  const atColumn = log.length
+  await openColumns(page)
+  await page.getByTestId("column-lifetime").click()
+  await page.keyboard.press("Escape")
+  await expect(columnsWindow(page)).toBeHidden()
+  await expect.poll(() => log.slice(atColumn).filter((c) => c.body.includes('"parts"')).length).toBeGreaterThan(0)
+  const columnIds = new Set(log.slice(atColumn).filter((c) => c.body.includes('"parts"')).map((c) => c.action))
+  expect(columnIds.size, "getColumnValuesV2 is one action").toBe(1)
+  const columnId = [...columnIds][0]
+
+  const atPreview = log.length
+  const dialog = await newList(page)
+  await dialog.getByTestId("add-condition").click()
+  await page.getByRole("menuitem", { name: "Looked after by", exact: true }).click()
+  await dialog.getByTestId("conditions-submit").click()
+  await expect(dialog).toBeHidden()
+  await expect(barLine(page)).toHaveText("Not saved yet")
+  const previewId = onlyAction(log.slice(atPreview), "previewListV2", (body) => body.includes('"criteria"') && !body.includes('"title"'))
+
+  // Four different actions, and the plain load called none of them.
+  const listActions = { getListsV2: listsId, openListV2: openId, getColumnValuesV2: columnId, previewListV2: previewId }
+  expect(new Set(Object.values(listActions)).size).toBe(4)
+  const plainIds = new Set(plain.map((c) => c.action))
+  expect(plainIds.size).toBeGreaterThan(0)
+  for (const [name, id] of Object.entries(listActions)) expect(plainIds.has(id), `${name} in the plain Donors load`).toBe(false)
+  return plainIds
 }
 
 /* ───────── 1. No fields ───────── */
 
-let noFieldsLoad: string[] = []
+let noFieldsLoad = new Set<string>()
 
 test("no fields: Columns has no Your fields group, the owner sees the line and a member does not; the conditions window adds nothing; Donors asks nothing new", async ({ page, browser }) => {
   expect(fieldsReady).toBe(false)
-  noFieldsLoad = await plainLoad(page)
-  expect(noFieldsLoad.length).toBeGreaterThan(0)
+  noFieldsLoad = await plainLoadCallsNoListAction(page)
+  await openDonors(page)
   await openPicker(page)
   await expect(page.locator(`[data-testid="list-option"][data-list-id="${listOf("six")}"]`)).toBeVisible()
   await page.keyboard.press("Escape")
@@ -815,16 +873,11 @@ test("no fields: Columns has no Your fields group, the owner sees the line and a
   }
 })
 
-test("with fields, Donors with no list chosen calls exactly the same server actions as with none", async ({ page }) => {
+test("with fields, a plain Donors load (no list chosen) calls none of the list actions, the lists read waits for the picker, and the load's actions are the same as with no fields", async ({ page }) => {
   await withFields()
-  const withLoad = await plainLoad(page)
-  expect([...new Set(withLoad)].sort()).toEqual([...new Set(noFieldsLoad)].sort())
-  expect(withLoad.length).toBe(noFieldsLoad.length)
-  // And the picker's read is not among them.
-  const seen = watchActions(page)
-  await openPicker(page)
-  const opened = seen.filter((a) => !withLoad.includes(a))
-  expect(opened.length).toBeGreaterThan(0)
+  const withLoad = await plainLoadCallsNoListAction(page)
+  // The same actions as the organisation with no fields (a set: how often each one fires depends on timing).
+  expect([...withLoad].sort()).toEqual([...noFieldsLoad].sort())
 })
 
 /* ───────── 2. Columns ───────── */

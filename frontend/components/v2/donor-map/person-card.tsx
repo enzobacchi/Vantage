@@ -1,12 +1,18 @@
 "use client"
 
-/** The selected person: a card over the map (in the page below 768px) with their numbers, Scout's line and Open profile. */
+/**
+ * The selected person: a card over the map (in the page below 768px) with their numbers, Scout's line, their
+ * newest note with a box to add one, and Open profile. A note is saved through the profile's own action
+ * (`logCall`), so someone working down the map can write notes without leaving it.
+ */
 
 import * as React from "react"
 import Link from "next/link"
 import { ChevronRight, X } from "lucide-react"
+import { toast } from "sonner"
 
 import { getDonorPreviewV2, getDonorsPageV2 } from "@/app/actions/donors-list"
+import { logCall } from "@/app/donors/[id]/actions"
 import { BTN_SECONDARY } from "@/components/v2/home/home-utils"
 import { SectionError } from "@/components/v2/home/section-error"
 import { ScoutLine } from "@/components/v2/scout-line"
@@ -16,6 +22,7 @@ import type { MapPerson, TripPlan } from "@/lib/donor-map/types"
 import { money } from "@/lib/donor-profile/format"
 import { initialsOf, isDonorId, lastGiftCell, meterPercent, meterText } from "@/lib/donors-list/format"
 import type { DonorPreview } from "@/lib/donors-list/types"
+import type { NoteView } from "@/lib/donor-profile/types"
 
 interface PersonCardProps {
   person: MapPerson
@@ -25,6 +32,9 @@ interface PersonCardProps {
   /** Bumped when the page reloads or a touchpoint is logged: the card reads again, quietly. */
   reloadKey: number
   onClose: () => void
+  /** Half-typed notes by person, kept by the page so closing the card or picking someone else loses none. */
+  drafts: ReadonlyMap<string, string>
+  onDraft: (donorId: string, text: string) => void
   /** Called as Open profile is pressed, before the profile opens. */
   onOpenProfile?: (e: React.MouseEvent<HTMLAnchorElement>) => void
 }
@@ -35,6 +45,117 @@ type Given = { donorId: string; amount: number | null }
 
 function Block({ className }: { className: string }) {
   return <div className={`animate-pulse rounded-xl bg-surface-2 motion-reduce:animate-none ${className}`} />
+}
+
+const EMPTY_NOTE = "Write the note first."
+
+/**
+ * The person's newest note and a box to add one. Keyed by person by its parent, so a save in flight for one
+ * person never clears another's box; the half-typed text is kept per person by the page.
+ */
+function MapNote({
+  donorId,
+  newest,
+  draft,
+  onDraft,
+  onSaved,
+}: {
+  donorId: string
+  newest: NoteView | null
+  draft: string
+  onDraft: (text: string) => void
+  onSaved: () => void
+}) {
+  const [error, setError] = React.useState<string | null>(null)
+  const [saving, setSaving] = React.useState(false)
+  // A ref as well as state: two presses before the next render must not save the note twice.
+  const savingRef = React.useRef(false)
+  const areaRef = React.useRef<HTMLTextAreaElement>(null)
+  const fieldId = `map-note-${donorId}`
+  const errorId = `${fieldId}-error`
+
+  async function save(e?: React.FormEvent) {
+    e?.preventDefault()
+    if (savingRef.current) return
+    const trimmed = draft.trim()
+    if (!trimmed) {
+      setError(EMPTY_NOTE)
+      areaRef.current?.focus()
+      return
+    }
+    setError(null)
+    savingRef.current = true
+    setSaving(true)
+    try {
+      await logCall(donorId, trimmed)
+      toast.success("Note saved")
+      onDraft("")
+      onSaved()
+    } catch {
+      setError("Couldn't save the note. Try again.")
+      areaRef.current?.focus()
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div data-testid="map-card-notes" className="flex flex-col gap-3 border-t border-border pt-4">
+      <div className="flex flex-col gap-1">
+        <h3 className="m-0 text-sm/5 font-semibold text-ink">Things to remember</h3>
+        {newest === null ? (
+          <p data-testid="map-card-note-none" className="m-0 text-ink-2">
+            Nothing saved yet.
+          </p>
+        ) : (
+          <>
+            <p
+              data-testid="map-card-note"
+              className="m-0 line-clamp-3 font-medium break-words whitespace-pre-wrap text-ink"
+            >
+              {newest.text}
+            </p>
+            <p className="m-0 text-sm/5 text-ink-2">{newest.sourceLabel}</p>
+          </>
+        )}
+      </div>
+      <form onSubmit={(e) => void save(e)} noValidate className="flex flex-col gap-2">
+        <label htmlFor={fieldId} className="font-semibold text-ink">
+          Add a note
+        </label>
+        <textarea
+          ref={areaRef}
+          id={fieldId}
+          data-testid="map-card-note-text"
+          rows={3}
+          value={draft}
+          // Read only while saving, so nothing typed meanwhile is cleared with the saved note.
+          readOnly={saving}
+          aria-busy={saving || undefined}
+          onChange={(e) => {
+            onDraft(e.target.value)
+            if (error === EMPTY_NOTE) setError(null)
+          }}
+          onKeyDown={(e) => {
+            // Cmd or Ctrl and Enter saves; Enter alone starts a new line.
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void save()
+          }}
+          aria-invalid={error === EMPTY_NOTE ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className="w-full resize-y rounded-xl border border-border-strong bg-background p-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
+        />
+        {error && (
+          <p id={errorId} role="alert" className="m-0 text-base text-red">
+            {error}
+          </p>
+        )}
+        <button type="submit" data-testid="map-card-note-save" disabled={saving} className={`${BTN_SECONDARY} w-full`}>
+          {saving ? "Saving…" : "Save note"}
+        </button>
+      </form>
+    </div>
+  )
 }
 
 function whereLine(person: MapPerson, trip: TripPlan | null): string {
@@ -57,13 +178,22 @@ function whereLine(person: MapPerson, trip: TripPlan | null): string {
   return town === null ? second : `${town} · ${second}`
 }
 
-export function PersonCard({ person, trip, today, meterOn, reloadKey, onClose, onOpenProfile }: PersonCardProps) {
+export function PersonCard({
+  person,
+  trip,
+  today,
+  meterOn,
+  reloadKey,
+  onClose,
+  drafts,
+  onDraft,
+  onOpenProfile,
+}: PersonCardProps) {
   const donorId = person.id
   const [preview, setPreview] = React.useState<DonorPreview | null>(null)
   const [given, setGiven] = React.useState<Given | null>(null)
   const [failure, setFailure] = React.useState<Failure | null>(null)
   const requestId = React.useRef(0)
-
   const load = React.useCallback(async () => {
     const id = ++requestId.current
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -147,6 +277,16 @@ export function PersonCard({ person, trip, today, meterOn, reloadKey, onClose, o
         <ScoutLine dot size="line" data-testid="map-card-scout">
           {current.scoutLine}
         </ScoutLine>
+        {isDonorId(donorId) && (
+          <MapNote
+            key={donorId}
+            donorId={donorId}
+            newest={current.notes[0] ?? null}
+            draft={drafts.get(donorId) ?? ""}
+            onDraft={(text) => onDraft(donorId, text)}
+            onSaved={() => void load()}
+          />
+        )}
       </>
     )
   }
@@ -203,7 +343,7 @@ export function PersonCard({ person, trip, today, meterOn, reloadKey, onClose, o
         <Link
           prefetch={false}
           data-testid="map-card-open"
-          href={`/dashboard/donors/${person.id}`}
+          href={`/dashboard/donors/${person.id}?from=map`}
           onClick={onOpenProfile}
           className={`${BTN_SECONDARY} w-full`}
         >

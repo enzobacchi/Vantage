@@ -50,6 +50,23 @@ export interface MapCanvasProps {
   /** Drawn in the map's top-left corner, above the dashed-line pill. */
   legend?: React.ReactNode
   onSelect: (id: string | null) => void
+  /** Where the map opens instead of fitting everyone: the spot it was left at to open a profile. */
+  startView?: MapCamera | null
+  /** Filled with a function that reads the camera now (null before the map has loaded). */
+  cameraRef?: React.RefObject<(() => MapCamera | null) | null>
+  /**
+   * True for a trip planned again on the way back to `startView`: the map stays where it was left instead of
+   * fitting the trip's circle. Only that one trip; a trip the user plans afterwards fits as usual.
+   */
+  holdTripFit?: boolean
+  /** Called once the map has loaded, so the page can forget `startView` (a later remount fits everyone). */
+  onStarted?: () => void
+}
+
+export interface MapCamera {
+  lng: number
+  lat: number
+  zoom: number
 }
 
 interface Colours {
@@ -159,6 +176,10 @@ export function MapCanvas({
   closeIn,
   legend,
   onSelect,
+  startView = null,
+  cameraRef,
+  holdTripFit = false,
+  onStarted,
 }: MapCanvasProps) {
   const { resolvedTheme } = useTheme()
   const ramp: BandColours = BAND_COLOURS[resolvedTheme === "dark" ? "dark" : "light"]
@@ -168,7 +189,9 @@ export function MapCanvas({
   const [colours, setColours] = React.useState<Colours | null>(readColours)
   const [cursor, setCursor] = React.useState("")
   const [coarse] = React.useState(() => window.matchMedia("(pointer: coarse)").matches)
-  const [initialBounds] = React.useState(() => boundsOf(people))
+  // A remembered spot wins over fitting everyone; both are read once, when the map first mounts.
+  const [start] = React.useState(() => startView)
+  const [initialBounds] = React.useState(() => (start ? null : boundsOf(people)))
 
   // A trip with different stops remounts every pin so they are appended to the map, and so tabbed
   // through, in order: stops first, in visiting order, then the ready people. The same stops planned
@@ -189,6 +212,19 @@ export function MapCanvas({
     peopleRef.current = people
     activeRef.current = active
   }, [people, active])
+
+  React.useEffect(() => {
+    if (!cameraRef) return
+    cameraRef.current = () => {
+      const map = mapRef.current
+      if (!map || !loadedRef.current) return null
+      const c = map.getCenter()
+      return { lng: c.lng, lat: c.lat, zoom: map.getZoom() }
+    }
+    return () => {
+      cameraRef.current = null
+    }
+  }, [cameraRef])
 
   // Colours: on mount, when <html> changes class or data-ui, and on style.load (see the header).
   const refreshColours = React.useCallback(() => {
@@ -249,12 +285,24 @@ export function MapCanvas({
   // Fit to the circle only when the circle itself changes: a trip planned again quietly (after a
   // touchpoint is logged, say) is a new object for the same circle and must not move the map.
   const circle = trip ? `${trip.place.lat},${trip.place.lng},${trip.within}` : null
+  // Read by the effect below without being one of its keys: the flag changing alone must not move the map.
+  // Declared first so it is up to date when the circle effect of the same commit runs.
+  const holdRef = React.useRef(holdTripFit)
   React.useEffect(() => {
-    if (circle === null) return
+    holdRef.current = holdTripFit
+  }, [holdTripFit])
+  React.useEffect(() => {
+    if (circle === null || holdRef.current) return
     const [lat, lng, within] = circle.split(",").map(Number)
     request({ kind: "bounds", bounds: circleBounds({ lat, lng }, within), padding: 56 })
   }, [circle, request])
+  // Opened at a remembered spot with that person's card: the camera stays exactly where it was left, even
+  // if they are out of view, so the first person move (for that restored selection) is skipped.
+  // Compared by id rather than run once, so an effect run twice (development) still skips it.
+  const keepStartFor = React.useRef(start !== null ? selectedId : null)
   React.useEffect(() => {
+    if (selectedId !== null && selectedId === keepStartFor.current) return
+    keepStartFor.current = null
     if (selectedId) request({ kind: "person", id: selectedId })
   }, [selectedId, request])
   // A person picked in Show me's list: each new press goes in close (after the plain selection move above).
@@ -480,9 +528,11 @@ export function MapCanvas({
           mapboxAccessToken={TOKEN}
           mapStyle={resolvedTheme === "dark" ? "mapbox://styles/mapbox/dark-v11" : "mapbox://styles/mapbox/light-v11"}
           initialViewState={
-            initialBounds
-              ? { bounds: initialBounds, fitBoundsOptions: { padding: 48, maxZoom: 12 } }
-              : FALLBACK_VIEW
+            start
+              ? { longitude: start.lng, latitude: start.lat, zoom: start.zoom }
+              : initialBounds
+                ? { bounds: initialBounds, fitBoundsOptions: { padding: 48, maxZoom: 12 } }
+                : FALLBACK_VIEW
           }
           style={{ width: "100%", height: "100%" }}
           dragRotate={false}
@@ -506,6 +556,7 @@ export function MapCanvas({
               pendingRef.current = { bounds: { kind: "bounds", bounds: initialBounds, padding: 48, maxZoom: 12 }, person: null }
             }
             setLoaded(true)
+            onStarted?.()
           }}
         >
           <NavigationControl position="top-right" showCompass={false} />

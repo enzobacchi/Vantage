@@ -5,13 +5,24 @@ import * as React from "react"
 import { openListV2, previewListV2 } from "@/app/actions/donor-lists"
 import { peopleKey, type ListMeta } from "@/lib/donor-lists/view"
 import type { ListChoice } from "@/lib/donors-list/types"
+import type { FieldDef } from "@/lib/reports-v2/fields"
 
-/** What the Donors screen knows about the chosen list. `meta` is null for a list never saved. */
+/**
+ * What the Donors screen knows about the chosen list. `meta` is null for a list never saved.
+ * `fields` is the organisation's own fields as read with a saved list (`openListV2`), null for a
+ * list never saved (the screen then has them from the lists picker's read).
+ */
 export type ListView =
   | { status: "none" }
   | { status: "loading" }
-  | { status: "ready"; meta: ListMeta | null; members: ReadonlySet<string>; incomplete: boolean }
-  | { status: "attention"; meta: ListMeta | null }
+  | {
+      status: "ready"
+      meta: ListMeta | null
+      fields: FieldDef[] | null
+      members: ReadonlySet<string>
+      incomplete: boolean
+    }
+  | { status: "attention"; meta: ListMeta | null; fields: FieldDef[] | null }
 
 type HeldView = Extract<ListView, { status: "ready" | "attention" }>
 type Held = { key: string; view: HeldView }
@@ -33,22 +44,30 @@ async function read(choice: ListChoice): Promise<Outcome> {
       choice.criteria === null ? null : previewListV2({ criteria: choice.criteria, timeZone: timeZone() }),
     ])
     let meta: ListMeta | null = null
+    let fields: FieldDef[] | null = null
     if (opened !== null) {
       if (!opened.ok) return opened.reason === "not_found" ? { kind: "gone" } : { kind: "error" }
       meta = opened.list
+      fields = opened.fields
       if (preview === null) {
-        if (opened.state === "needs_attention") return { kind: "ok", view: { status: "attention", meta } }
+        if (opened.state === "needs_attention") return { kind: "ok", view: { status: "attention", meta, fields } }
         return {
           kind: "ok",
-          view: { status: "ready", meta, members: new Set(opened.donorIds), incomplete: opened.mayBeIncomplete },
+          view: {
+            status: "ready",
+            meta,
+            fields,
+            members: new Set(opened.donorIds),
+            incomplete: opened.mayBeIncomplete,
+          },
         }
       }
     }
     if (preview === null || !preview.ok) return { kind: "error" }
-    if (preview.state === "needs_attention") return { kind: "ok", view: { status: "attention", meta } }
+    if (preview.state === "needs_attention") return { kind: "ok", view: { status: "attention", meta, fields } }
     return {
       kind: "ok",
-      view: { status: "ready", meta, members: new Set(preview.donorIds), incomplete: preview.mayBeIncomplete },
+      view: { status: "ready", meta, fields, members: new Set(preview.donorIds), incomplete: preview.mayBeIncomplete },
     }
   } catch {
     return { kind: "error" }

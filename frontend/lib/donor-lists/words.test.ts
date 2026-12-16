@@ -119,4 +119,14 @@ describe("LIST_WORDS", () => {
     expect(LIST_WORDS.button).toBe("Lists")
     expect(LIST_WORDS.groups).toEqual({ giving: "Giving", relationship: "Relationship", contact: "Contact" })
   })
+  it("says a list needs attention for a tag, teammate or field", () => {
+    expect(LIST_WORDS.attentionBody).toBe(
+      "It uses a tag, teammate or field that is no longer here, so it shows no one until that is fixed."
+    )
+  })
+  it("has the no-fields line around the Fields and tags button", () => {
+    expect(`${LIST_WORDS.noFields.before}Fields and tags${LIST_WORDS.noFields.after}`).toBe(
+      "Your own fields show here. Add one in Fields and tags."
+    )
+  })
 })

@@ -12,6 +12,7 @@ import {
   getTagMembersV2,
   type DonorsListV2Data,
 } from "@/app/actions/donors-list"
+import { useAppShell } from "@/components/app-shell"
 import { useChatOverlay } from "@/components/chat/chat-provider"
 import { useNav } from "@/components/nav-context"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet"
@@ -34,8 +35,18 @@ import { ShowMe } from "@/components/v2/donors/show-me"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import type { PageValues } from "@/lib/catalogue/cells"
 import { pageParts, sameColumns } from "@/lib/catalogue/columns"
-import type { PartId } from "@/lib/catalogue/parts"
-import { barState, isChanged, listCount, peopleKey, shownColumns, sortFor, tableColumns, type ListMeta } from "@/lib/donor-lists/view"
+import type { ColumnId, PartId } from "@/lib/catalogue/parts"
+import {
+  barState,
+  isChanged,
+  listCount,
+  liveChoice,
+  peopleKey,
+  shownColumns,
+  sortFor,
+  tableColumns,
+  type ListMeta,
+} from "@/lib/donor-lists/view"
 import {
   askMakerLine,
   countLine,
@@ -45,7 +56,7 @@ import {
   leftToast,
   LIST_WORDS,
 } from "@/lib/donor-lists/words"
-import { FIELDS_PARAM, SETUP_WORDS } from "@/lib/donor-setup/rules"
+import { canManageSetup, FIELDS_PARAM, SETUP_WORDS } from "@/lib/donor-setup/rules"
 import { NO_METER } from "@/lib/meter-toggle/rules"
 import { CHIP_LABEL, visibleChips } from "@/lib/donors-list/chips"
 import { csvFileName, listFileName } from "@/lib/donors-list/csv"
@@ -55,6 +66,7 @@ import { runQuery } from "@/lib/donors-list/query"
 import { suggestFilters } from "@/lib/donors-list/show-me"
 import { defaultSortFor } from "@/lib/donors-list/sort"
 import { STAND_LABEL, standOf, toStandContext } from "@/lib/donors-list/stand"
+import type { FieldDef } from "@/lib/reports-v2/fields"
 import type { Criteria, ReportListItem } from "@/lib/reports-v2/types"
 import {
   NO_OWNER,
@@ -100,6 +112,9 @@ function sameList(a: ListChoice | null, b: ListChoice | null): boolean {
   return a !== null && b !== null && a.id === b.id
 }
 
+/** No list chosen: the usual columns, none of them a field. */
+const NO_FIELDS: readonly FieldDef[] = []
+
 function ListLoading() {
   return (
     <div aria-busy="true">
@@ -119,6 +134,7 @@ export function DonorsListV2() {
   const quickLog = useQuickLog()
   const { activeView, selectedDonorId, clearSelectedDonor } = useNav()
   const { openWithMessage } = useChatOverlay()
+  const { role } = useAppShell()
   const pathname = usePathname()
   const searchParams = useSearchParams()
 
@@ -307,9 +323,9 @@ export function DonorsListV2() {
   const standingOk = data?.standing.ok ?? true
   const meterOn = data?.features.meter ?? false
   // The chosen list, read with every reload of the people. Nothing is asked for with no list chosen.
-  const choice = state.list
+  const storedChoice = state.list
   const listHook = useList({
-    choice,
+    choice: storedChoice,
     listVersion,
     enabled: data !== null,
     onGone: (gone) => {
@@ -342,19 +358,39 @@ export function DonorsListV2() {
   const listView = listHook.view
   const listMeta = listView.status === "ready" || listView.status === "attention" ? listView.meta : null
   const listMembers = listView.status === "ready" ? listView.members : null
+  // The organisation's own fields, only with a list chosen: read with a saved list (`openListV2`),
+  // else with the lists picker (`getListsV2`). Null until one of them is in.
+  const home = lists.data.status === "ready" ? lists.data.home : null
+  const viewFields = listView.status === "ready" || listView.status === "attention" ? listView.fields : null
+  const fields: readonly FieldDef[] | null = storedChoice === null ? null : (viewFields ?? home?.fields ?? null)
+  const knownFields = fields ?? NO_FIELDS
+  const canManageFields = home?.canManageFields ?? canManageSetup(role)
+  // A column remembered for a field deleted since is dropped here, so it is never drawn, compared
+  // with the stored list, saved or asked for.
+  const choice = React.useMemo(() => liveChoice(storedChoice, fields), [storedChoice, fields])
+  // A list never saved, restored with the tab, has no other way to the fields: read them once.
+  const unsavedChosen = storedChoice !== null && storedChoice.id === null
+  const listsStatus = lists.data.status
+  const refreshLists = lists.refresh
+  React.useEffect(() => {
+    if (unsavedChosen && listsStatus === "idle") void Promise.resolve().then(refreshLists)
+  }, [unsavedChosen, listsStatus, refreshLists])
   // The usual columns with no list chosen, else the list's (lib/catalogue), with the figures
   // fetched for the rows on screen.
   // Biggest givers also shows the figure it ranks by.
   const columns = React.useMemo(
-    () => tableColumns(shownColumns(choice, listMeta, { meter: meterOn }), state.chip, choice !== null),
-    [choice, listMeta, meterOn, state.chip]
+    () => tableColumns(shownColumns(choice, listMeta, { meter: meterOn }, knownFields), state.chip, choice !== null),
+    [choice, listMeta, meterOn, knownFields, state.chip]
   )
   // A sort needs its column on screen: without it the list is A to Z.
   const sort: SortKey = sortFor(state.sort, columns)
   const sortsByGiven = sort === "given_desc" || sort === "given_asc"
   const showsGiven = columns.includes("given_this_year")
   // The other fetched columns (only a list can choose them, so nothing is asked for without one).
-  const extraParts = React.useMemo(() => pageParts(columns).filter((id) => id !== "given_this_year"), [columns])
+  const extraParts = React.useMemo(
+    () => pageParts(columns, knownFields).filter((id) => id !== "given_this_year"),
+    [columns, knownFields]
+  )
   // When the organisation chooses who has a meter: the people switched on (null = everyone has one).
   const meterChoice = data?.meterChoice ?? null
   const tracked = React.useMemo(
@@ -669,12 +705,17 @@ export function DonorsListV2() {
   })
 
   /** The table changes at once; the page and the ticks stay. Back on the stored columns is no change. */
-  function setColumns(next: PartId[]) {
+  function setColumns(next: ColumnId[]) {
     setState((s) => {
       if (s.list === null) return s
       const stored = s.list.id !== null && listMeta !== null && sameColumns(next, listMeta.columns)
       return { ...s, list: { ...s.list, columns: stored ? null : next } }
     })
+  }
+
+  function openSetup() {
+    if (!wide) setSelectedId(null)
+    setSetup(true)
   }
 
   function goToPage(page: number) {
@@ -766,7 +807,16 @@ export function DonorsListV2() {
         notes={listNotes}
         onShowEveryone={showEveryone}
       >
-        {listReady && <ColumnsPopover columns={columns} meter={meterOn} onChange={setColumns} />}
+        {listReady && fields !== null && (
+          <ColumnsPopover
+            columns={columns}
+            meter={meterOn}
+            fields={fields}
+            canManageFields={canManageFields}
+            onOpenFieldsTags={openSetup}
+            onChange={setColumns}
+          />
+        )}
         {manager.controls}
       </ListBar>
     )
@@ -893,6 +943,7 @@ export function DonorsListV2() {
           ctx={ctx}
           standingOk={standingOk}
           columns={columns}
+          fields={knownFields}
           values={values}
           tracked={tracked}
           owners={data.owners}
@@ -967,10 +1018,7 @@ export function DonorsListV2() {
           <button
             type="button"
             data-testid="open-fields-tags"
-            onClick={() => {
-              if (!wide) setSelectedId(null)
-              setSetup(true)
-            }}
+            onClick={openSetup}
             className={BTN_TEXT}
           >
             {SETUP_WORDS.open}
@@ -1061,7 +1109,11 @@ export function DonorsListV2() {
       <FieldsTagsSheet
         open={setup && onScreen}
         onClose={() => setSetup(false)}
-        onChanged={() => void reload()}
+        onChanged={() => {
+          void reload()
+          // A field added, renamed or deleted: the fields read with the picker are read again too.
+          if (choice !== null && lists.data.status !== "idle") lists.refresh()
+        }}
         onShowTag={(id) => {
           setSetup(false)
           sayLeft()

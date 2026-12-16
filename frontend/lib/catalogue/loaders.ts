@@ -4,7 +4,7 @@ import type { createAdminClient } from "@/lib/supabase/admin"
 import { fetchAllByIds } from "@/lib/supabase/fetch-all"
 
 import type { FirstGiftValue, PageValues } from "./cells"
-import type { PartId } from "./parts"
+import type { ColumnId } from "./parts"
 
 /**
  * The figures of the columns that are fetched for the rows on screen. Server-only, read-only.
@@ -46,6 +46,33 @@ async function loadDonorFields(admin: Admin, orgId: string, donorIds: readonly s
         .in("id", ids)
         .order("id")
         .range(from, to) as unknown as PageResult<DonorRow>
+  )
+}
+
+/** `custom_fields` per donor, for ids already confirmed as this organisation's donors (still filtered by `org_id`). */
+async function loadFieldAnswers(
+  admin: Admin,
+  orgId: string,
+  donorIds: readonly string[]
+): Promise<Record<string, Record<string, unknown>>> {
+  type Row = { id: string; custom_fields: unknown }
+  const rows = await fetchAllByIds<Row>(
+    donorIds,
+    (ids, from, to) =>
+      admin
+        .from("donors")
+        .select("id, custom_fields")
+        .eq("org_id", orgId)
+        .in("id", ids)
+        .order("id")
+        .range(from, to) as unknown as PageResult<Row>
+  )
+  return Object.fromEntries(
+    rows.map((r) => {
+      const answers = r.custom_fields
+      const plain = answers !== null && typeof answers === "object" && !Array.isArray(answers)
+      return [r.id, plain ? (answers as Record<string, unknown>) : {}]
+    })
   )
 }
 
@@ -94,13 +121,14 @@ async function loadFirstGifts(
 
 /**
  * The asked-for columns' values for these donors. Only columns fetched for the page are read
- * (`source: "page"` in the catalogue); any other id in `parts` is ignored.
+ * (`source: "page"` in the catalogue); any other id in `parts` is ignored. A `field:` column
+ * makes one more read, of `custom_fields`, for the confirmed donors only.
  */
 export async function loadPageValues(
   admin: Admin,
   orgId: string,
   donorIds: readonly string[],
-  parts: readonly PartId[],
+  parts: readonly ColumnId[],
   today: string
 ): Promise<PageValues> {
   const wanted = new Set(parts)
@@ -112,10 +140,12 @@ export async function loadPageValues(
   const ids = donors.map((d) => d.id)
   if (ids.length === 0) return {}
 
-  const [given, tags, firstGifts] = await Promise.all([
+  const wantsFields = parts.some((p) => p.startsWith("field:"))
+  const [given, tags, firstGifts, answers] = await Promise.all([
     wanted.has("given_this_year") ? loadGivenThisYear(admin, orgId, ids, today) : null,
     wanted.has("tags") ? loadTagNames(admin, orgId, ids) : null,
     wanted.has("first_gift") ? loadFirstGifts(admin, orgId, ids) : null,
+    wantsFields ? loadFieldAnswers(admin, orgId, ids) : null,
   ])
 
   const out: PageValues = {}
@@ -123,6 +153,7 @@ export async function loadPageValues(
   if (wanted.has("lifetime")) out.lifetime = Object.fromEntries(donors.map((d) => [d.id, num(d.total_lifetime_value)]))
   if (firstGifts) out.first_gift = firstGifts
   if (tags) out.tags = tags
+  if (answers) out.fields = answers
   if (wanted.has("email")) out.email = Object.fromEntries(donors.map((d) => [d.id, text(d.email)]))
   if (wanted.has("phone")) out.phone = Object.fromEntries(donors.map((d) => [d.id, text(d.phone)]))
   return out

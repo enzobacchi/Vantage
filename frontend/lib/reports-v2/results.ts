@@ -8,6 +8,7 @@
 import type { IndexRow } from "@/lib/donors-list/types"
 import { longDate, money, monthNameOf, shortDate } from "@/lib/donor-profile/format"
 
+import { fieldClause, fieldLabel, fieldShort, type FieldCondition, type FieldDef } from "./fields"
 import { ownerIs, passesLate, type LateFacts } from "./members"
 import {
   NO_OWNER,
@@ -40,6 +41,9 @@ export function buildRows(args: {
   windowSums: Array<Map<string, number>>
   readyIds: Set<string>
   monthlyMissedIds: Set<string> | null
+  /** Needed only with field conditions; without them, any field condition keeps no one or throws. */
+  fieldDefs?: ReadonlyMap<string, FieldDef>
+  fieldAnswers?: Map<string, Record<string, unknown>> | null
 }): ReportRow[] {
   const { matchedIds, index, compiled, windowSums, readyIds, monthlyMissedIds } = args
   if (compiled.monthlyMissed && monthlyMissedIds === null) {
@@ -53,6 +57,8 @@ export function buildRows(args: {
     windowSums,
     ownerMatches: (id) => compiled.owner !== null && ownerIs(compiled.owner, owners.get(id) ?? null),
     monthlyMissedIds,
+    fieldDefs: args.fieldDefs ?? new Map(),
+    fieldAnswers: args.fieldAnswers ?? null,
   }
 
   for (const row of index) {
@@ -264,6 +270,11 @@ function ownerWho(who: string, lookups: Lookups): string {
   return first ? first : MISSING_OWNER
 }
 
+/** The condition's field, or undefined once it has been removed (its words then say so). */
+function fieldOf(c: FieldCondition, lookups: Lookups): FieldDef | undefined {
+  return lookups.fields.find((f) => f.id === c.fieldId)
+}
+
 /** A date test as the words after "last gave" / "first gave": "this month", "before March 1, 2025". */
 function dateTest(c: { when: "in"; period: Period } | { when: "before" | "after"; date: IsoDate }, lookups: Lookups, resolve: Resolve): string {
   if (c.when === "in") return periodPhrase(c.period, lookups.clock, resolve).after
@@ -336,6 +347,8 @@ export function conditionClause(condition: Condition, count: number, lookups: Lo
         : `${many ? "are" : "is"} looked after by ${ownerWho(c.who, lookups)}`
     case "monthly_missed":
       return `${many ? "give" : "gives"} monthly and missed a gift`
+    case "field":
+      return fieldClause(c, fieldOf(c, lookups), count)
   }
 }
 
@@ -422,6 +435,8 @@ function shortParts(c: Condition, lookups: Lookups, resolve: Resolve, mode: "lin
       return [c.who === NO_OWNER ? "no one looking after them" : `looked after by ${ownerWho(c.who, lookups)}`]
     case "monthly_missed":
       return ["monthly givers who missed a gift"]
+    case "field":
+      return [fieldShort(c, fieldOf(c, lookups))]
   }
 }
 
@@ -471,6 +486,8 @@ export function conditionLabel(condition: Condition, lookups: Lookups, resolve: 
       return c.who === NO_OWNER ? "Looked after by no one" : `Looked after by ${ownerWho(c.who, lookups)}`
     case "monthly_missed":
       return "Monthly givers who missed a gift"
+    case "field":
+      return capitalise(fieldLabel(c, fieldOf(c, lookups)))
   }
 }
 

@@ -1,6 +1,11 @@
+import type { FieldDef } from "@/lib/reports-v2/fields"
 import { describe, expect, it } from "vitest"
 import {
+  availableColumns,
   availableParts,
+  columnOf,
+  fieldColumnId,
+  fieldOfColumn,
   DEFAULT_COLUMNS,
   MAX_COLUMNS,
   partOf,
@@ -85,5 +90,47 @@ describe("availableParts", () => {
 
   it("returns every part when meters are on", () => {
     expect(availableParts({ meter: true })).toHaveLength(10)
+  })
+})
+
+describe("field columns in the catalogue", () => {
+  const defs: FieldDef[] = [
+    { id: "a1", key: "church", label: "Church", kind: "text", choices: [] },
+    { id: "b2", key: "pledge", label: "Pledge", kind: "number", choices: [] },
+    { id: "c3", key: "since", label: "Member since", kind: "date", choices: [] },
+    { id: "d4", key: "level", label: "Level", kind: "choice", choices: ["Gold"] },
+  ]
+
+  it("names a field column field:<id> and finds it only among the organisation's fields", () => {
+    expect(fieldColumnId(defs[0])).toBe("field:a1")
+    expect(fieldOfColumn("field:b2", defs)).toBe(defs[1])
+    expect(fieldOfColumn("field:zz", defs)).toBeNull()
+    expect(fieldOfColumn("email", defs)).toBeNull()
+  })
+
+  it("lists the parts, then one column per field in the fields' order", () => {
+    const cols = availableColumns({ meter: true }, defs)
+    expect(cols.map((c) => c.id).slice(0, 10)).toEqual(PARTS.map((p) => p.id))
+    expect(cols.slice(10).map((c) => c.id)).toEqual(["field:a1", "field:b2", "field:c3", "field:d4"])
+    expect(availableColumns({ meter: false }, [])).toHaveLength(9)
+  })
+
+  it("gives each kind its width and alignment, fetched for the page, never a file header or a condition", () => {
+    const cols = availableColumns({ meter: true }, defs).slice(10)
+    expect(cols.map((c) => c.width)).toEqual([180, 120, 132, 148])
+    expect(cols.map((c) => c.align)).toEqual(["left", "right", "left", "left"])
+    for (const c of cols) {
+      expect(c.group).toBe("fields")
+      expect(c.source).toBe("page")
+      expect(c.csvHeader).toBeNull()
+      expect(c.conditions).toEqual([])
+      expect(c.label).toBe(c.field?.label)
+    }
+  })
+
+  it("columnOf finds a part or a known field, else null", () => {
+    expect(columnOf("email", [])?.id).toBe("email")
+    expect(columnOf("field:a1", defs)?.field).toBe(defs[0])
+    expect(columnOf("field:a1", [])).toBeNull()
   })
 })

@@ -16,7 +16,7 @@ import { NameListDialog } from "@/components/v2/donor-lists/name-list-dialog"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { ConditionsDialog } from "@/components/v2/reports-v2/conditions-dialog"
 import { DeleteReportDialog, RenameReportDialog, ShareReportDialog } from "@/components/v2/reports-v2/report-dialogs"
-import type { PartId } from "@/lib/catalogue/parts"
+import type { ColumnId } from "@/lib/catalogue/parts"
 import { barState, currentCriteria, type ListMeta } from "@/lib/donor-lists/view"
 import { copyName, LIST_WORDS, savedToast } from "@/lib/donor-lists/words"
 import type { ListChoice } from "@/lib/donors-list/types"
@@ -46,8 +46,8 @@ export function useListManager(args: {
   meta: ListMeta | null
   /** The list's people are on screen (not loading, not needing attention). */
   ready: boolean
-  /** The columns now showing. */
-  columns: readonly PartId[]
+  /** The columns now showing: only ones that exist (a gone field column is never saved). */
+  columns: readonly ColumnId[]
   lists: { data: ListsData; refresh: () => void }
   /** A tag or owner switched on when New list is pressed: its first conditions. */
   seed: { tagId: string | null; owner: string | null }
@@ -276,7 +276,7 @@ export function useListManager(args: {
       const clock: Clock = { today: home.today, fiscalYearStartMonth: home.fiscalYearStartMonth }
       proposed = proposedName(
         people,
-        { viewerId: home.viewerId, team: home.team, tags: home.tags, clock },
+        { viewerId: home.viewerId, team: home.team, tags: home.tags, clock, fields: home.fields },
         (p: Period) => resolvePeriod(p, clock)
       )
     }

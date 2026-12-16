@@ -5,7 +5,8 @@
  * Callers pass an organisation derived from the signed-in user. The admin
  * client bypasses RLS, so every query here filters by that organisation:
  * `saved_reports`, `report_folders`, `organization_members` and `tags` by
- * `organization_id`; `donors` and `donations` by `org_id`; `organizations` by
+ * `organization_id`; `donors`, `donations` and `custom_field_definitions` by
+ * `org_id`; `organizations` by
  * its own `id`; `report_shares` (no organisation column) through its report
  * with `saved_reports!inner(organization_id)`. The shared engine
  * (lib/reports/run-filter-query.ts), `loadIndex`, `loadMonthlyStopped` and
@@ -29,6 +30,7 @@ import { fetchAllByIds, fetchAllRows } from "@/lib/supabase/fetch-all"
 import type { Json } from "@/types/database"
 
 import { belongsToOrg, compile } from "./criteria"
+import { fieldConditionOk, fieldDefFromRow, type FieldCondition, type FieldDef } from "./fields"
 import { mayBeIncomplete, passesLate, type LateFacts } from "./members"
 import { buildRows, defaultSort, sortRows, storedCell, totalOf } from "./results"
 import {
@@ -169,6 +171,48 @@ export async function loadTags(admin: Admin, orgId: string): Promise<TagOption[]
   return rows.map((r) => ({ id: r.id, name: r.name ?? "" }))
 }
 
+/**
+ * The organisation's own fields, in the order `loadCustomFieldLabels` (lib/catalogue/loaders.ts)
+ * lists them. A row of a type the conditions cannot use is left out.
+ */
+export async function loadFieldDefs(admin: Admin, orgId: string): Promise<FieldDef[]> {
+  type Row = { id: string; key: string; label: string; field_type: string; options: unknown }
+  const rows = await fetchAllRows<Row>(
+    (from, to) =>
+      admin
+        .from("custom_field_definitions")
+        .select("id, key, label, field_type, options")
+        .eq("org_id", orgId)
+        .order("sort_order")
+        .order("created_at")
+        .order("id")
+        .range(from, to) as unknown as PageResult<Row>
+  )
+  return rows.map(fieldDefFromRow).filter((d): d is FieldDef => d !== null)
+}
+
+/** Every donor's `custom_fields`, by donor id. Only read when there is a field condition. */
+export async function loadFieldAnswers(admin: Admin, orgId: string): Promise<Map<string, Record<string, unknown>>> {
+  type Row = { id: string; custom_fields: unknown }
+  const rows = await fetchAllRows<Row>(
+    (from, to) =>
+      admin
+        .from("donors")
+        .select("id, custom_fields")
+        .eq("org_id", orgId)
+        .order("id")
+        .range(from, to) as unknown as PageResult<Row>
+  )
+  const out = new Map<string, Record<string, unknown>>()
+  for (const r of rows) {
+    const v = r.custom_fields
+    out.set(r.id, v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+  }
+  return out
+}
+
+const byId = (defs: FieldDef[]): Map<string, FieldDef> => new Map(defs.map((d) => [d.id, d]))
+
 export async function loadFolders(admin: Admin, orgId: string): Promise<FolderOption[]> {
   const rows = await fetchAllRows<{ id: string; name: string }>((from, to) =>
     admin
@@ -183,16 +227,22 @@ export async function loadFolders(admin: Admin, orgId: string): Promise<FolderOp
 }
 
 /**
- * Whether the conditions name only this organisation's tags and members.
- * Reads only what they name: nothing when there is no tag and no owner.
+ * Whether the conditions name only this organisation's tags, members and fields, and every
+ * field condition can still be checked (its field is the organisation's own, of the same kind,
+ * still offering every named choice). Reads only what they name: nothing when there is no tag,
+ * no owner and no field.
  */
 export async function namesOnlyOwnOrg(admin: Admin, orgId: string, criteria: Criteria): Promise<boolean> {
   const needsTags = criteria.conditions.some((c) => c.kind === "tagged")
   const needsMembers = criteria.conditions.some((c) => c.kind === "owner" && c.who !== NO_OWNER)
-  const [tags, members] = await Promise.all([
+  const fieldConditions = criteria.conditions.filter((c): c is FieldCondition => c.kind === "field")
+  const [tags, members, defs] = await Promise.all([
     needsTags ? loadTags(admin, orgId) : Promise.resolve<TagOption[]>([]),
     needsMembers ? loadMemberIds(admin, orgId) : Promise.resolve(new Set<string>()),
+    fieldConditions.length > 0 ? loadFieldDefs(admin, orgId) : Promise.resolve<FieldDef[]>([]),
   ])
+  const fieldDefs = byId(defs)
+  if (!fieldConditions.every((c) => fieldConditionOk(c, fieldDefs))) return false
   return belongsToOrg(criteria, new Set(tags.map((t) => t.id)), members)
 }
 
@@ -368,11 +418,14 @@ async function run(
   const engineNeeded = compiled.filters.length > 0
   const wantColumns = columns.length > 0
 
-  const [engine, index] = await Promise.all([
+  const needsFields = compiled.fields.length > 0
+  const [engine, index, fieldDefs, fieldAnswers] = await Promise.all([
     engineNeeded || wantColumns
       ? runFilterQuery({ orgId, filters: compiled.filters, selectedColumns: columns, allowEmpty: true })
       : Promise.resolve(null),
     loadIndex(admin, orgId),
+    needsFields ? loadFieldDefs(admin, orgId) : Promise.resolve<FieldDef[]>([]),
+    needsFields ? loadFieldAnswers(admin, orgId) : Promise.resolve(null),
   ])
 
   const matchedIds: string[] = engineNeeded
@@ -407,6 +460,8 @@ async function run(
       windowSums,
       readyIds,
       monthlyMissedIds: monthly === null ? null : new Set(monthly),
+      fieldDefs: byId(fieldDefs),
+      fieldAnswers,
     }),
     defaultSort(compiled.windows.length > 0)
   )
@@ -484,7 +539,8 @@ export async function runMembers(
     return p
   })
 
-  const [engine, orgCount, ownerIds, index, windowSums] = await Promise.all([
+  const needsFields = compiled.fields.length > 0
+  const [engine, orgCount, ownerIds, index, windowSums, fieldDefs, fieldAnswers] = await Promise.all([
     engineNeeded
       ? runFilterQuery({ orgId, filters: compiled.filters, selectedColumns: [], allowEmpty: true })
       : Promise.resolve(null),
@@ -493,6 +549,8 @@ export async function runMembers(
     owner !== null ? loadDonorIds(admin, orgId, owner) : Promise.resolve(null),
     compiled.monthlyMissed ? loadIndex(admin, orgId) : Promise.resolve(null),
     Promise.all(sums),
+    needsFields ? loadFieldDefs(admin, orgId) : Promise.resolve<FieldDef[]>([]),
+    needsFields ? loadFieldAnswers(admin, orgId) : Promise.resolve(null),
   ])
   const monthly = index === null ? null : new Set(await loadMonthlyStopped(admin, orgId, index, a.clock.today))
 
@@ -513,6 +571,8 @@ export async function runMembers(
     windowSums,
     ownerMatches: (id) => owned !== null && owned.has(id),
     monthlyMissedIds: monthly,
+    fieldDefs: byId(fieldDefs),
+    fieldAnswers,
   }
   return {
     donorIds: candidates.filter((id) => passesLate(id, compiled, facts)),

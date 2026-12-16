@@ -1,6 +1,6 @@
 /** What the donors list remembers for the browser tab. Pure: reading and writing storage is the caller's job. */
 
-import { checkColumns } from "@/lib/catalogue/columns"
+import { checkColumnShapes } from "@/lib/catalogue/columns"
 import { parseCriteria } from "@/lib/reports-v2/criteria"
 
 import { isDonorId } from "./format"
@@ -53,7 +53,7 @@ function readList(value: unknown): ListChoice | null {
   }
   let columns: ListChoice["columns"] = null
   if (o.columns !== undefined && o.columns !== null) {
-    columns = checkColumns(o.columns)
+    columns = checkColumnShapes(o.columns)
     if (columns === null) return null
   }
   // A list never saved is its people rule; `columns: null` is the usual columns (as "New list" makes it).

@@ -3,19 +3,19 @@
 import { money } from "@/lib/donor-profile/format"
 
 import type { PageValues } from "./cells"
-import { PARTS, type PartId } from "./parts"
+import { PARTS, type ColumnId, type PartId } from "./parts"
 
-/** The chosen columns the Donors file does not already have, in catalogue order. */
-export function exportParts(columns: readonly PartId[]): PartId[] {
+/** The chosen columns the Donors file does not already have, in catalogue order. A field column is never one: the file already carries the organisation's custom fields. */
+export function exportParts(columns: readonly ColumnId[]): PartId[] {
   return PARTS.filter((p) => p.csvHeader !== null && columns.includes(p.id)).map((p) => p.id)
 }
 
-export function exportHeaders(columns: readonly PartId[]): string[] {
+export function exportHeaders(columns: readonly ColumnId[]): string[] {
   return PARTS.filter((p) => p.csvHeader !== null && columns.includes(p.id)).map((p) => p.csvHeader ?? "")
 }
 
 /** Those of them whose values are fetched; the others the browser already holds. */
-export function fetchedExportParts(columns: readonly PartId[]): PartId[] {
+export function fetchedExportParts(columns: readonly ColumnId[]): PartId[] {
   return PARTS.filter((p) => p.csvHeader !== null && p.source === "page" && columns.includes(p.id)).map((p) => p.id)
 }
 
@@ -51,7 +51,7 @@ function fetched(part: PartId, donorId: string, values: PageValues): string {
  * the browser already holds (Where they stand, Meter, Owner).
  */
 export function exportCells(
-  columns: readonly PartId[],
+  columns: readonly ColumnId[],
   donorId: string,
   values: PageValues,
   local: Partial<Record<PartId, (donorId: string) => string>>

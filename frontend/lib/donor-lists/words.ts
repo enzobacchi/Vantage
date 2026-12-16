@@ -20,6 +20,8 @@ export const LIST_WORDS = {
   columnsLimit: "That's 8. Untick one to add another.",
   usualColumns: "Put back the usual columns",
   groups: { giving: "Giving", relationship: "Relationship", contact: "Contact" },
+  /** In Columns, for owners and admins when the organisation has no fields: the middle is a button to the Fields and tags sheet. */
+  noFields: { before: "Your own fields show here. Add one in ", after: "." },
   saveAs: "Save as a list",
   saveChanges: "Save changes",
   saveCopy: "Save a copy",
@@ -58,7 +60,7 @@ export const LIST_WORDS = {
   noMatchTitle: "No one on this list matches that.",
   showWholeList: "Show the whole list",
   attentionTitle: "This list needs attention.",
-  attentionBody: "It uses a tag or a teammate that is no longer here, so it shows no one until that is fixed.",
+  attentionBody: "It uses a tag, teammate or field that is no longer here, so it shows no one until that is fixed.",
   incomplete: "This list may be incomplete: Vantage reads 5,000 people at a time for this kind of question.",
   noGift: "No gift on record",
   noTags: "No tags",

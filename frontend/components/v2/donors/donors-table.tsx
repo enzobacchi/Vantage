@@ -16,9 +16,10 @@ import {
 import { LINK_FOCUS } from "@/components/v2/home/home-utils"
 import type { PageValues } from "@/lib/catalogue/cells"
 import { tableMinWidth } from "@/lib/catalogue/columns"
-import { partOf, TICK_WIDTH, type Part, type PartId } from "@/lib/catalogue/parts"
+import { columnOf, TICK_WIDTH, type Column, type ColumnId } from "@/lib/catalogue/parts"
 import { initialsOf, townOf } from "@/lib/donors-list/format"
 import type { IndexRow, OwnerOption, SortKey, StandContext } from "@/lib/donors-list/types"
+import type { FieldDef } from "@/lib/reports-v2/fields"
 
 export interface DonorsTableProps {
   rows: IndexRow[]
@@ -26,7 +27,9 @@ export interface DonorsTableProps {
   /** False when the figures behind the labels did not load. */
   standingOk: boolean
   /** The columns after Person, in order (lib/catalogue). */
-  columns: readonly PartId[]
+  columns: readonly ColumnId[]
+  /** The organisation's own fields, for field columns; a column whose field is gone is not drawn. */
+  fields: readonly FieldDef[]
   /** Figures fetched for the rows on screen, by column then donor id; an id that is missing is still loading. */
   values: PageValues
   /** When the organisation chooses who has a meter: the people switched on. Null = everyone has one. */
@@ -50,13 +53,13 @@ const STICKY_TICK = "md:sticky md:left-0 md:z-10"
 const STICKY_PERSON = "sticky left-0 z-10 md:left-[52px]"
 
 export function DonorsTable(props: DonorsTableProps) {
-  const { rows, ctx, standingOk, columns, values, owners, viewerId, today, sort, onSort } = props
+  const { rows, ctx, standingOk, columns, fields, values, owners, viewerId, today, sort, onSort } = props
   const { selectedId, onSelect, ticked, onTick, onTickAll } = props
   const tracked = props.tracked ?? null
 
   const parts = React.useMemo(
-    () => columns.map((id) => partOf(id)).filter((part): part is Part => part !== null),
-    [columns]
+    () => columns.map((id) => columnOf(id, fields)).filter((part): part is Column => part !== null),
+    [columns, fields]
   )
   const env = React.useMemo<CellEnv>(
     () => ({ ctx, standingOk, tracked, values, owners, viewerId, today }),
@@ -64,8 +67,8 @@ export function DonorsTable(props: DonorsTableProps) {
   )
   // The table is never narrower than its columns; on a phone the person column gives up its initials.
   const minWidth = {
-    "--table-min": `${tableMinWidth(columns, false)}px`,
-    "--table-min-phone": `${tableMinWidth(columns, true)}px`,
+    "--table-min": `${tableMinWidth(columns, false, fields)}px`,
+    "--table-min-phone": `${tableMinWidth(columns, true, fields)}px`,
   } as React.CSSProperties
 
   const tickedOnPage = rows.filter((r) => ticked.has(r.id)).length

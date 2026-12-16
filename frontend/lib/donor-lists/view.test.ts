@@ -3,7 +3,19 @@ import { describe, expect, it } from "vitest"
 import { DEFAULT_COLUMNS, type PartId } from "@/lib/catalogue/parts"
 import type { IndexRow, ListChoice } from "@/lib/donors-list/types"
 import type { Criteria, ReportListItem } from "@/lib/reports-v2/types"
-import { barState, currentCriteria, isChanged, listCount, peopleKey, shownColumns, sortFor, tableColumns, type ListMeta } from "./view"
+import {
+  barState,
+  currentCriteria,
+  headerLabel,
+  isChanged,
+  listCount,
+  liveChoice,
+  peopleKey,
+  shownColumns,
+  sortFor,
+  tableColumns,
+  type ListMeta,
+} from "./view"
 
 const C: Criteria = { conditions: [] }
 const ID = "3f2b8c1e-5a4d-4e6f-8b7a-1c2d3e4f5a6b"
@@ -80,16 +92,23 @@ describe("shownColumns", () => {
   const on = { meter: true }
   const off = { meter: false }
   it("no list: the usual columns", () => {
-    expect(shownColumns(null, null, on)).toEqual([...DEFAULT_COLUMNS])
-    expect(shownColumns(null, null, off)).not.toContain("meter")
+    expect(shownColumns(null, null, on, [])).toEqual([...DEFAULT_COLUMNS])
+    expect(shownColumns(null, null, off, [])).not.toContain("meter")
   })
   it("own columns win, and drop meter when off", () => {
-    expect(shownColumns({ ...saved, columns: ["email"] }, mine, on)).toEqual(["email"])
-    expect(shownColumns({ ...saved, columns: ["meter", "email"] }, mine, off)).toEqual(["email"])
+    expect(shownColumns({ ...saved, columns: ["email"] }, mine, on, [])).toEqual(["email"])
+    expect(shownColumns({ ...saved, columns: ["meter", "email"] }, mine, off, [])).toEqual(["email"])
+  })
+  it("keeps a chosen field that exists and leaves out one that is gone", () => {
+    const fields = [{ id: "f1", key: "church", label: "Church", kind: "text" as const, choices: [] }]
+    expect(shownColumns({ ...saved, columns: ["email", "field:f1", "field:gone"] }, mine, on, fields)).toEqual([
+      "email",
+      "field:f1",
+    ])
   })
   it("else the stored ones, else the usual", () => {
-    expect(shownColumns(saved, mine, on)).toEqual(mine.columns)
-    expect(shownColumns(saved, null, on)).toEqual([...DEFAULT_COLUMNS])
+    expect(shownColumns(saved, mine, on, [])).toEqual(mine.columns)
+    expect(shownColumns(saved, null, on, [])).toEqual([...DEFAULT_COLUMNS])
   })
 })
 
@@ -165,5 +184,42 @@ describe("sortFor", () => {
   it("always keeps a sort by name", () => {
     expect(sortFor("name_asc", [])).toBe("name_asc")
     expect(sortFor("name_desc", ["email"])).toBe("name_desc")
+  })
+})
+
+describe("liveChoice", () => {
+  const fields = [{ id: "f1", key: "church", label: "Church", kind: "text" as const, choices: [] }]
+  it("leaves out a field column whose field is gone", () => {
+    const c: ListChoice = { ...saved, columns: ["last_gift", "field:f1", "field:gone"] }
+    expect(liveChoice(c, fields)).toEqual({ ...saved, columns: ["last_gift", "field:f1"] })
+  })
+  it("returns the same choice when nothing is gone, there are no own columns, or fields are not known", () => {
+    const c: ListChoice = { ...saved, columns: ["last_gift", "field:f1"] }
+    expect(liveChoice(c, fields)).toBe(c)
+    expect(liveChoice(saved, fields)).toBe(saved)
+    const gone: ListChoice = { ...saved, columns: ["field:gone"] }
+    expect(liveChoice(gone, null)).toBe(gone)
+    expect(liveChoice(null, fields)).toBeNull()
+  })
+  it("a gone field column alone is no change from the stored list", () => {
+    const c: ListChoice = { ...saved, columns: [...mine.columns, "field:gone"] }
+    expect(isChanged(c, mine)).toBe(true)
+    expect(isChanged(liveChoice(c, fields) as ListChoice, mine)).toBe(false)
+    expect(barState(liveChoice(c, []) as ListChoice, mine).save).toBeNull()
+  })
+})
+
+describe("headerLabel", () => {
+  it("keeps a label of 24 characters or fewer", () => {
+    expect(headerLabel("Church")).toBe("Church")
+    expect(headerLabel("x".repeat(24))).toBe("x".repeat(24))
+  })
+  it("cuts past 24 characters with an ellipsis", () => {
+    expect(headerLabel("Pledge amount for the 2027 year")).toBe("Pledge amount for the 20…")
+    expect(headerLabel("Board member since the year")).toBe("Board member since the y…")
+  })
+  it("does not end on a space before the ellipsis", () => {
+    expect(headerLabel("Twenty four characters a label")).toBe("Twenty four characters a…")
+    expect(headerLabel("abcdefghijklmnopqrstuvw xyz")).toBe("abcdefghijklmnopqrstuvw…")
   })
 })

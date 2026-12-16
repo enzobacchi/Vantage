@@ -39,6 +39,7 @@ import {
   type ReportListItem,
   type ReportRow,
 } from "./types"
+import type { FieldCondition } from "./fields"
 
 // ── Fixtures ─────────────────────────────────────────────────────────────
 
@@ -55,6 +56,10 @@ const lookups: Lookups = {
     { id: "t3", name: "Major" },
   ],
   clock,
+  fields: [
+    { id: "f-church", key: "church", label: "Church", kind: "choice", choices: ["Grace", "Hope"] },
+    { id: "f-board", key: "board", label: "Board member", kind: "text", choices: [] },
+  ],
 }
 const resolve = (_p: Period): { from: IsoDate; to: IsoDate } => ({ from: "2025-10-01", to: "2025-12-31" })
 
@@ -86,7 +91,7 @@ function ix(id: string, over: Partial<IndexRow> = {}): IndexRow {
 }
 
 function compiled(over: Partial<Compiled> = {}): Compiled {
-  return { filters: [], windows: [], owner: null, monthlyMissed: false, narrowsLate: false, ...over }
+  return { filters: [], windows: [], owner: null, monthlyMissed: false, narrowsLate: false, fields: [], ...over }
 }
 
 function rr(id: string, over: Partial<ReportRow> = {}): ReportRow {
@@ -1046,5 +1051,41 @@ describe("csvFileName", () => {
     const name = csvFileName(`${"a".repeat(59)} bcd`, "2026-12-04")
     expect(name).toBe(`${"a".repeat(59)}-2026-12-04.csv`)
     expect(csvFileName("x".repeat(100), "2026-12-04")).toBe(`${"x".repeat(60)}-2026-12-04.csv`)
+  })
+})
+
+// ── Field conditions ─────────────────────────────────────────────────────
+
+describe("field conditions in words", () => {
+  const church: FieldCondition = {
+    kind: "field",
+    fieldId: "f-church",
+    test: { type: "choice", op: "one_of", choices: ["Grace", "Hope"] },
+  }
+  const boardFilled: FieldCondition = { kind: "field", fieldId: "f-board", test: { type: "any", op: "filled" } }
+  const gone: FieldCondition = { kind: "field", fieldId: "f-gone", test: { type: "any", op: "empty" } }
+
+  it("answerSentence puts the count first", () => {
+    expect(answerSentence(answer({ criteria: crit(church), rows: people(3) }), lookups, resolve).sentence).toBe(
+      "3 people whose Church is Grace or Hope."
+    )
+  })
+
+  it("the verb of an 'any' clause follows the count", () => {
+    expect(answerSentence(answer({ criteria: crit(boardFilled), rows: people(1) }), lookups, resolve).sentence).toBe(
+      "1 person who has Board member filled in."
+    )
+    expect(conditionClause(boardFilled, 2, lookups, resolve)).toBe("who have Board member filled in")
+  })
+
+  it("proposedName, conditionLabel and understoodLine", () => {
+    expect(proposedName(crit(church), lookups, resolve)).toBe("Church is Grace or Hope")
+    expect(conditionLabel(church, lookups, resolve)).toBe("Church is Grace or Hope")
+    expect(understoodLine(crit(church), lookups, resolve)).toBe("Showing: Church is Grace or Hope")
+  })
+
+  it("a field that was removed", () => {
+    expect(conditionLabel(gone, lookups, resolve)).toBe("A field that was removed is empty")
+    expect(proposedName(crit(gone), lookups, resolve)).toBe("A field that was removed is empty")
   })
 })

@@ -7,12 +7,23 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { BTN_PRIMARY, BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import { useReturnFocus } from "@/components/v2/return-focus"
-import { addableKinds, defaultCondition, parseCriteria, periodChoices, resolvePeriod } from "@/lib/reports-v2/criteria"
+import { FieldControls } from "@/components/v2/reports-v2/field-controls"
+import {
+  addableFields,
+  addableKinds,
+  defaultCondition,
+  defaultFieldCondition,
+  parseCriteria,
+  periodChoices,
+  resolvePeriod,
+} from "@/lib/reports-v2/criteria"
+import { FIELD_WORDS, fieldProblem, type FieldDef } from "@/lib/reports-v2/fields"
 import { conditionLabel, payWords } from "@/lib/reports-v2/results"
 import {
   LIFECYCLES,
@@ -47,11 +58,14 @@ export type ConditionsDialogProps = {
 }
 
 /** What the window needs to know about the organisation: Reports' page data, or the lists' part of it. */
-export type ConditionsHome = Pick<ReportsHome, "viewerId" | "today" | "team" | "teamSize" | "tags" | "fiscalYearStartMonth">
+export type ConditionsHome = Pick<
+  ReportsHome,
+  "viewerId" | "today" | "team" | "teamSize" | "tags" | "fiscalYearStartMonth" | "fields"
+>
 
 // ── Shared look ──────────────────────────────────────────────────────────
 
-const FIELD =
+export const FIELD =
   "h-11 min-w-0 rounded-xl border border-border-strong bg-background px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
 
 const ICON_BUTTON =
@@ -101,6 +115,7 @@ const KIND_NAMES: Record<ConditionKind, string> = {
   lifecycle: "Lapsed, Lost, New or Active",
   owner: "Looked after by",
   monthly_missed: "Monthly givers who missed a gift",
+  field: "Your fields",
 }
 
 const PRESET_WORDS: Record<PeriodPreset, string> = {
@@ -181,13 +196,17 @@ const capitalise = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 // ── Small controls ───────────────────────────────────────────────────────
 
+/** What ties an input to its row's error line; `data-wrong` is where the window puts focus. */
+export type InputMarks = { "aria-invalid"?: true; "aria-describedby"?: string; "data-wrong"?: "" }
+
 /** A number the person is typing. Holds its own text; reports NaN (which does not validate) while it is empty or not a number. */
-function NumberField({
+export function NumberField({
   value,
   onChange,
   label,
   whole,
   money,
+  describe,
 }: {
   value: number
   onChange: (n: number) => void
@@ -195,6 +214,7 @@ function NumberField({
   /** Counts are whole numbers. */
   whole?: boolean
   money?: boolean
+  describe?: InputMarks
 }) {
   const [text, setText] = React.useState(Number.isFinite(value) ? String(value) : "")
   const pattern = whole ? /^\d+$/ : /^(\d+\.?\d*|\.\d+)$/
@@ -220,12 +240,23 @@ function NumberField({
         value={text}
         onChange={(e) => change(e.target.value)}
         className={`${FIELD} w-28 tabular-nums`}
+        {...describe}
       />
     </span>
   )
 }
 
-function DateField({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+export function DateField({
+  value,
+  onChange,
+  label,
+  describe,
+}: {
+  value: string
+  onChange: (v: string) => void
+  label: string
+  describe?: InputMarks
+}) {
   return (
     <input
       type="date"
@@ -233,6 +264,7 @@ function DateField({ value, onChange, label }: { value: string; onChange: (v: st
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className={`${FIELD} w-44 tabular-nums`}
+      {...describe}
     />
   )
 }
@@ -396,10 +428,13 @@ function ConditionControls({
   c,
   onChange,
   home,
+  errorId,
 }: {
   c: Condition
   onChange: (c: Condition) => void
   home: ConditionsHome
+  /** The row's error line while it is shown (field rows tie it to the wrong input). */
+  errorId?: string
 }) {
   const fy = home.fiscalYearStartMonth
   const today = home.today
@@ -547,6 +582,8 @@ function ConditionControls({
       )
     case "monthly_missed":
       return null
+    case "field":
+      return <FieldControls c={c} def={fieldDef(c.fieldId, home.fields)} onChange={onChange} errorId={errorId} />
   }
 }
 
@@ -556,6 +593,23 @@ type Row = { id: number; condition: Condition }
 
 function isFinished(c: Condition): boolean {
   return parseCriteria({ conditions: [c] }) !== null
+}
+
+/** A field row's field, or undefined once the field has been removed. */
+function fieldDef(fieldId: string, fields: readonly FieldDef[]): FieldDef | undefined {
+  return fields.find((f) => f.id === fieldId)
+}
+
+/** A row's name: the kind, or for a field row the field's label. */
+function rowName(c: Condition, fields: readonly FieldDef[]): string {
+  if (c.kind !== "field") return KIND_NAMES[c.kind]
+  return fieldDef(c.fieldId, fields)?.label ?? capitalise(FIELD_WORDS.gone)
+}
+
+/** The line under an unfinished row: what a field row is missing, else the general one. */
+function rowError(c: Condition): string {
+  const problem = c.kind === "field" ? fieldProblem(c.test) : null
+  return problem ? FIELD_WORDS.problems[problem] : "Finish this one, or remove it."
 }
 
 export function ConditionsDialog(props: ConditionsDialogProps) {
@@ -595,12 +649,13 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
     [home.today, home.fiscalYearStartMonth]
   )
   const lookups = React.useMemo(
-    () => ({ viewerId: home.viewerId, team: home.team, tags: home.tags, clock }),
-    [home.viewerId, home.team, home.tags, clock]
+    () => ({ viewerId: home.viewerId, team: home.team, tags: home.tags, clock, fields: home.fields }),
+    [home.viewerId, home.team, home.tags, clock, home.fields]
   )
 
   const criteria: Criteria = { conditions: rows.map((r) => r.condition) }
   const kinds = addableKinds(criteria, { teamSize: home.teamSize }).filter((k) => k !== "tagged" || home.tags.length > 0)
+  const fieldsToAdd = addableFields(criteria, home.fields)
   const atMax = rows.length >= MAX_CONDITIONS
 
   React.useEffect(() => {
@@ -609,15 +664,28 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
     focusNext.current = null
     requestAnimationFrame(() => {
       if (want === "add") addRef.current?.focus()
-      else rowEls.current.get(want.row)?.querySelector<HTMLElement>("select, input, button")?.focus()
+      else {
+        // The first wrong input if the row marks one (a field row's), else its first control.
+        const row = rowEls.current.get(want.row)
+        const wrong = row?.querySelector<HTMLElement>("[data-wrong]")
+        const target = wrong && !wrong.matches("input, select") ? wrong.querySelector<HTMLElement>("input") : wrong
+        ;(target ?? row?.querySelector<HTMLElement>("select, input, button"))?.focus()
+      }
       pendingFocus.current = false
     })
   })
 
-  function add(kind: ConditionKind) {
+  function add(kind: Exclude<ConditionKind, "field">) {
     const id = nextId.current++
     pendingFocus.current = true
     setRows((prev) => [...prev, { id, condition: defaultCondition(kind, { viewerId: home.viewerId }) }])
+    focusNext.current = { row: id }
+  }
+
+  function addField(def: FieldDef) {
+    const id = nextId.current++
+    pendingFocus.current = true
+    setRows((prev) => [...prev, { id, condition: defaultFieldCondition(def) }])
     focusNext.current = { row: id }
   }
 
@@ -663,9 +731,11 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
           <ul className="m-0 flex list-none flex-col p-0">
             {rows.map((row) => {
               const finished = isFinished(row.condition)
-              const name = KIND_NAMES[row.condition.kind]
+              const name = rowName(row.condition, home.fields)
               const removeName = finished ? conditionLabel(row.condition, lookups, resolve) : name
               const labelId = `cd-label-${row.id}`
+              const errorId = `cd-error-${row.id}`
+              const showError = showErrors && !finished
               return (
                 <li
                   key={row.id}
@@ -677,13 +747,19 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
                   aria-labelledby={labelId}
                   data-testid="condition-row"
                   data-kind={row.condition.kind}
+                  data-field-id={row.condition.kind === "field" ? row.condition.fieldId : undefined}
                   className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 border-b border-border py-3 sm:grid-cols-[10rem_minmax(0,1fr)_auto]"
                 >
                   <span id={labelId} className="col-start-1 row-start-1 flex min-h-11 items-center font-semibold text-ink">
                     {name}
                   </span>
                   <div className="col-span-2 col-start-1 row-start-2 flex min-w-0 flex-wrap items-center gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:min-h-11">
-                    <ConditionControls c={row.condition} home={home} onChange={(c) => update(row.id, c)} />
+                    <ConditionControls
+                      c={row.condition}
+                      home={home}
+                      onChange={(c) => update(row.id, c)}
+                      errorId={showError ? errorId : undefined}
+                    />
                   </div>
                   <button
                     type="button"
@@ -693,9 +769,9 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
                   >
                     <X aria-hidden="true" className="size-5" strokeWidth={1.5} />
                   </button>
-                  {showErrors && !finished && (
-                    <p role="alert" className="col-span-full row-start-3 m-0 text-base text-red">
-                      Finish this one, or remove it.
+                  {showError && (
+                    <p id={errorId} role="alert" className="col-span-full row-start-3 m-0 text-base text-red">
+                      {rowError(row.condition)}
                     </p>
                   )}
                 </li>
@@ -715,7 +791,7 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
             Check the conditions and try again.
           </p>
         )}
-        {!atMax && kinds.length > 0 && (
+        {!atMax && (kinds.length > 0 || fieldsToAdd.length > 0) && (
           <div className="pt-3">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -736,6 +812,16 @@ function ConditionsForm({ onOpenChange, initial, home, onSubmit, words, allowEmp
                     {KIND_NAMES[kind]}
                   </DropdownMenuItem>
                 ))}
+                {fieldsToAdd.length > 0 && (
+                  <>
+                    <DropdownMenuLabel className="text-sm text-ink-2">{FIELD_WORDS.group}</DropdownMenuLabel>
+                    {fieldsToAdd.map((def) => (
+                      <DropdownMenuItem key={def.id} className="min-h-11 text-base" onSelect={() => addField(def)}>
+                        {def.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

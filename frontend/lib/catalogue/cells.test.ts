@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest"
 
-import { cellText, mergeValues, tagChips, type PageValues } from "./cells"
+import type { FieldDef } from "@/lib/reports-v2/fields"
+
+import { cellText, fieldCellText, mergeValues, tagChips, type PageValues } from "./cells"
 
 describe("mergeValues", () => {
   it("keeps the ids already held and adds the new ones, part by part", () => {
@@ -96,5 +98,36 @@ describe("cellText", () => {
     expect(cellText("email", "a", {}, TODAY)).toBe("")
     expect(cellText("owner", "a", { email: { a: "ada@example.test" } }, TODAY)).toBe("")
     expect(cellText("last_gift", "a", {}, TODAY)).toBe("")
+  })
+})
+
+describe("fieldCellText", () => {
+  const f = (kind: FieldDef["kind"]): FieldDef => ({ id: "f1", key: "k", label: "L", kind, choices: [] })
+  it("shows a number with thousands commas", () => {
+    expect(fieldCellText(f("number"), { k: "1250" })).toBe("1,250")
+    expect(fieldCellText(f("number"), { k: "$1,250" })).toBe("1,250")
+  })
+  it("shows a date as Mar 3, 2019, whichever form it was stored in", () => {
+    expect(fieldCellText(f("date"), { k: "2019-03-03" })).toBe("Mar 3, 2019")
+    expect(fieldCellText(f("date"), { k: "3/3/2019" })).toBe("Mar 3, 2019")
+  })
+  it("shows an answer that does not read as typed", () => {
+    expect(fieldCellText(f("number"), { k: "12 people" })).toBe("12 people")
+    expect(fieldCellText(f("date"), { k: "next spring" })).toBe("next spring")
+  })
+  it("shows text and a choice trimmed", () => {
+    expect(fieldCellText(f("text"), { k: "  Grace Church " })).toBe("Grace Church")
+    expect(fieldCellText(f("choice"), { k: "Gold" })).toBe("Gold")
+  })
+  it("is empty for no answer, never the words Not filled in", () => {
+    expect(fieldCellText(f("text"), {})).toBe("")
+    expect(fieldCellText(f("number"), undefined)).toBe("")
+    expect(fieldCellText(f("date"), { k: "  " })).toBe("")
+    expect(fieldCellText(f("choice"), { k: 4 })).toBe("")
+  })
+  it("merges field answers by donor id", () => {
+    const a: PageValues = { fields: { a: { k: "1" } } }
+    const b: PageValues = { fields: { b: { k: "2" } } }
+    expect(mergeValues(a, b)).toEqual({ fields: { a: { k: "1" }, b: { k: "2" } } })
   })
 })

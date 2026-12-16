@@ -167,8 +167,9 @@ Opens from **Columns**. 360px; a bottom sheet under 768px. Title "Columns", then
 
 Nothing is on screen that is not real. These wait:
 
-- Custom fields as columns and conditions (slice 1b); asking Scout for a list (slice 2).
-- Reordering columns; a sort saved with a list; sorting by First gift, Meter, Where they stand, Owner, Tags, Email or Phone.
+- Custom fields as columns and conditions: slice 1b, specified in `pages/donor-lists-fields.md`.
+- Asking Scout for a list (slice 2).
+- Reordering columns; a sort saved with a list; sorting by First gift, Meter, Where they stand, Owner, Tags, Email, Phone or one of your own fields.
 - A link in the address that opens a list; "Open on Donors" from Reports.
 - Filing a list in a folder from Donors (it is in Reports).
 - Address, town on its own, and gift count as columns: none asked for yet.

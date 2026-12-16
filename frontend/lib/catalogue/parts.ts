@@ -1,5 +1,6 @@
 /** The parts a donors list can show as columns. Pure: no React, no server code, no I/O. */
 
+import type { FieldDef, FieldKind } from "@/lib/reports-v2/fields"
 import type { ConditionKind } from "@/lib/reports-v2/types"
 
 export type PartId =
@@ -56,4 +57,58 @@ export function partOf(id: string): Part | null {
 
 export function availableParts(features: { meter: boolean }): Part[] {
   return PARTS.filter((p) => p.needs !== "touchpoint_meter" || features.meter)
+}
+
+// ── The organisation's own fields as columns ────────────────────────────────
+
+export type FieldColumnId = `field:${string}`
+export type ColumnId = PartId | FieldColumnId
+
+/** A catalogue part, or one of the organisation's fields (`field` is set for the latter). */
+export type Column = Omit<Part, "id" | "group"> & {
+  id: ColumnId
+  group: Part["group"] | "fields"
+  field?: FieldDef
+}
+
+const FIELD_PREFIX = "field:"
+
+const FIELD_WIDTH: Record<FieldKind, number> = { text: 180, number: 120, date: 132, choice: 148 }
+
+export function fieldColumnId(def: FieldDef): FieldColumnId {
+  return `${FIELD_PREFIX}${def.id}`
+}
+
+/** The organisation's field a column id names, or null (not a field column, or the field is gone). */
+export function fieldOfColumn(id: string, fields: readonly FieldDef[]): FieldDef | null {
+  if (!id.startsWith(FIELD_PREFIX)) return null
+  const fieldId = id.slice(FIELD_PREFIX.length)
+  return fields.find((f) => f.id === fieldId) ?? null
+}
+
+function fieldColumn(def: FieldDef): Column {
+  return {
+    id: fieldColumnId(def),
+    label: def.label,
+    kind: "text",
+    group: "fields",
+    source: "page",
+    width: FIELD_WIDTH[def.kind],
+    align: def.kind === "number" ? "right" : "left",
+    csvHeader: null,
+    conditions: [],
+    field: def,
+  }
+}
+
+/** The parts (meter only when on), then one column per field in the fields' order. */
+export function availableColumns(features: { meter: boolean }, fields: readonly FieldDef[]): Column[] {
+  return [...availableParts(features), ...fields.map(fieldColumn)]
+}
+
+export function columnOf(id: string, fields: readonly FieldDef[]): Column | null {
+  const part = partOf(id)
+  if (part) return part
+  const def = fieldOfColumn(id, fields)
+  return def ? fieldColumn(def) : null
 }

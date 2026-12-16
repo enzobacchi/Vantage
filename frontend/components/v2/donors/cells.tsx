@@ -3,12 +3,14 @@
 import { ArrowDown, ArrowUp } from "lucide-react"
 
 import { LINK_FOCUS } from "@/components/v2/home/home-utils"
-import { cellText, tagChips, type PageValues } from "@/lib/catalogue/cells"
-import type { Part } from "@/lib/catalogue/parts"
+import { cellText, fieldCellText, tagChips, type PageValues } from "@/lib/catalogue/cells"
+import type { Column, PartId } from "@/lib/catalogue/parts"
 import { givenCell, lastGiftCell, meterPercent, meterText, ownerLabel } from "@/lib/donors-list/format"
+import { headerLabel } from "@/lib/donor-lists/view"
 import { LIST_WORDS } from "@/lib/donor-lists/words"
 import { STAND_LABEL, standOf } from "@/lib/donors-list/stand"
 import { NO_METER } from "@/lib/meter-toggle/rules"
+import { FIELD_WORDS, type FieldDef } from "@/lib/reports-v2/fields"
 import type { IndexRow, MeterReading, OwnerOption, SortKey, StandContext } from "@/lib/donors-list/types"
 
 /** The cells of the donors table, one head and one body cell per catalogue column (lib/catalogue). */
@@ -96,7 +98,7 @@ function arrived(record: Record<string, unknown> | undefined, id: string): boole
 }
 
 /** The columns whose heading sorts the list. The first press is newest or biggest first. */
-const SORTABLE: Partial<Record<Part["id"], { asc: SortKey; desc: SortKey; testId: string }>> = {
+const SORTABLE: Partial<Record<PartId, { asc: SortKey; desc: SortKey; testId: string }>> = {
   last_gift: { asc: "last_gift_asc", desc: "last_gift_desc", testId: "sort-last-gift" },
   lifetime: { asc: "lifetime_asc", desc: "lifetime_desc", testId: "sort-lifetime" },
   given_this_year: { asc: "given_asc", desc: "given_desc", testId: "sort-given" },
@@ -108,13 +110,26 @@ export function HeadCell({
   onSort,
   busy = false,
 }: {
-  part: Part
+  part: Column
   sort: SortKey
   onSort: (sort: SortKey) => void
   /** True while the figures this column sorts by are still being read. */
   busy?: boolean
 }) {
-  const by = SORTABLE[part.id]
+  if (part.field) {
+    // One of the organisation's own fields: never sorted; a long label is cut, the whole of it in the title.
+    return (
+      <th
+        scope="col"
+        data-column={part.id}
+        title={part.label}
+        className={part.align === "right" ? `${HEAD_BASE} text-right` : HEAD}
+      >
+        <span className="block truncate">{headerLabel(part.label)}</span>
+      </th>
+    )
+  }
+  const by = SORTABLE[part.id as PartId]
   if (by) {
     const chosen = ariaSort(sort, by.asc, by.desc)
     // While the figures are being read the rows are not in this order yet, so nothing is announced or drawn.
@@ -142,8 +157,39 @@ export function HeadCell({
   )
 }
 
+/** A cell of one of the organisation's own fields (pages/donor-lists-fields.md → Columns). */
+function FieldCell({ def, id, row, env, className }: { def: FieldDef; id: string; row: IndexRow; env: CellEnv; className: string }) {
+  const number = def.kind === "number"
+  if (!arrived(env.values.fields, row.id)) {
+    return (
+      <td data-testid="row-field" data-column={id} className={className}>
+        <Bar right={number} />
+      </td>
+    )
+  }
+  const text = fieldCellText(def, env.values.fields?.[row.id])
+  const look =
+    def.kind === "text"
+      ? "truncate"
+      : number
+        ? "text-right tabular-nums"
+        : def.kind === "date"
+          ? "tabular-nums"
+          : ""
+  return (
+    <td
+      data-testid="row-field"
+      data-column={id}
+      title={def.kind === "text" && text !== "" ? text : undefined}
+      className={`${className} text-[15px] text-ink-2 ${look}`}
+    >
+      {text === "" ? <Dash why={FIELD_WORDS.notFilled} /> : text}
+    </td>
+  )
+}
+
 export interface BodyCellProps {
-  part: Part
+  part: Column
   row: IndexRow
   env: CellEnv
   /** The row's shared cell classes: padding, height, top border and the row's background. */
@@ -151,6 +197,7 @@ export interface BodyCellProps {
 }
 
 export function BodyCell({ part, row, env, className }: BodyCellProps) {
+  if (part.field) return <FieldCell def={part.field} id={part.id} row={row} env={env} className={className} />
   switch (part.id) {
     case "given_this_year": {
       const given = env.values.given_this_year

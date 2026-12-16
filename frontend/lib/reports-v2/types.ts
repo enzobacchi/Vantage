@@ -7,6 +7,8 @@
  * (lib/reports/filter-schema.ts) plus a few checks the engine cannot do.
  */
 
+import type { FieldCondition, FieldDef } from "./fields"
+
 /** A local calendar day, YYYY-MM-DD. */
 export type IsoDate = string
 
@@ -91,6 +93,8 @@ export type Condition =
   /** A team member's user id, or NO_OWNER. */
   | { kind: "owner"; who: string }
   | { kind: "monthly_missed" }
+  /** One of the organisation's own fields (lib/reports-v2/fields.ts). At most one per field. */
+  | FieldCondition
 
 export type ConditionKind = Condition["kind"]
 
@@ -143,6 +147,8 @@ export type Compiled = {
    * organisation's count could be short.
    */
   narrowsLate: boolean
+  /** Field conditions, in order: checked after the engine's cut, so each sets `narrowsLate`. */
+  fields: FieldCondition[]
 }
 
 // ── Stored reports ───────────────────────────────────────────────────────
@@ -221,6 +227,8 @@ export type ReportsHome = {
   tags: TagOption[]
   fiscalYearStartMonth: number
   features: { touchpointMeter: boolean }
+  /** The organisation's own fields, in their own order. */
+  fields: FieldDef[]
 }
 
 // ── Answers ──────────────────────────────────────────────────────────────
@@ -260,6 +268,8 @@ export type Lookups = {
   team: Teammate[]
   tags: TagOption[]
   clock: Clock
+  /** The organisation's own fields, for field conditions' words. */
+  fields: readonly FieldDef[]
 }
 
 // ── Asking ───────────────────────────────────────────────────────────────

@@ -8,6 +8,14 @@ const nextConfig = {
   async redirects() {
     if (process.env.VERCEL_ENV !== "production") return [];
     return [
+      // The www address always means the website. Other pages on it are
+      // redirected in proxy.ts; "/" never gets there because these run first.
+      {
+        source: "/",
+        has: [{ type: "host", value: "www.vantagedonorai.com" }],
+        destination: "https://vantagedonorai.com/",
+        permanent: true,
+      },
       { source: "/", destination: "https://vantagedonorai.com/", permanent: false },
     ];
   },

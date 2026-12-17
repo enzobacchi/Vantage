@@ -21,7 +21,7 @@ export default function PrivacyPage() {
           Privacy Policy
         </h1>
         <p className="mb-10 text-sm text-muted-foreground">
-          Last updated: December 8, 2026
+          Last updated: December 16, 2026
         </p>
 
         <div className="prose prose-zinc dark:prose-invert max-w-none space-y-8 text-foreground/90">
@@ -64,7 +64,7 @@ export default function PrivacyPage() {
               <li>Authenticate users and manage organization access</li>
               <li>Sync data with connected third-party services</li>
               <li>Generate AI-powered donor insights and chat responses</li>
-              <li>Send transactional emails (e.g., donation receipts) on your behalf</li>
+              <li>Send transactional emails (e.g., year-end giving statements) on your behalf</li>
               <li>Provide customer support</li>
               <li>Detect and prevent fraud, abuse, or security incidents</li>
             </ul>
@@ -117,7 +117,7 @@ export default function PrivacyPage() {
                 <strong>Stripe</strong> &mdash; Subscription billing and payment processing (billing contact details; card details are entered on Stripe and never stored by Vantage)
               </li>
               <li>
-                <strong>Resend</strong> &mdash; Email delivery, such as donation receipts, team invitations and emails your organization sends to a group of its donors (recipient email addresses, first names and message content)
+                <strong>Resend</strong> &mdash; Email delivery, such as year-end giving statements, team invitations and emails your organization sends to a group of its donors (recipient email addresses, first names and message content)
               </li>
               <li>
                 <strong>Mapbox</strong> &mdash; Maps and address geocoding (donor mailing addresses are sent to Mapbox to place donors on the map and plan visit routes)

@@ -76,7 +76,7 @@ const SHARED_FEATURES = [
   "Unlimited team members",
   "QuickBooks sync",
   "CSV import/export",
-  "Email receipts & year-end batch receipts",
+  "Year-end giving statements, sent by email",
   "Donor map view",
   "Fundraising pipeline",
   "Interaction tracking",

@@ -100,6 +100,7 @@ Tick items as you complete them, in the same change set as the work. Add discove
 - [ ] **Overdue** (was due ~Jul 19): drop the `gift_*` legacy tables, the donations payment-type column, and the July backup table; then regenerate `frontend/types/database.ts` and re-append the tail block. Blocked by the merge above.
 - [x] Fix the `proxy.ts` / `frontend/vercel.json` header conflict (2026-12-06, slice 14 stage 2a): both now send `camera=(), microphone=(self), geolocation=(self)` and `max-age=31536000; includeSubDomains`.
 - [ ] QuickBooks write-back sandbox end-to-end test (push, pull, no duplicate) before enabling the customer toggle. Keep write-back OFF during the Bloomerang history import — cron would push historical gifts into live books.
+- [ ] QuickBooks address write-back (Toni, AMI; design `docs/superpowers/specs/2026-12-18-quickbooks-address-writeback-design.md`): slice 1 built on `feat/qb-address-writeback` (switch, send on save, sweep, protected sync, audit, toasts). Before AMI's switch is touched: production migration, the sandbox proof (`scripts/prove-qb-address-writeback.ts`), and Enzo's word after AMI's owner hears from him. Slices 2 (stuck list) and 3 (catch-up list) not built.
 - [ ] Email the API v1 beta tester that the API is live, with `docs/api-v1.md`.
 - [ ] Add archive banners to `frontend/PRODUCTION_READY.md` and `frontend/ENV_VERCEL.md` — both predate the current architecture and PRODUCTION_READY still tells you to run migrations from a `backend/` directory that no longer exists.
 

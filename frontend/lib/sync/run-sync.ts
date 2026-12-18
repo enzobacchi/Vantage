@@ -17,6 +17,7 @@ import { decryptQbToken } from "@/lib/quickbooks/token-crypto";
 import { parseVantageMarker, pushPendingForOrg } from "@/lib/quickbooks/writeback";
 import { loadProtectedCustomerIds, sweepAddressFixes } from "@/lib/quickbooks/address-writeback";
 import { splitProtected } from "@/lib/quickbooks/address-rules";
+import { groupBySameKeys } from "@/lib/sync/same-keys";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildFundLookup, missingFundNames, type FundRow } from "@/lib/sync/fund-lookup";
 import { geocodeAddress } from "@/lib/geocode";
@@ -723,7 +724,9 @@ export async function runSyncForOrg(
     const { normal: normalUpsertBatch, protectedRows } = splitProtected(finalUpsertBatch, protectedIds);
 
     // --- Upsert donors ---
-    for (const batch of [normalUpsertBatch, protectedRows]) {
+    // One upsert per set of keys: a donor given a pin in this run and a donor keeping theirs must
+    // not share an upsert, or the kept pin is written as null (see groupBySameKeys).
+    for (const batch of [...groupBySameKeys(normalUpsertBatch), ...groupBySameKeys(protectedRows)]) {
       if (!batch.length) continue;
       const { error: upsertError } = await supabase
         .from("donors")

@@ -2,6 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getCurrentUserOrg, getCurrentUserOrgWithRole } from "@/lib/auth"
+import { logAuditEvent } from "@/lib/audit"
 import { deleteOrganizationData, removeOrphanedLogins } from "@/lib/org-teardown"
 import { writeOrganization, type OrganizationUpdate } from "@/lib/organization-write"
 
@@ -144,4 +145,43 @@ export async function setQBWritebackEnabled(enabled: boolean): Promise<void> {
     .update({ qb_writeback_enabled: enabled })
     .eq("id", ctx.orgId)
   if (error) throw new Error(error.message)
+}
+
+/**
+ * Address fixes go to QuickBooks (Connections, v2). null when the switch is not set up yet
+ * (migration missing), so the screen leaves the row out.
+ */
+export async function getQBAddressWritebackEnabled(): Promise<boolean | null> {
+  const org = await getCurrentUserOrg()
+  if (!org) return null
+  const supabase = createAdminClient()
+  const { data, error } = await supabase
+    .from("organizations")
+    .select("qb_address_writeback_enabled")
+    .eq("id", org.orgId)
+    .maybeSingle()
+  if (error || !data) return null
+  return data.qb_address_writeback_enabled === true
+}
+
+export async function setQBAddressWritebackEnabled(enabled: boolean): Promise<void> {
+  const ctx = await getCurrentUserOrgWithRole()
+  if (!ctx) throw new Error("Unauthorized")
+  if (ctx.role !== "owner" && ctx.role !== "admin") {
+    throw new Error("Only owners and admins can change QuickBooks settings.")
+  }
+  const supabase = createAdminClient()
+  const { error } = await supabase
+    .from("organizations")
+    .update({ qb_address_writeback_enabled: enabled })
+    .eq("id", ctx.orgId)
+  if (error) throw new Error("Couldn't change this setting. Try again.")
+  await logAuditEvent({
+    orgId: ctx.orgId,
+    userId: ctx.userId,
+    action: enabled ? "quickbooks.address_writeback_on" : "quickbooks.address_writeback_off",
+    entityType: "organization",
+    entityId: ctx.orgId,
+    summary: enabled ? "Turned on sending address fixes to QuickBooks" : "Turned off sending address fixes to QuickBooks",
+  })
 }

@@ -3,7 +3,12 @@
 import * as React from "react"
 import { toast } from "sonner"
 
-import { getQBWritebackEnabled, setQBWritebackEnabled } from "@/app/actions/settings"
+import {
+  getQBAddressWritebackEnabled,
+  getQBWritebackEnabled,
+  setQBAddressWritebackEnabled,
+  setQBWritebackEnabled,
+} from "@/app/actions/settings"
 import type { Loadable } from "@/components/v2/connections/shared"
 import { parseQuickBooksStatus } from "@/lib/connections/state"
 import type { QuickBooksStatus } from "@/lib/connections/types"
@@ -40,6 +45,8 @@ export interface UseQuickBooks {
   /** Same requests as the v1 screen: `GET /api/sync`, plus `full=true` for a full import. */
   runSync: (opts?: { full?: boolean; postConnect?: boolean }) => Promise<void>
   writeback: { enabled: boolean; saving: boolean; toggle: (enabled: boolean) => Promise<void> }
+  /** Address fixes go to QuickBooks. `available` is false until the switch is set up (migration). */
+  addressWriteback: { available: boolean; enabled: boolean; saving: boolean; toggle: (enabled: boolean) => Promise<void> }
 }
 
 /**
@@ -52,6 +59,8 @@ export function useQuickBooks(onAfterSync: () => void): UseQuickBooks {
   const [sync, setSync] = React.useState<SyncState>({ kind: "idle" })
   const [writebackEnabled, setWritebackEnabled] = React.useState(false)
   const [writebackSaving, setWritebackSaving] = React.useState(false)
+  const [addressWriteback, setAddressWriteback] = React.useState<boolean | null>(null)
+  const [addressSaving, setAddressSaving] = React.useState(false)
 
   const realmIdRef = React.useRef<string | null>(null)
   const afterSyncRef = React.useRef(onAfterSync)
@@ -72,6 +81,7 @@ export function useQuickBooks(onAfterSync: () => void): UseQuickBooks {
       apply(next)
       if (next.connected) {
         getQBWritebackEnabled().then(setWritebackEnabled).catch(() => {})
+        getQBAddressWritebackEnabled().then(setAddressWriteback).catch(() => {})
       }
     } catch {
       // Keep the last good status on screen; only a first load turns into an error.
@@ -171,6 +181,23 @@ export function useQuickBooks(onAfterSync: () => void): UseQuickBooks {
     [writebackEnabled]
   )
 
+  const toggleAddress = React.useCallback(
+    async (enabled: boolean) => {
+      setAddressSaving(true)
+      const previous = addressWriteback
+      setAddressWriteback(enabled)
+      try {
+        await setQBAddressWritebackEnabled(enabled)
+      } catch (e) {
+        setAddressWriteback(previous)
+        toast.error(e instanceof Error ? e.message : "Failed to update setting")
+      } finally {
+        setAddressSaving(false)
+      }
+    },
+    [addressWriteback]
+  )
+
   return {
     status,
     reloadStatus,
@@ -178,5 +205,11 @@ export function useQuickBooks(onAfterSync: () => void): UseQuickBooks {
     clearSync,
     runSync,
     writeback: { enabled: writebackEnabled, saving: writebackSaving, toggle },
+    addressWriteback: {
+      available: addressWriteback !== null,
+      enabled: addressWriteback === true,
+      saving: addressSaving,
+      toggle: toggleAddress,
+    },
   }
 }

@@ -82,6 +82,7 @@ Manage panel:
 - When reconnecting is needed: "QuickBooks stopped letting Vantage in. Reconnect to start bringing gifts in again. You will need to sign in as a QuickBooks company admin." and the stored reason in `--ink-2`.
 - Only when connected: **Check for new gifts now** (secondary). While it runs: "Checking QuickBooks. This can take up to a minute." Result in place: "Checked just now. 14 records looked at."
 - Only when connected: a switch, "Also send gifts entered in Vantage to QuickBooks" / "Each one becomes a sales receipt in QuickBooks. Only gifts entered after you turn this on are sent." A member who flips it gets the server's refusal as a toast and the switch goes back.
+- Only when connected, owners and admins only, under the gifts switch: "Also send address fixes to QuickBooks" / "When someone on your team corrects an address in Vantage, that customer's address in QuickBooks changes to match. Fixes made before you turn this on are not sent." Left out until its migration exists. Members do not see it. (Address write-back, slice 1, 2026-12-18.)
 - Only when connected: a text button **Bring everything in again**. It asks in place first: "This re-reads every donor and gift from QuickBooks and can take a few minutes." **Bring everything in** / Cancel.
 - If the plan's donor limit stopped an import: "1,240 donors were not brought in. Your plan holds 5,000 donors." with **See plans** (`/settings?tab=billing`), or "Contact us" at the top plan.
 - "Company ID 9341…" in small `--ink-2` text when connected.

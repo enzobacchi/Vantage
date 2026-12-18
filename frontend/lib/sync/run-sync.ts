@@ -15,6 +15,9 @@ import { getQBApiBaseUrl } from "@/lib/quickbooks/client";
 import { QBApiError, createQBTokenManager } from "@/lib/quickbooks/request";
 import { decryptQbToken } from "@/lib/quickbooks/token-crypto";
 import { parseVantageMarker, pushPendingForOrg } from "@/lib/quickbooks/writeback";
+import { loadProtectedCustomerIds, sweepAddressFixes } from "@/lib/quickbooks/address-writeback";
+import { splitProtected } from "@/lib/quickbooks/address-rules";
+import { groupBySameKeys } from "@/lib/sync/same-keys";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { buildFundLookup, missingFundNames, type FundRow } from "@/lib/sync/fund-lookup";
 import { geocodeAddress } from "@/lib/geocode";
@@ -500,6 +503,11 @@ export async function runSyncForOrg(
     `[Sync] org=${orgId} realm=${orgRealmId} env=${process.env.QB_ENVIRONMENT} hasAccessToken=${!!tokens.accessToken} hasRefreshToken=${!!tokens.refreshToken}`
   );
 
+  // Before anything is read from QuickBooks. An address fixed from ten minutes before now on is
+  // left alone by this run: its fix may go out (inline, or another run's sweep) after this run has
+  // read QuickBooks, and writing that older copy back would undo it. The next run picks it up.
+  const protectFixesSince = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
   try {
     // --- Push phase: write-back pending Vantage donations BEFORE pulling, so
     // this run's pull immediately sees and links its own pushes. Push failure
@@ -509,6 +517,15 @@ export async function runSyncForOrg(
         await pushPendingForOrg(supabase, orgId, orgRealmId, tokens);
       } catch (e) {
         console.error(`[Sync] org=${orgId} push phase failed:`, e);
+      }
+    }
+    // Address fixes made in Vantage go out before the pull too (lib/quickbooks/address-writeback.ts).
+    const addressWritebackOn = org.qb_address_writeback_enabled === true;
+    if (addressWritebackOn) {
+      try {
+        await sweepAddressFixes(supabase, orgId, orgRealmId, tokens);
+      } catch (e) {
+        console.error(`[Sync] org=${orgId} address push phase failed:`, e);
       }
     }
 
@@ -691,11 +708,29 @@ export async function runSyncForOrg(
 
     const finalUpsertBatch = [...existingUpdates, ...allowedNew];
 
+    // A donor whose address fix has not reached QuickBooks yet keeps its Vantage address and map
+    // pin: those rows go in their own upsert with no address or pin keys at all (a key missing
+    // from some rows of one bulk upsert is written as null). If the waiting fixes cannot be read,
+    // stop rather than risk overwriting one.
+    let protectedIds = new Set<string>();
+    if (addressWritebackOn) {
+      try {
+        protectedIds = await loadProtectedCustomerIds(supabase, orgId, orgRealmId, protectFixesSince);
+      } catch (e) {
+        console.error(`[Sync] org=${orgId} waiting address fixes unreadable:`, e);
+        return { error: "Failed to read waiting address fixes.", status: 500 };
+      }
+    }
+    const { normal: normalUpsertBatch, protectedRows } = splitProtected(finalUpsertBatch, protectedIds);
+
     // --- Upsert donors ---
-    if (finalUpsertBatch.length) {
+    // One upsert per set of keys: a donor given a pin in this run and a donor keeping theirs must
+    // not share an upsert, or the kept pin is written as null (see groupBySameKeys).
+    for (const batch of [...groupBySameKeys(normalUpsertBatch), ...groupBySameKeys(protectedRows)]) {
+      if (!batch.length) continue;
       const { error: upsertError } = await supabase
         .from("donors")
-        .upsert(finalUpsertBatch, { onConflict: "org_id,qb_customer_id" });
+        .upsert(batch, { onConflict: "org_id,qb_customer_id" });
 
       if (upsertError) {
         console.error("[Sync] donors upsert error:", upsertError.message, upsertError.details);

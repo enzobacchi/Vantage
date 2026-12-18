@@ -131,6 +131,25 @@ export function QuickBooksManage({ id, qb, status, state, connectError }: Props)
             />
           </div>
 
+          {status.canManage && qb.addressWriteback.available && (
+            <div className="flex min-h-11 items-start justify-between gap-4">
+              <label htmlFor="qb-address-writeback" className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1">
+                <span className="font-semibold">Also send address fixes to QuickBooks</span>
+                <span className="text-ink-2">
+                  When someone on your team corrects an address in Vantage, that customer&rsquo;s address in QuickBooks
+                  changes to match. Fixes made before you turn this on are not sent.
+                </span>
+              </label>
+              <Switch
+                id="qb-address-writeback"
+                checked={qb.addressWriteback.enabled}
+                disabled={qb.addressWriteback.saving}
+                onCheckedChange={(next) => void qb.addressWriteback.toggle(next)}
+                className="mt-1"
+              />
+            </div>
+          )}
+
           <div className="flex flex-col items-start gap-2">
             {confirming ? (
               <div

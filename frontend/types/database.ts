@@ -596,6 +596,14 @@ export type Database = {
           notes: string | null
           org_id: string | null
           phone: string | null
+          qb_address_attempts: number
+          qb_address_before: Json | null
+          qb_address_changed_at: string | null
+          qb_address_changed_by: string | null
+          qb_address_error: string | null
+          qb_address_parts: string[] | null
+          qb_address_realm_id: string | null
+          qb_address_status: string | null
           qb_customer_id: string | null
           state: string | null
           total_lifetime_value: number | null
@@ -628,6 +636,14 @@ export type Database = {
           notes?: string | null
           org_id?: string | null
           phone?: string | null
+          qb_address_attempts?: number
+          qb_address_before?: Json | null
+          qb_address_changed_at?: string | null
+          qb_address_changed_by?: string | null
+          qb_address_error?: string | null
+          qb_address_parts?: string[] | null
+          qb_address_realm_id?: string | null
+          qb_address_status?: string | null
           qb_customer_id?: string | null
           state?: string | null
           total_lifetime_value?: number | null
@@ -660,6 +676,14 @@ export type Database = {
           notes?: string | null
           org_id?: string | null
           phone?: string | null
+          qb_address_attempts?: number
+          qb_address_before?: Json | null
+          qb_address_changed_at?: string | null
+          qb_address_changed_by?: string | null
+          qb_address_error?: string | null
+          qb_address_parts?: string[] | null
+          qb_address_realm_id?: string | null
+          qb_address_status?: string | null
           qb_customer_id?: string | null
           state?: string | null
           total_lifetime_value?: number | null
@@ -1139,6 +1163,7 @@ export type Database = {
           name: string | null
           onboarding_completed_at: string | null
           qb_access_token: string | null
+          qb_address_writeback_enabled: boolean
           qb_donation_item_id: string | null
           qb_last_sync_error: string | null
           qb_needs_reconnect: boolean
@@ -1160,6 +1185,7 @@ export type Database = {
           name?: string | null
           onboarding_completed_at?: string | null
           qb_access_token?: string | null
+          qb_address_writeback_enabled?: boolean
           qb_donation_item_id?: string | null
           qb_last_sync_error?: string | null
           qb_needs_reconnect?: boolean
@@ -1181,6 +1207,7 @@ export type Database = {
           name?: string | null
           onboarding_completed_at?: string | null
           qb_access_token?: string | null
+          qb_address_writeback_enabled?: boolean
           qb_donation_item_id?: string | null
           qb_last_sync_error?: string | null
           qb_needs_reconnect?: boolean

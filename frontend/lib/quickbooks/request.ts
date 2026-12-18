@@ -149,6 +149,47 @@ export async function qbQuery<T = unknown>(
   return data.QueryResponse ?? {};
 }
 
+/** Read one QB entity by id (GET /v3/company/<realm>/<entity>/<id>). */
+export async function qbRead<T = Record<string, unknown>>(
+  realmId: string,
+  accessToken: string,
+  entity: string,
+  id: string
+): Promise<T> {
+  const endpoint = new URL(
+    `${getQBApiBaseUrl()}/v3/company/${encodeURIComponent(realmId)}/${entity.toLowerCase()}/${encodeURIComponent(id)}`
+  );
+  endpoint.searchParams.set("minorversion", "65");
+
+  const res = await fetch(endpoint.toString(), {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new QBApiError(`QuickBooks ${entity} read failed (${res.status})`, res.status, body);
+  }
+  const data = (await res.json()) as Record<string, T>;
+  const found = data[entity];
+  if (!found) {
+    throw new QBApiError(`QuickBooks ${entity} read returned no entity`, 404, JSON.stringify(data));
+  }
+  return found;
+}
+
+/**
+ * Sparse update of a QB entity (POST to the same endpoint as create). The body must carry the
+ * entity's `Id` and current `SyncToken`; only the fields it names are changed. A stale
+ * SyncToken fails with error code 5010.
+ */
+export async function qbSparseUpdate<T = Record<string, unknown>>(
+  realmId: string,
+  accessToken: string,
+  entity: string,
+  body: Record<string, unknown> & { Id: string; SyncToken: string }
+): Promise<T> {
+  return qbCreate<T>(realmId, accessToken, entity, { ...body, sparse: true });
+}
+
 /** Create a QB entity (POST /v3/company/<realm>/<entity>). Returns the created entity. */
 export async function qbCreate<T = Record<string, unknown>>(
   realmId: string,

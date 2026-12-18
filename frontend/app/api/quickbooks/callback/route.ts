@@ -9,6 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { encrypt } from "@/lib/encryption";
 import { encryptQbToken } from "@/lib/quickbooks/token-crypto";
+import { clearAddressMarksForOrg } from "@/lib/quickbooks/address-writeback";
 import { logAuditEvent } from "@/lib/audit";
 import { getCurrentUserOrg, pickBestMembership, readBestMembership } from "@/lib/auth";
 import { PENDING_QB_ORG_COOKIE } from "@/lib/pending-qb-org";
@@ -193,6 +194,8 @@ export async function GET(request: Request) {
                 "This QuickBooks company was reconnected to a different Vantage organization.",
             })
             .eq("id", existingQbOrg.id);
+          // Its waiting address fixes were meant for this company, which it no longer has.
+          await clearAddressMarksForOrg(admin, existingQbOrg.id);
 
           await logAuditEvent({
             orgId: membership.organization_id,

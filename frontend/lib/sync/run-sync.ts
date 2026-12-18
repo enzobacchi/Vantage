@@ -709,7 +709,7 @@ export async function runSyncForOrg(
     let protectedIds = new Set<string>();
     if (addressWritebackOn) {
       try {
-        protectedIds = await loadProtectedCustomerIds(supabase, orgId);
+        protectedIds = await loadProtectedCustomerIds(supabase, orgId, orgRealmId);
       } catch (e) {
         console.error(`[Sync] org=${orgId} waiting address fixes unreadable:`, e);
         return { error: "Failed to read waiting address fixes.", status: 500 };

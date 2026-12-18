@@ -395,8 +395,12 @@ export async function sweepAddressFixes(
   return { sent, failed }
 }
 
-/** QuickBooks customer ids of this organisation's donors whose fix is still waiting (the sync leaves their address alone). */
-export async function loadProtectedCustomerIds(db: AdminClient, orgId: string): Promise<Set<string>> {
+/**
+ * QuickBooks customer ids of this organisation's donors whose fix for the connected company is
+ * still waiting (the sync leaves their address alone). A mark made for another company never
+ * protects anyone: it is cleared, not sent.
+ */
+export async function loadProtectedCustomerIds(db: AdminClient, orgId: string, realmId: string): Promise<Set<string>> {
   const ids = new Set<string>()
   const pageSize = 1000
   for (let offset = 0; ; offset += pageSize) {
@@ -405,6 +409,7 @@ export async function loadProtectedCustomerIds(db: AdminClient, orgId: string): 
       .select("qb_customer_id")
       .eq("org_id", orgId)
       .not("qb_address_status", "is", null)
+      .eq("qb_address_realm_id", realmId)
       .not("qb_customer_id", "is", null)
       .range(offset, offset + pageSize - 1)
     if (error) throw new Error(`Failed to read waiting address fixes: ${error.message}`)

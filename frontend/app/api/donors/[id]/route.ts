@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { requireUserOrg } from "@/lib/auth";
+import { repinIfMoved, rowFrom, touchesAddress } from "@/lib/donors/address-save";
+import {
+  loadAddressSettings,
+  markForSave,
+  selectBeforeSave,
+  trySendInline,
+} from "@/lib/quickbooks/address-writeback";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -112,6 +119,36 @@ export async function PATCH(
   }
 
   const supabase = createAdminClient();
+
+  // Same address step as updateDonor (app/actions/donors.ts): read first, carry the QuickBooks
+  // mark in the same update, re-pin the map, then try to send. The response shape is unchanged.
+  let addressBefore: ReturnType<typeof rowFrom> | null = null;
+  let addressAfter: ReturnType<typeof rowFrom> | null = null;
+  let marked = false;
+  if (touchesAddress(updates)) {
+    const settings = await loadAddressSettings(supabase, auth.orgId);
+    const { data: existing, error: readError } = await supabase
+      .from("donors")
+      .select(selectBeforeSave(settings))
+      .eq("id", id)
+      .eq("org_id", auth.orgId)
+      .maybeSingle();
+    if (readError) {
+      console.error("[donors/[id]] PATCH read:", readError.message);
+      return NextResponse.json({ error: "Failed to update donor." }, { status: 500 });
+    }
+    if (existing) {
+      const row = existing as unknown as Record<string, unknown>;
+      addressBefore = rowFrom({}, row);
+      addressAfter = rowFrom(updates, row);
+      const mark = markForSave(settings, row, addressBefore, addressAfter, auth.userId);
+      if (mark) {
+        Object.assign(updates, mark);
+        marked = true;
+      }
+    }
+  }
+
   const { error } = await supabase
     .from("donors")
     .update(updates)
@@ -122,6 +159,11 @@ export async function PATCH(
     console.error("[donors/[id]] PATCH:", error.message);
     return NextResponse.json({ error: "Failed to update donor." }, { status: 500 });
   }
+
+  if (addressBefore && addressAfter) {
+    await repinIfMoved(supabase, auth.orgId, id, addressBefore, addressAfter);
+  }
+  if (marked) await trySendInline(supabase, auth.orgId, id);
 
   return NextResponse.json({ ok: true });
 }

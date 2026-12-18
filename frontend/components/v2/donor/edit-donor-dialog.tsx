@@ -9,6 +9,7 @@ import { DonorAssigneeSelect } from "@/components/donors/donor-assignee-select"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { BTN_SECONDARY, BTN_TEXT } from "@/components/v2/home/home-utils"
 import type { ProfileDonor } from "@/lib/donor-profile/types"
+import { savedToast } from "@/lib/quickbooks/address-words"
 
 export const INPUT =
   "h-11 w-full rounded-xl border border-border-strong bg-background px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo"
@@ -151,8 +152,8 @@ function EditForm({ donor, assignees, onOpenChange, onSaved }: EditDonorDialogPr
     setError(null)
     setSaving(true)
     try {
-      await updateDonor(donor.id, input)
-      toast.success("Saved")
+      const { quickbooks } = await updateDonor(donor.id, input)
+      toast.success(savedToast(quickbooks))
       onOpenChange(false)
       onSaved()
     } catch (err) {

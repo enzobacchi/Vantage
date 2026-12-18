@@ -140,6 +140,22 @@ describe("sendAddressFix", () => {
     expect(calls.some((c) => c.op === "audit")).toBe(false)
   })
 
+  it("writes the audit log when an earlier, cut-off try had already reached QuickBooks", async () => {
+    const { store, calls } = fakeStore(donor({ zip: "58102", qb_address_attempts: 1 }))
+    const { api, sent } = fakeApi([CUSTOMER])
+    expect(await sendAddressFix(store, ORG, REALM, api, DONOR)).toEqual({ kind: "nothing" })
+    expect(sent).toHaveLength(0)
+    const audit = calls.find((c) => c.op === "audit")?.args[0] as Record<string, unknown>
+    expect(audit).toMatchObject({ orgId: ORG, userId: "user-1", donorId: DONOR, parts: ["billing"] })
+  })
+
+  it("sends a fix of capitals that QuickBooks does not have yet", async () => {
+    const { store } = fakeStore(donor({ billing_address: "12 OAK ST, Fargo, ND, 58102, USA", zip: "58102" }))
+    const { api, sent } = fakeApi([CUSTOMER])
+    expect((await sendAddressFix(store, ORG, REALM, api, DONOR)).kind).toBe("sent")
+    expect((sent[0]!.BillAddr as Record<string, string>).Line1).toBe("12 OAK ST")
+  })
+
   it("does nothing for a donor with no mark", async () => {
     const { store, calls } = fakeStore(donor({ mark: null }))
     const { api, reads } = fakeApi([CUSTOMER])
@@ -204,6 +220,6 @@ describe("markForSave", () => {
     expect(markForSave({ ...settings, on: false }, linked, before, after, "u", now)).toBeNull()
     expect(markForSave({ ...settings, connected: false }, linked, before, after, "u", now)).toBeNull()
     expect(markForSave(settings, { qb_customer_id: null }, before, after, "u", now)).toBeNull()
-    expect(markForSave(settings, linked, before, { ...before, city: "FARGO" }, "u", now)).toBeNull()
+    expect(markForSave(settings, linked, before, { ...before, city: ` ${before.city} ` }, "u", now)).toBeNull()
   })
 })

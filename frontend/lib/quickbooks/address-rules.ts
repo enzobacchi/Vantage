@@ -76,15 +76,27 @@ function norm(value: string | null | undefined): string {
 
 const COUNTRY_WORDS = new Set(["usa", "us", "u s a", "u s", "united states", "united states of america", "canada"])
 const ZIP_SHAPE = /^\d{5}( \d{4})?$/
-const STATE_ZIP_SHAPE = /^[a-z]{2} \d{5}( \d{4})?$/
+const STATE_ZIP_SHAPE = /^([a-z]{2}) \d{5}( \d{4})?$/
+const US_STATES = new Set(
+  (
+    "al ak az ar ca co ct de dc fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy " +
+    "as gu mp pr vi aa ae ap"
+  ).split(" ")
+)
 
 /**
  * The street with trailing city / state / zip / country pieces removed. A piece is a
  * comma-separated part; it is a tail piece when it matches (ignoring case, spacing and
  * punctuation) one of the known values, a "state zip" or "city state zip" made from them, a
- * zip shape, a "ST 12345" shape or a country name. The first piece is never removed.
+ * country name, or a US state code followed by a zip. With `loose` (comparing only, never
+ * what is sent) any zip-shaped piece counts too. The first piece is never removed.
  */
-export function streetOnly(street: string | null | undefined, known: CityStateZip[], country?: string | null): string {
+export function streetOnly(
+  street: string | null | undefined,
+  known: CityStateZip[],
+  country?: string | null,
+  loose = false
+): string {
   const pieces = (street ?? "")
     .split(",")
     .map((p) => p.trim())
@@ -106,7 +118,10 @@ export function streetOnly(street: string | null | undefined, known: CityStateZi
 
   const isTail = (piece: string): boolean => {
     const n = norm(piece)
-    return tails.has(n) || COUNTRY_WORDS.has(n) || ZIP_SHAPE.test(n) || STATE_ZIP_SHAPE.test(n)
+    if (tails.has(n) || COUNTRY_WORDS.has(n)) return true
+    const stateZip = STATE_ZIP_SHAPE.exec(n)
+    if (stateZip && US_STATES.has(stateZip[1]!)) return true
+    return loose && ZIP_SHAPE.test(n)
   }
 
   let end = pieces.length
@@ -114,16 +129,39 @@ export function streetOnly(street: string | null | undefined, known: CityStateZi
   return pieces.slice(0, end).join(", ")
 }
 
-/** Same address: street (without its own tail), city, state and zip, ignoring case, spacing and punctuation. */
+/**
+ * Same address in substance: street (without its own tail), city, state and zip, ignoring case,
+ * spacing and punctuation. For finding differences between Vantage and QuickBooks (the catch-up
+ * list, checks after a sync), never for deciding whether to send: a fix of capitals or
+ * punctuation is a real fix.
+ */
 export function addressesEqual(a: VantageAddress, b: VantageAddress): boolean {
   const key = (x: VantageAddress) =>
-    [norm(streetOnly(x.street, [{ city: x.city, state: x.state, zip: x.zip }])), norm(x.city), norm(x.state), norm(x.zip)].join("|")
+    [norm(streetOnly(x.street, [{ city: x.city, state: x.state, zip: x.zip }], null, true)), norm(x.city), norm(x.state), norm(x.zip)].join("|")
   return key(a) === key(b)
 }
 
-/** Which of the two addresses differ between two versions of a donor row. */
+/** Trimmed, single-spaced; empty is null. */
+function tidy(value: string | null | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim()
+}
+
+/** Exactly the same text, apart from spacing: what a person typed is what counts. */
+function sameText(a: VantageAddress, b: VantageAddress): boolean {
+  return (
+    tidy(a.street) === tidy(b.street) && tidy(a.city) === tidy(b.city) && tidy(a.state) === tidy(b.state) && tidy(a.zip) === tidy(b.zip)
+  )
+}
+
+/** Which of the two addresses a save changed. Capitals and punctuation count; spacing does not. */
 export function changedParts(before: DonorAddressRow, after: DonorAddressRow): AddressPart[] {
-  return ADDRESS_PARTS.filter((part) => !addressesEqual(partOf(before, part), partOf(after, part)))
+  return ADDRESS_PARTS.filter((part) => !sameText(partOf(before, part), partOf(after, part)))
+}
+
+/** Whether QuickBooks already holds exactly the address that would be sent (spacing aside). */
+export function qbAlreadyHas(current: QBBillAddr | null | undefined, wanted: QBBillAddr): boolean {
+  const keys = ["Line1", "Line2", "Line3", "Line4", "Line5", "City", "CountrySubDivisionCode", "PostalCode"] as const
+  return keys.every((k) => tidy(current?.[k]) === tidy(wanted[k]))
 }
 
 // ── QuickBooks shapes ────────────────────────────────────────────────────────
@@ -209,12 +247,14 @@ export function markColumns(mark: Mark): Record<string, unknown> {
   }
 }
 
-/** The columns that clear a mark. */
+/**
+ * The columns that clear a mark. `qb_address_changed_at` is kept as the time of the last fix,
+ * so a sync that was already running when the fix went out still leaves that address alone.
+ */
 export const CLEARED_MARK: Readonly<Record<string, unknown>> = {
   qb_address_status: null,
   qb_address_error: null,
   qb_address_attempts: 0,
-  qb_address_changed_at: null,
   qb_address_changed_by: null,
   qb_address_parts: null,
   qb_address_realm_id: null,

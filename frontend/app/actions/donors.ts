@@ -204,12 +204,14 @@ export async function updateDonor(
   let marked = false
   if (touchesAddress(updates)) {
     const settings = await loadAddressSettings(supabase, org.orgId)
-    const { data: existing } = await supabase
+    const { data: existing, error: readError } = await supabase
       .from("donors")
       .select(selectBeforeSave(settings))
       .eq("id", donorId)
       .eq("org_id", org.orgId)
       .maybeSingle()
+    // Saving without knowing what changed would skip the QuickBooks mark and the map pin.
+    if (readError) throw new Error("Couldn't save the changes. Try again.")
     if (existing) {
       const row = existing as unknown as Record<string, unknown>
       addressBefore = rowFrom({}, row)

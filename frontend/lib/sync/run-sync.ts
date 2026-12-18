@@ -502,6 +502,11 @@ export async function runSyncForOrg(
     `[Sync] org=${orgId} realm=${orgRealmId} env=${process.env.QB_ENVIRONMENT} hasAccessToken=${!!tokens.accessToken} hasRefreshToken=${!!tokens.refreshToken}`
   );
 
+  // Before anything is read from QuickBooks. An address fixed from ten minutes before now on is
+  // left alone by this run: its fix may go out (inline, or another run's sweep) after this run has
+  // read QuickBooks, and writing that older copy back would undo it. The next run picks it up.
+  const protectFixesSince = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
   try {
     // --- Push phase: write-back pending Vantage donations BEFORE pulling, so
     // this run's pull immediately sees and links its own pushes. Push failure
@@ -709,7 +714,7 @@ export async function runSyncForOrg(
     let protectedIds = new Set<string>();
     if (addressWritebackOn) {
       try {
-        protectedIds = await loadProtectedCustomerIds(supabase, orgId, orgRealmId);
+        protectedIds = await loadProtectedCustomerIds(supabase, orgId, orgRealmId, protectFixesSince);
       } catch (e) {
         console.error(`[Sync] org=${orgId} waiting address fixes unreadable:`, e);
         return { error: "Failed to read waiting address fixes.", status: 500 };

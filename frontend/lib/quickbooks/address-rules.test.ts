@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+  streetOnly,
   addressesEqual,
   changedParts,
   mergeMark,
@@ -130,9 +131,22 @@ describe("changedParts", () => {
     expect(changedParts(before, after)).toEqual(["mailing"])
   })
 
-  it("names nothing when only the capitals changed", () => {
+  it("names a fix of capitals: it is a real fix", () => {
     const before = row()
-    expect(changedParts(before, { ...before, billing_address: "12 OAK ST, FARGO, ND, 58102, USA" })).toEqual([])
+    expect(changedParts(before, { ...before, billing_address: "12 OAK ST, FARGO, ND, 58102, USA" })).toEqual(["billing"])
+  })
+
+  it("names nothing when only the spacing changed", () => {
+    const before = row()
+    const spaced = { ...before, billing_address: `  ${before.billing_address}  `.replace(", ", ",  ") }
+    expect(changedParts(before, spaced)).toEqual([])
+  })
+
+  it("keeps a street piece shaped like a zip unless it is a real state and zip", () => {
+    expect(streetOnly("Smith Farm, PO 12345", [])).toBe("Smith Farm, PO 12345")
+    expect(streetOnly("12 Oak St, ND 58102", [])).toBe("12 Oak St")
+    expect(streetOnly("Smith Farm, 12345", [])).toBe("Smith Farm, 12345")
+    expect(streetOnly("Smith Farm, 12345", [], null, true)).toBe("Smith Farm")
   })
 
   it("names both when both changed", () => {

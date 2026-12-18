@@ -20,14 +20,13 @@ import {
   ADDRESS_FIELDS,
   CLEARED_MARK,
   MARK_SELECT,
-  addressesEqual,
   changedParts,
   markColumns,
   markFromRow,
   mergeMark,
   partOf,
+  qbAlreadyHas,
   qbCityStateZip,
-  qbToVantage,
   vantageToQb,
   type AddressPart,
   type DonorAddressRow,
@@ -200,9 +199,9 @@ function buildUpdate(donor: DonorForSend, mark: Mark, customer: QbCustomer) {
   for (const part of mark.parts) {
     const current = customer[QB_KEY[part]]
     const wanted = partOf(donor, part)
-    if (addressesEqual(wanted, qbToVantage(current))) continue
     const tails = [mark.before[part], qbCityStateZip(current)].filter((t): t is NonNullable<typeof t> => !!t)
     const addr = vantageToQb(wanted, tails, current)
+    if (qbAlreadyHas(current, addr)) continue
     body[QB_KEY[part]] = addr
     parts.push(part)
     old[part] = stringifyBillAddr(current)
@@ -242,6 +241,13 @@ export async function sendAddressFix(
     let update = buildUpdate(donor, mark, customer)
     if (!update) {
       await store.clearMark(orgId, donorId, mark.changedAt)
+      // An earlier try may have reached QuickBooks without finishing here (cut off by the inline
+      // time limit): record that QuickBooks has the fix, so the audit log is never missing it.
+      if (donor.qb_address_attempts > 0 && mark.changedBy) {
+        const now: Partial<Record<AddressPart, string>> = {}
+        for (const part of mark.parts) now[part] = stringifyBillAddr(customer[QB_KEY[part]])
+        await store.audit({ orgId, userId: mark.changedBy, donorId, parts: mark.parts, old: {}, next: now })
+      }
       return { kind: "nothing" }
     }
     try {
@@ -332,8 +338,9 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Tries to send a fix just saved. "sent" only when QuickBooks has it; anything else (slow,
- * unreachable, refused) is "waiting" and the sync's sweep tries again.
+ * Tries to send a fix just saved. "sent" when QuickBooks has it (sent now, or it already had
+ * exactly that address); anything else (slow, unreachable, refused) is "waiting" and the sync's
+ * sweep tries again.
  */
 export async function trySendInline(
   db: AdminClient,
@@ -356,7 +363,7 @@ export async function trySendInline(
       sendAddressFix(addressStoreFor(db), orgId, org.qb_realm_id, customerApiFor(org.qb_realm_id, tokens), donorId),
       timeoutMs
     )
-    return outcome.kind === "sent" ? "sent" : "waiting"
+    return outcome.kind === "failed" ? "waiting" : "sent"
   } catch (e) {
     console.error(`[QB address] inline send for donor=${donorId} did not finish:`, e instanceof Error ? e.message : e)
     return "waiting"
@@ -396,25 +403,36 @@ export async function sweepAddressFixes(
 }
 
 /**
- * QuickBooks customer ids of this organisation's donors whose fix for the connected company is
- * still waiting (the sync leaves their address alone). A mark made for another company never
- * protects anyone: it is cleared, not sent.
+ * QuickBooks customer ids whose address the sync must leave alone: donors whose fix for the
+ * connected company is still waiting, and donors whose address was fixed since `since` (the
+ * moment this sync started), whose fix may have gone out after this sync read QuickBooks. A mark
+ * made for another company never protects anyone: it is cleared, not sent.
  */
-export async function loadProtectedCustomerIds(db: AdminClient, orgId: string, realmId: string): Promise<Set<string>> {
+export async function loadProtectedCustomerIds(
+  db: AdminClient,
+  orgId: string,
+  realmId: string,
+  since: string
+): Promise<Set<string>> {
   const ids = new Set<string>()
   const pageSize = 1000
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await db
-      .from("donors")
-      .select("qb_customer_id")
-      .eq("org_id", orgId)
-      .not("qb_address_status", "is", null)
-      .eq("qb_address_realm_id", realmId)
-      .not("qb_customer_id", "is", null)
-      .range(offset, offset + pageSize - 1)
-    if (error) throw new Error(`Failed to read waiting address fixes: ${error.message}`)
-    for (const r of (data ?? []) as { qb_customer_id: string | null }[]) if (r.qb_customer_id) ids.add(r.qb_customer_id)
-    if ((data ?? []).length < pageSize) break
+  const read = async (narrow: (q: ReturnType<typeof base>) => ReturnType<typeof base>) => {
+    for (let offset = 0; ; offset += pageSize) {
+      const { data, error } = await narrow(base()).range(offset, offset + pageSize - 1)
+      if (error) throw new Error(`Failed to read waiting address fixes: ${error.message}`)
+      for (const r of (data ?? []) as { qb_customer_id: string | null }[]) if (r.qb_customer_id) ids.add(r.qb_customer_id)
+      if ((data ?? []).length < pageSize) break
+    }
   }
+  const base = () => db.from("donors").select("qb_customer_id").eq("org_id", orgId).not("qb_customer_id", "is", null)
+  await read((q) => q.not("qb_address_status", "is", null).eq("qb_address_realm_id", realmId))
+  await read((q) => q.gte("qb_address_changed_at", since))
   return ids
+}
+
+/** Clears every waiting fix of an organisation (it was connected to another QuickBooks company). */
+export async function clearAddressMarksForOrg(db: AdminClient, orgId: string): Promise<void> {
+  const { error } = await db.from("donors").update(CLEARED_MARK).eq("org_id", orgId).not("qb_address_status", "is", null)
+  // Missing columns (migration not applied) mean there is nothing to clear.
+  if (error) console.warn(`[QB address] org=${orgId} could not clear waiting fixes: ${error.message}`)
 }
